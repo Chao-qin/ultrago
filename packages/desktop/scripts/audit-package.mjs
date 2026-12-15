@@ -35,7 +35,7 @@ const engine = arch === 'arm64' ? 'darwin-arm64' : 'darwin';
 const resources = mac ? join(root, 'Contents/Resources') : join(root, 'resources');
 const files = listPackage(join(resources, 'app.asar'));
 const required = [
-  '/src/main.mjs', '/src/shell-controls.mjs', '/src/shell-preload.cjs', '/ui/index.html', '/ui/app-icon.png', '/ui/shell.html',
+  '/src/main.mjs', '/src/shell-controls.mjs', '/src/shell-preload.cjs', '/src/tray-icon.mjs', '/ui/index.html', '/ui/app-icon.png', '/ui/tray-icon.png', '/ui/shell.html',
   '/node_modules/@bcp/backend/dist/index.js',
   '/node_modules/@bcp/console/dist/main.js',
   '/node_modules/@bcp/llm/dist/gateway.js',
@@ -92,7 +92,7 @@ if (mac) {
 const iconSource = await readFile(new URL('../ui/app-icon.png', import.meta.url));
 sameBytes(await readFile(new URL('../build/app-icon.png', import.meta.url)), iconSource, '安装器与页面图标源不一致');
 sameBytes(await readFile(join(resources, 'branding/app-icon.png')), iconSource, '窗口图标未更新');
-for (const file of ['src/main.mjs', 'src/shell-controls.mjs', 'src/shell-preload.cjs', 'src/agent-setup.mjs', 'src/coordinator.mjs', 'src/supervisor.mjs', 'src/log-redaction.mjs', 'src/paths.mjs', 'ui/index.html', 'ui/setup.mjs', 'ui/setup.css', 'ui/shell.html', 'ui/shell.mjs', 'ui/shell.css', 'ui/app-icon.png']) {
+for (const file of ['src/main.mjs', 'src/shell-controls.mjs', 'src/shell-preload.cjs', 'src/tray-icon.mjs', 'src/agent-setup.mjs', 'src/coordinator.mjs', 'src/supervisor.mjs', 'src/log-redaction.mjs', 'src/paths.mjs', 'ui/index.html', 'ui/setup.mjs', 'ui/setup.css', 'ui/shell.html', 'ui/shell.mjs', 'ui/shell.css', 'ui/app-icon.png', 'ui/tray-icon.png']) {
   sameBytes(extractFile(join(resources, 'app.asar'), file), await readFile(new URL(`../${file}`, import.meta.url)), `包内文件不是当前版本：${file}`);
 }
 sameBytes(await readFile(join(resources, 'templates/desktop-readonly-demo.json')), await readFile(new URL('../templates/desktop-readonly-demo.json', import.meta.url)), '包内示例模板未更新');

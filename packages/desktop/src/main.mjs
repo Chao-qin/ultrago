@@ -7,6 +7,7 @@ import { Coordinator } from './coordinator.mjs';
 import { applicationPaths } from './paths.mjs';
 import { agentSetup, checkMcpStdio, connectAgent, detectAgents } from './agent-setup.mjs';
 import { createShellControls } from './shell-controls.mjs';
+import { createTrayImage } from './tray-icon.mjs';
 import { OLLAMA_DOWNLOAD } from './local-model.mjs';
 
 if (process.argv.includes('--mcp-stdio')) {
@@ -81,10 +82,7 @@ else {
       if (Object.hasOwn(commands, key)) { event.preventDefault(); commands[key](); }
     });
     try {
-      const image = nativeImage.createFromPath(iconPath);
-      if (image.isEmpty()) throw new Error('托盘图标无法读取');
-      const smallIcon = image.resize({ width: 16, height: 16 });
-      smallIcon.addRepresentation({ scaleFactor: 2, buffer: image.resize({ width: 32, height: 32 }).toPNG() });
+      const smallIcon = createTrayImage(nativeImage, { mac, packaged: app.isPackaged, resourcesPath: process.resourcesPath });
       tray = new Tray(smallIcon);
       tray.setToolTip('UltraGo · 单击打开，右键退出');
       tray.setContextMenu(Menu.buildFromTemplate([
