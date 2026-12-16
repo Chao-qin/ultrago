@@ -1,6 +1,10 @@
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+/** macOS 菜单栏图标逻辑尺寸（pt）：高度撑满 16pt 图标位，宽度按字形宽高比取 20pt。 */
+const MAC_TRAY_SIZE = { width: 20, height: 16 };
+const OTHER_TRAY_SIZE = { width: 16, height: 16 };
+
 /**
  * macOS menu bar icons are template images: a monochrome glyph with transparency
  * that the system tints to match the menu bar. The full-colour app tile shows up
@@ -18,8 +22,9 @@ export function trayIconPath({ mac, packaged, resourcesPath, moduleUrl = import.
 export function createTrayImage(nativeImage, options) {
   const source = nativeImage.createFromPath(trayIconPath(options));
   if (source.isEmpty()) throw new Error('托盘图标无法读取');
-  const small = source.resize({ width: 16, height: 16, quality: 'best' });
-  small.addRepresentation({ scaleFactor: 2, buffer: source.resize({ width: 32, height: 32, quality: 'best' }).toPNG() });
+  const size = options.mac ? MAC_TRAY_SIZE : OTHER_TRAY_SIZE;
+  const small = source.resize({ ...size, quality: 'best' });
+  small.addRepresentation({ scaleFactor: 2, buffer: source.resize({ width: size.width * 2, height: size.height * 2, quality: 'best' }).toPNG() });
   if (options.mac) small.setTemplateImage(true);
   return small;
 }
