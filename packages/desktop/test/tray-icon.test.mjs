@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inflateSync } from 'node:zlib';
 import { createTrayImage, trayIconPath } from '../src/tray-icon.mjs';
+import { TRAY_ICON_PX, encodePng, renderTrayIcon } from '../scripts/generate-tray-icon.mjs';
 
 function fakeNativeImage({ empty = false } = {}) {
   const events = [];
@@ -45,10 +46,10 @@ test('macOS menu bar uses the monochrome template glyph, not the colour app tile
   assert.equal(nativeImage.path, fileURLToPath(new URL('../ui/tray-icon.png', import.meta.url)));
   assert.equal(image.template, true, '彩色图标在菜单栏里不会被系统染色，必须标成 template');
   assert.deepEqual(nativeImage.events.filter((event) => event.kind === 'resize'), [
-    { kind: 'resize', width: 20, height: 16, quality: 'best' },
-    { kind: 'resize', width: 40, height: 32, quality: 'best' },
+    { kind: 'resize', width: 18, height: 18, quality: 'best' },
+    { kind: 'resize', width: 36, height: 36, quality: 'best' },
   ]);
-  assert.deepEqual(image.representations.map((representation) => ({ scaleFactor: representation.scaleFactor, buffer: String(representation.buffer) })), [{ scaleFactor: 2, buffer: 'png-40' }]);
+  assert.deepEqual(image.representations.map((representation) => ({ scaleFactor: representation.scaleFactor, buffer: String(representation.buffer) })), [{ scaleFactor: 2, buffer: 'png-36' }]);
 });
 
 test('Windows/Linux trays keep the colour app icon in dev and packaged builds', () => {
@@ -72,7 +73,10 @@ test('an unreadable tray icon fails loudly instead of leaving an empty tray', ()
 });
 
 function decodeRgbaPng(file) {
-  const png = readFileSync(file);
+  return decodePngBytes(readFileSync(file));
+}
+
+function decodePngBytes(png) {
   let offset = 8;
   let width = 0;
   let height = 0;
@@ -117,19 +121,43 @@ function decodeRgbaPng(file) {
   return { width, height, pixels };
 }
 
-test('macOS tray asset is drawn at 20:16 pt with the glyph filling the height', () => {
-  const file = fileURLToPath(new URL('../ui/tray-icon.png', import.meta.url));
-  const { width, height, pixels } = decodeRgbaPng(file);
-  assert.equal(width * 16, height * 20, '画布需为 20:16，与 createTrayImage 的 20x16pt 目标一致');
-  let top = height, bottom = -1;
+function inkBounds(width, height, pixels) {
+  let top = height, bottom = -1, left = width, right = -1;
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       if (pixels[(y * width + x) * 4 + 3] > 32) {
         if (y < top) top = y;
         if (y > bottom) bottom = y;
+        if (x < left) left = x;
+        if (x > right) right = x;
       }
     }
   }
-  const inkHeight = bottom - top + 1;
-  assert.ok(inkHeight / height > 0.9, `字形必须撑满画布高度，否则在菜单栏里比旁边的系统图标小一圈（实际 ${inkHeight}/${height}）`);
+  return { top, bottom, left, right, width: right - left + 1, height: bottom - top + 1 };
+}
+
+test('macOS tray asset is square, 16pt of ink in an 18pt canvas, centred with equal margins', () => {
+  const file = fileURLToPath(new URL('../ui/tray-icon.png', import.meta.url));
+  const { width, height, pixels } = decodeRgbaPng(file);
+  assert.equal(width, height, '画布必须为正方形 18x18pt，非方形会让字形在菜单栏里被拉扁或显宽');
+  assert.equal(width, TRAY_ICON_PX, '画布需为 18pt × 8 的 144px 母版');
+  const ink = inkBounds(width, height, pixels);
+  const expected = width * 16 / 18;
+  assert.ok(Math.abs(ink.width - expected) <= 1, `字形宽度应占 16/18 画布（实际 ${ink.width}/${width}）`);
+  assert.ok(Math.abs(ink.height - expected) <= 1, `字形高度应占 16/18 画布，与系统状态图标等高（实际 ${ink.height}/${height}）`);
+  assert.ok(Math.abs(ink.left - (width - 1 - ink.right)) <= 1, '字形需水平居中');
+  assert.ok(Math.abs(ink.top - (height - 1 - ink.bottom)) <= 1, '字形需垂直居中');
+  for (let i = 0; i < width * height; i++) {
+    if (pixels[i * 4 + 3] === 0) continue;
+    assert.deepEqual([pixels[i * 4], pixels[i * 4 + 1], pixels[i * 4 + 2]], [0, 0, 0], '模板图只用 alpha 成形，RGB 必须为纯黑');
+  }
+});
+
+test('committed macOS tray PNG matches scripts/generate-tray-icon.mjs', () => {
+  const file = fileURLToPath(new URL('../ui/tray-icon.png', import.meta.url));
+  const committed = decodeRgbaPng(file);
+  const fresh = decodePngBytes(encodePng(TRAY_ICON_PX, TRAY_ICON_PX, renderTrayIcon()));
+  assert.equal(committed.width, TRAY_ICON_PX);
+  assert.equal(committed.height, TRAY_ICON_PX);
+  assert.deepEqual(committed.pixels, fresh.pixels, 'ui/tray-icon.png 与生成器不一致：请运行 node scripts/generate-tray-icon.mjs');
 });
