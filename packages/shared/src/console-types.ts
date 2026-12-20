@@ -913,6 +913,8 @@ export interface LlmAdminView {
   /** 网关自身的地址（含协议与端口，不含 `/v1`），由 console 侧补上——它是唯一
    *  知道这个的一层。界面用它回答「这条渠道怎么接进别的客户端」。 */
   gatewayBaseUrl?: string;
+  /** 桌面客户端的模型网关：渠道由客户端「模型方式」独占，这里只读（测试仍可点）。 */
+  desktopManaged?: boolean;
   /**
    * 用途别名：`{ "task.vision": ["首选模型", "备胎模型"] }`。
    *
@@ -991,6 +993,8 @@ export interface LlmKeysView {
   allowLoopback: boolean;
   /** 有没有启用中的 key。false = 网关当前对所有人敞开。 */
   authRequired: boolean;
+  /** 桌面客户端模式：/v1 只认桌面内部 token 或签发的 bcp- key，不受 allowLoopback 影响。 */
+  desktopManaged?: boolean;
   keys: LlmApiKeyView[];
 }
 

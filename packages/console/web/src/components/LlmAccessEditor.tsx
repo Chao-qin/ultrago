@@ -319,6 +319,7 @@ export function LlmAccessEditor({ open, onClose }: { open: boolean; onClose: () 
 
   const authRequired = keys.data?.authRequired ?? false;
   const allowLoopback = keys.data?.allowLoopback ?? true;
+  const desktopManaged = admin.data?.desktopManaged === true || keys.data?.desktopManaged === true;
   const models = (channels.data ?? []).map((c) => c.id);
   const rateWindow = runtime.data?.rateWindow ?? {};
   // 别名/白名单候选同理：旧网关或连不上时给空表，而不是让下游拿 undefined。
@@ -538,19 +539,34 @@ export function LlmAccessEditor({ open, onClose }: { open: boolean; onClose: () 
       extra={
         <Tooltip
           title={
-            authRequired
-              ? allowLoopback
-                ? "本机（127.0.0.1）免 key，其余一律要带 Authorization: Bearer <key>"
-                : "所有模型调用都必须带 key，本机也不例外（Console 管理面除外）"
-              : "还没有签发任何 key，网关不做鉴权。网关默认只监听 127.0.0.1；要对外提供服务请先签发一把 key"
+            desktopManaged
+              ? "桌面版的本地网关只接受客户端内部凭据或这里签发的 bcp- key；替其它本机程序接入请签发一把 key"
+              : authRequired
+                ? allowLoopback
+                  ? "本机（127.0.0.1）免 key，其余一律要带 Authorization: Bearer <key>"
+                  : "所有模型调用都必须带 key，本机也不例外（Console 管理面除外）"
+                : "还没有签发任何 key，网关不做鉴权。网关默认只监听 127.0.0.1；要对外提供服务请先签发一把 key"
           }
         >
-          <Tag color={authRequired ? "green" : "default"}>
-            {authRequired ? (allowLoopback ? "已鉴权 · 本机免 key" : "已鉴权 · 全员需 key") : "未鉴权 · 对本机开放"}
+          <Tag color={authRequired || desktopManaged ? "green" : "default"}>
+            {desktopManaged
+              ? "桌面版 · 需 bcp- key"
+              : authRequired
+                ? allowLoopback ? "已鉴权 · 本机免 key" : "已鉴权 · 全员需 key"
+                : "未鉴权 · 对本机开放"}
           </Tag>
         </Tooltip>
       }
     >
+      {desktopManaged && (
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 16 }}
+          message="桌面版的渠道、用途别名与全局并发由客户端管理"
+          description="这里仍可签发、吊销、测试 API Key：「接入」给出的地址就是客户端当前网关的 /v1，外部程序拿签发的 bcp- key 即可调用。"
+        />
+      )}
       {keys.isError && (
         <Alert
           type="error"
@@ -604,7 +620,9 @@ export function LlmAccessEditor({ open, onClose }: { open: boolean; onClose: () 
             </p>
           </>
         }
-        extra={
+        extra={desktopManaged ? (
+          <Text type="secondary">桌面版固定要求 bcp- key</Text>
+        ) : (
           <Space size={8}>
             <Switch
               size="small"
@@ -616,7 +634,7 @@ export function LlmAccessEditor({ open, onClose }: { open: boolean; onClose: () 
               <Text type="secondary">本机免 key</Text>
             </Tooltip>
           </Space>
-        }
+        )}
       />
 
       <Space.Compact style={{ width: "100%", marginBottom: 10 }}>
@@ -688,6 +706,7 @@ export function LlmAccessEditor({ open, onClose }: { open: boolean; onClose: () 
           <Input
             style={{ width: "34%" }}
             placeholder="别名，如 task.vision"
+            disabled={desktopManaged}
             value={row.name}
             onChange={(e) =>
               setAliasRows(aliasRows.map((r, i) => (i === index ? { ...r, name: e.target.value } : r)))
@@ -696,6 +715,7 @@ export function LlmAccessEditor({ open, onClose }: { open: boolean; onClose: () 
           <Select
             mode="multiple"
             style={{ width: "56%" }}
+            disabled={desktopManaged}
             placeholder={channels.isPending ? "正在读取网关…" : "首选模型，可再加备用"}
             showSearch
             loading={channels.isPending}
@@ -706,16 +726,16 @@ export function LlmAccessEditor({ open, onClose }: { open: boolean; onClose: () 
               setAliasRows(aliasRows.map((r, i) => (i === index ? { ...r, targets: v } : r)))
             }
           />
-          <Button danger onClick={() => setAliasRows(aliasRows.filter((_, i) => i !== index))}>
+          <Button danger disabled={desktopManaged} onClick={() => setAliasRows(aliasRows.filter((_, i) => i !== index))}>
             删除
           </Button>
         </Space.Compact>
       ))}
       <Space>
-        <Button onClick={() => setAliasRows([...aliasRows, { name: "", targets: [] }])}>
+        <Button disabled={desktopManaged} onClick={() => setAliasRows([...aliasRows, { name: "", targets: [] }])}>
           添加别名
         </Button>
-        <Button type="primary" loading={saveAliases.isPending} onClick={() => saveAliases.mutate()}>
+        <Button type="primary" disabled={desktopManaged} loading={saveAliases.isPending} onClick={() => saveAliases.mutate()}>
           保存别名
         </Button>
       </Space>
@@ -750,10 +770,11 @@ export function LlmAccessEditor({ open, onClose }: { open: boolean; onClose: () 
           min={1}
           precision={0}
           placeholder="不限"
+          disabled={desktopManaged}
           value={maxConcurrency}
           onChange={(v) => setMaxConcurrency(v ?? null)}
         />
-        <Button type="primary" loading={saveLimits.isPending} onClick={() => saveLimits.mutate()}>
+        <Button type="primary" disabled={desktopManaged} loading={saveLimits.isPending} onClick={() => saveLimits.mutate()}>
           保存
         </Button>
       </Space>

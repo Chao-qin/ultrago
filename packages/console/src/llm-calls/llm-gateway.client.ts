@@ -154,6 +154,7 @@ export class LlmGatewayClient {
     return {
       allowLoopback: raw.allowLoopback !== false,
       authRequired: raw.authRequired === true,
+      ...(raw.desktopManaged ? { desktopManaged: true } : {}),
       keys: (raw.keys ?? []).map((k) => ({
         ...k,
         expiresAt: k.expiresAt ?? null,

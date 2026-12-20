@@ -138,6 +138,13 @@
 .console-resource-context, .console-resource-body { min-width: 0; display: flex; flex-direction: column; gap: 18px; }
 .console-resource-context .ant-descriptions-item-container { flex-direction: column; gap: 4px; }
 .console-resource-context .ant-descriptions-item-label::after { display: none; }
+/* antd Descriptions renders a <table>; with one nowrap TextClamp cell its auto
+   layout grows to the full text width, pushing every row out of the 300px
+   column and under the right-hand card. Pin the table to the card width so the
+   ellipsis/wrapping happen inside the cell. */
+.console-resource-context .ant-descriptions-view { overflow: hidden; }
+.console-resource-context .ant-descriptions-view table { table-layout: fixed; width: 100%; }
+.console-resource-context .ant-descriptions-item-content { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 .console-resource-context code { white-space: normal; overflow-wrap: anywhere; }
 .console-detail-header { min-width: 0; }
 .console-detail-path { display: flex; align-items: center; gap: 12px; color: var(--c-ink-3); font-size: 9px; letter-spacing: 1.5px; }
