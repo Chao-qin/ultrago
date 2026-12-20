@@ -119,7 +119,7 @@ export class Coordinator extends EventEmitter {
       openConnections: this.openConnections,
       sample: await readFile(new URL('../ui/sample.html', import.meta.url), 'utf8'),
     });
-    await this.atomic(this.paths.descriptor, { version: 1, origin: this.ingress.origin, token: this.nativeToken, generation: this.generation });
+    await this.atomic(this.paths.descriptor, { version: 1, origin: this.ingress.origin, nativeToken: this.nativeToken, llmBaseUrl: `${this.ingress.origin}/__bcp/llm/v1`, generation: this.generation });
   }
 
   async atomic(file, value) {

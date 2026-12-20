@@ -13,16 +13,21 @@ function withDesktop(value: string | undefined, run: () => void): void {
   }
 }
 
-test("the desktop build refuses settings and model-admin writes even to a caller holding its token", () => {
+test("the desktop build refuses settings and channel-admin writes, but allows key management and the read-only channel test", () => {
   withDesktop("1", () => {
     for (const [method, path] of [
       ["POST", "/api/settings/scripts/run"], ["PUT", "/api/settings/env"], ["GET", "/api/settings/env/reveal"],
-      ["GET", "/API/Settings/env"], ["PUT", "/api/llm/admin/channels"], ["POST", "/api/llm/admin/keys"],
-      ["DELETE", "/api/LLM/Admin/keys/k1"], ["HEAD", "/api/llm/admin"],
+      ["GET", "/API/Settings/env"], ["PUT", "/api/llm/admin/channels"], ["PUT", "/api/llm/admin/aliases"],
+      ["PUT", "/api/llm/admin/limits"], ["POST", "/api/llm/admin/models"], ["HEAD", "/api/llm/admin"],
     ]) assert.ok(desktopRefusal(method, path), `${method} ${path} 应被拒绝`);
-    for (const [method, path] of [["GET", "/api/llm/admin"], ["GET", "/api/llm/admin/runtime"], ["POST", "/api/runs"], ["GET", "/api/llm-calls"]]) {
-      assert.equal(desktopRefusal(method, path), undefined, `${method} ${path} 应放行`);
-    }
+    for (const [method, path] of [
+      ["GET", "/api/llm/admin"], ["GET", "/api/llm/admin/runtime"], ["POST", "/api/runs"], ["GET", "/api/llm-calls"],
+      // External local OpenAI clients need a bcp- key; the test only exercises the configured channel.
+      ["GET", "/api/llm/admin/keys"], ["POST", "/api/llm/admin/keys"], ["DELETE", "/api/llm/admin/keys/k1"],
+      ["PUT", "/api/llm/admin/keys/k1"], ["POST", "/api/llm/admin/keys/k1/test"], ["PUT", "/api/llm/admin/keys/settings"],
+      ["POST", "/api/llm/admin/channels/gpt-sol/test"],
+    ]) assert.equal(desktopRefusal(method, path), undefined, `${method} ${path} 应放行`);
+    assert.ok(desktopRefusal("POST", "/api/llm/admin/keysomething"), "前缀不能吃掉名字相近的其他路径");
   });
 });
 

@@ -77,6 +77,11 @@ test('completed onboarding and floating position survive restart without startin
   const paths = { userData, settings: join(userData, 'settings.json'), descriptor: join(userData, 'runtime.json') };
   const first = new Coordinator({ paths, safeStorage: {} });
   await first.load();
+  const descriptor = JSON.parse(await readFile(paths.descriptor, 'utf8'));
+  assert.equal(typeof descriptor.nativeToken, 'string');
+  assert.equal(descriptor.nativeToken.length, 64);
+  assert.equal(Object.hasOwn(descriptor, 'token'), false, 'runtime.json 不再把内部凭据叫成 token');
+  assert.match(descriptor.llmBaseUrl, /\/__bcp\/llm\/v1$/);
   first.browsers = [{ kind: 'chrome', instanceId: 'new-profile', ready: true }];
   first.refreshBrowsers = async () => first.snapshot();
   first.api = async () => ({ ok: true });
@@ -236,6 +241,29 @@ test('dynamic ingress protects discovery, rewrites targets and invalidates unava
     assert.equal((await fetch(`${ingress.origin}${path}`, { method: 'POST', headers, body: '{}' })).status, 409, path);
     assert.equal(received.path, '/internal/run', 'blocked model writes must not reach upstream');
   }
+  // External local OpenAI clients use a gateway-issued bcp- key on /v1; it is forwarded unchanged so the gateway
+  // validates it. The same key must not open anything else (admin, console, backend).
+  for (const path of ['/__bcp/llm/admin/keys', '/api/llm/admin/keys', '/__bcp/backend/internal/run']) {
+    assert.equal((await fetch(`${ingress.origin}${path}`, { headers: { Authorization: 'Bearer bcp-external-key' } })).status, 401, path);
+  }
+  const beforeLlm = received;
+  const llmV1 = await fetch(`${ingress.origin}/__bcp/llm/v1/models`, { headers: { Authorization: 'Bearer bcp-external-key' } });
+  assert.equal(llmV1.status, 200);
+  assert.equal(received.path, '/v1/models');
+  assert.equal(received.authorization, 'Bearer bcp-external-key', 'bcp- key reaches the gateway unchanged');
+  assert.notEqual(beforeLlm, received);
+  const noKey = await fetch(`${ingress.origin}/__bcp/llm/v1/models`);
+  assert.equal(noKey.status, 401);
+  assert.equal((await noKey.json()).error.code, 'missing_api_key');
+  const placeholder = await fetch(`${ingress.origin}/__bcp/llm/v1/models`, { headers: { Authorization: 'Bearer bcp' } });
+  assert.equal(placeholder.status, 401);
+  assert.equal((await placeholder.json()).error.code, 'invalid_api_key');
+  // Key management and the read-only channel test pass through to the services in desktop mode too.
+  assert.equal((await fetch(`${ingress.origin}/__bcp/llm/admin/keys`, { method: 'POST', headers, body: JSON.stringify({ name: 'tool' }) })).status, 200);
+  assert.equal(received.path, '/admin/keys');
+  assert.equal((await fetch(`${ingress.origin}/api/llm/admin/channels/gpt-sol/test`, { method: 'POST', headers, body: '{}' })).status, 200);
+  assert.equal(received.path, '/api/llm/admin/channels/gpt-sol/test');
+  assert.equal((await fetch(`${ingress.origin}/api/llm/admin/models`, { method: 'POST', headers, body: '{}' })).status, 409);
   browser = null;
   assert.equal((await fetch(`${ingress.origin}/__bcp/backend/internal/run`, { method: 'POST', headers, body: '{}' })).status, 409);
   available = false;

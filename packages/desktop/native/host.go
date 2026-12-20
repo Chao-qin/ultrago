@@ -24,12 +24,20 @@ func discover() ([]byte, error) {
 		return nil, fmt.Errorf("请先打开 UltraGo 客户端")
 	}
 	var descriptor struct {
-		Version    int    `json:"version"`
-		Origin     string `json:"origin"`
-		Token      string `json:"token"`
-		Generation string `json:"generation"`
+		Version     int    `json:"version"`
+		Origin      string `json:"origin"`
+		NativeToken string `json:"nativeToken"`
+		Token       string `json:"token"` // older clients wrote the native token under this name
+		Generation  string `json:"generation"`
 	}
-	if json.Unmarshal(data, &descriptor) != nil || descriptor.Version != 1 || len(descriptor.Token) != 64 {
+	if json.Unmarshal(data, &descriptor) != nil || descriptor.Version != 1 {
+		return nil, fmt.Errorf("客户端连接信息无效")
+	}
+	token := descriptor.NativeToken
+	if token == "" {
+		token = descriptor.Token
+	}
+	if len(token) != 64 {
 		return nil, fmt.Errorf("客户端连接信息无效")
 	}
 	u, err := url.Parse(descriptor.Origin)
@@ -44,7 +52,7 @@ func discover() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Authorization", "Bearer "+descriptor.Token)
+	req.Header.Set("Authorization", "Bearer "+token)
 	client := http.Client{Timeout: 3 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
 	res, err := client.Do(req)
 	if err != nil {

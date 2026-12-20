@@ -106,6 +106,10 @@ export function LlmChannelEditor({ open, onClose }: { open: boolean; onClose: ()
 
   const adapters = admin.data?.adapters ?? [];
   const managedChannels = admin.data?.managedChannels ?? [];
+  // Desktop builds own the channel list in the client's model step; this drawer is read-only there (test still works).
+  const desktopManaged = admin.data?.desktopManaged === true;
+  // In desktop mode /v1 requires a bcp- key even before the first one is minted.
+  const requiresKey = (keys.data?.authRequired ?? false) || keys.data?.desktopManaged === true;
   // 网关只回了名字。拼成 `env.NAME` 当下拉候选，因为那才是要填进这一栏的东西。
   const secretEnvOptions = (admin.data?.secretEnvNames ?? []).map((name) => ({ value: `env.${name}` }));
   // 网关**此刻真在服务**的对外模型名。「接入」给出的是一份要粘到别的客户端里去
@@ -383,7 +387,7 @@ export function LlmChannelEditor({ open, onClose }: { open: boolean; onClose: ()
                   onClick: () => setConnect(row),
                 },
                 { key: "test", label: "测试", loading: result === "running", onClick: () => void runTest(i, row) },
-                !row.managed && {
+                !row.managed && !desktopManaged && {
                   key: "delete",
                   label: "删除",
                   danger: true,
@@ -414,7 +418,7 @@ export function LlmChannelEditor({ open, onClose }: { open: boolean; onClose: ()
         <div className="llm-channel-editor-title">
           <div>
             <strong>渠道管理</strong>
-            <span>{draft.length} 条可编辑{managedChannels.length ? ` · ${managedChannels.length} 条本地受管` : ''}</span>
+            <span>{desktopManaged ? `${draft.length} 条由客户端管理（只读）` : `${draft.length} 条可编辑`}{managedChannels.length ? ` · ${managedChannels.length} 条本地受管` : ''}</span>
           </div>
           <Popover
             placement="bottomLeft"
@@ -446,6 +450,14 @@ export function LlmChannelEditor({ open, onClose }: { open: boolean; onClose: ()
       }
     >
       <Space direction="vertical" size={12} style={{ width: "100%" }}>
+        {desktopManaged && (
+          <Alert
+            type="info"
+            showIcon
+            message="桌面版的渠道由客户端「模型方式」管理，这里只读"
+            description="要改模型或上游地址，请在客户端的准备与连接页选择模型方式。本页仍可点「测试」确认真实调用；要让其它本机程序接入本地网关，请到「访问与限流」签发 API Key。"
+          />
+        )}
         {/* 报错不收纳：它是**这一次**才有的消息，而且你正等着它告诉你哪里填错了。 */}
         {error && <Alert type="error" showIcon message="网关拒绝了这份配置" description={error} />}
         <PageTable
@@ -464,7 +476,7 @@ export function LlmChannelEditor({ open, onClose }: { open: boolean; onClose: ()
       </Space>
       <ConnectModal
         row={connect}
-        authRequired={keys.data?.authRequired ?? false}
+        authRequired={requiresKey}
         gatewayBaseUrl={admin.data?.gatewayBaseUrl}
         served={!!connect && servedIds.has((connect.id ?? "").trim() || (connect.model ?? "").trim())}
         onClose={() => setConnect(null)}
@@ -511,6 +523,9 @@ function ConnectModal({
   const baseUrl = `${(gatewayBaseUrl ?? "http://127.0.0.1:11435").replace(/\/+$/, "")}/v1`;
   // 开了鉴权就必须带一把真 key —— 占位符那条路已经走不通了。
   const apiKey = authRequired ? "<在「访问与限流」里签发一把 key>" : PLACEHOLDER_KEY;
+  const apiKeyHint = authRequired
+    ? "网关已开启鉴权，必须使用在「访问与限流」里签发的 bcp- key（占位符不会放行）。"
+    : "网关只监听 127.0.0.1 且不校验这一栏，填什么都行；给个值只是因为多数客户端不接受空。";
   const asEnv = asEnvBlock(baseUrl, apiKey, model);
   const asJson = asJsonBlock(baseUrl, apiKey, model);
 
@@ -542,8 +557,8 @@ function ConnectModal({
         <ConnectField label="Model" value={model} hint="就是左边那个「渠道 id」——调用方填的是它，不是上游模型名。" />
         <ConnectField
           label="API Key"
-          value={PLACEHOLDER_KEY}
-          hint="网关只听 127.0.0.1 且不校验这一栏，填什么都行；给个值只是因为多数客户端不接受空。"
+          value={apiKey}
+          hint={apiKeyHint}
         />
       </Space>
     </Modal>
