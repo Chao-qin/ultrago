@@ -18,18 +18,25 @@
   "pages": {
     "shop": {
       "description": "抖店店铺资料与售后联系电话设置页",
-      "url": "https://fxg.jinritemai.com/ffa/grs-new/qualification/entity-info",
+      "url": "https://fxg.jinritemai.com/ffa/grs-new/qualification/common-tools",
       "signals": {
         "profileReady": {
           "condition": {
             "all": [
               {
-                "urlIncludes": "/ffa/grs-new/qualification/entity-info"
+                "urlIncludes": "/ffa/grs-new/qualification/common-tools"
+              },
+              {
+                "script": {
+                  "code": [
+                    "/店铺ID/.test(document.body.innerText || '')"
+                  ]
+                }
               }
             ]
           },
           "timeoutMs": 30000,
-          "description": "店铺资料页已打开"
+          "description": "店铺管理（常用工具）页已打开且店铺资料已渲染"
         },
         "contactReady": {
           "condition": {
@@ -52,14 +59,14 @@
       "action": {
         "method": "browser.newWindow",
         "params": {
-          "url": "https://fxg.jinritemai.com/ffa/grs-new/qualification/entity-info",
+          "url": "https://fxg.jinritemai.com/ffa/grs-new/qualification/common-tools",
           "focused": false,
           "minimized": false,
           "restoreFocus": true
         }
       },
       "verify": {
-        "urlIncludes": "fxg.jinritemai.com/ffa/grs-new/qualification"
+        "urlIncludes": "fxg.jinritemai.com/ffa/grs-new/qualification/common-tools"
       },
       "onFail": "retry",
       "maxRetries": 1
@@ -75,12 +82,12 @@
       "action": {
         "method": "browser.eval",
         "params": {
-          "code": "(() => { const text = document.body.innerText || ''; const pick = (label) => { const m = text.match(new RegExp(label + '\\s*\\n([^\\n]+)')); return m ? m[1].trim() : null; }; const shopId = pick('店铺ID'); const shopName = (text.match(/店铺管理\\s*\\n(?:查看完整信息\\s*\\n)?([^\\n]+)\\s*\\n(?:正常营业|店铺类型)/) || [])[1] || null; if (!shopId || !shopName) return { ok: false, why: 'shop-profile-not-found', pageText: text.slice(0, 500) }; return { shopId, shopName, status: text.includes('正常营业') ? '正常营业' : pick('店铺状态'), shopType: pick('店铺类型'), openedAt: pick('开店日期'), sourceUrl: location.href, capturedAt: new Date().toISOString() }; })()"
+          "code": "(() => {\n  const text = (document.body.innerText || '').replace(/\\u00a0/g, ' ');\n  const lines = text.split('\\n').map((s) => s.trim()).filter(Boolean);\n  const shopId = (text.match(/店铺ID\\s*\\n\\s*(\\d+)/) || [])[1]\n    || (text.match(/店铺ID\\s*[：:]?\\s*(\\d+)/) || [])[1]\n    || null;\n  const shopName = (() => {\n    const m = text.match(/收起店铺信息\\s*\\n([^\\n]+)\\s*\\n(?:正常营业|暂停营业|歇业|已关店)/);\n    if (m) return m[1].trim();\n    const old = text.match(/店铺管理\\s*\\n(?:查看完整信息\\s*\\n)?([^\\n]+)\\s*\\n(?:正常营业|店铺类型)/);\n    if (old) return old[1].trim();\n    const idx = lines.findIndex((l) => /^(正常营业|暂停营业|歇业|已关店)$/.test(l));\n    return idx > 0 ? lines[idx - 1] : null;\n  })();\n  const status = (text.match(/正常营业|暂停营业|歇业|已关店/) || [])[0] || null;\n  const shopType = (text.match(/店铺类型\\s*\\n([^\\n]+)/) || [])[1]?.trim() || null;\n  const openedAt = (text.match(/(\\d{4}年\\d{1,2}月\\d{1,2}日)开店/) || [])[1] || null;\n  if (!shopId || !shopName) return { ok: false, why: 'shop-profile-not-found', pageText: text.slice(0, 500) };\n  return { shopId, shopName, status, shopType, openedAt, sourceUrl: location.href, capturedAt: new Date().toISOString() };\n})()"
         }
       },
       "verify": {
         "evalCheck": {
-          "code": "true"
+          "code": "(() => { const t = document.body.innerText || ''; return /店铺ID/.test(t) && /(正常营业|暂停营业|歇业|已关店)/.test(t); })()"
         }
       },
       "onFail": "escalate"

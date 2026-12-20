@@ -283,7 +283,7 @@
   },
   "steps": [
     {
-      "goal": "在独立窗口打开抖店商品发布页并等待其水合（URL 到位不等于可用，以主图上传槽出现为准）",
+      "goal": "在独立窗口打开抖店商品发布页（旧版表单向导）并等待其水合。2026-12-20 抖店把裸 /ffa/g/create 默认切成「商品材料→AI 生成商品」的新版；带 category_leaf_id 的 URL 仍进入旧版表单，后续步骤依赖的 5 个主图上传槽只在那里。",
       "verify": {
         "urlIncludes": "/ffa/g/create",
         "actionSucceeded": true
@@ -292,7 +292,7 @@
       "action": {
         "method": "browser.newWindow",
         "params": {
-          "url": "https://fxg.jinritemai.com/ffa/g/create",
+          "url": "https://fxg.jinritemai.com/ffa/g/create?category_leaf_id=1000001549",
           "focused": false,
           "minimized": false,
           "restoreFocus": true
@@ -587,7 +587,7 @@
       "goal": "填写商品标题（verify 比对入参标题本身，不绑定任何具体商品；也刻意不多等，多等一拍抖店的自动类目匹配会把「手动选择类目」替换掉）",
       "verify": {
         "elementValue": {
-          "name": "请输入2-60个字符",
+          "name": "请输入15-60个字符",
           "includes": "{{product.title.text}}"
         }
       },
@@ -597,7 +597,7 @@
         "method": "browser.type",
         "params": {
           "text": "{{product.title.text}}",
-          "name": "请输入2-60个字符",
+          "name": "请输入15-60个字符",
           "role": "textbox",
           "css": "#pg-title-input"
         }

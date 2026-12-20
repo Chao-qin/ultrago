@@ -24,7 +24,7 @@ export const MUTATING = new Set<RpcMethod>(MUTATING_METHODS);
  * BCP_FORCE_PLAN and the foreground-visibility check, neither of which a
  * pure read should trip. Kept minimal (only what's actually been needed) —
  * extend when a real use case shows up, not speculatively. */
-export const RECORDABLE_READS = new Set<RpcMethod>([RpcMethod.Eval, RpcMethod.ReadContent]);
+export const RECORDABLE_READS = new Set<RpcMethod>([RpcMethod.Eval, RpcMethod.ReadContent, RpcMethod.WaitFor]);
 
 /** RPCs that fall back to "the active tab" when `tabId` is omitted — exactly
  * the calls that could silently touch the USER's view. Used by:
