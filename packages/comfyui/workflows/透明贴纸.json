@@ -1,0 +1,361 @@
+{
+  "id": "a4d2a309-615e-5a96-a5ef-bffa4d49aa3f",
+  "revision": 0,
+  "last_node_id": 40,
+  "last_link_id": 6,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "bcp:prompt_library",
+      "pos": [
+        0,
+        0
+      ],
+      "size": [
+        320,
+        160
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "tags",
+          "type": "STRING",
+          "links": [
+            1
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "bcp:prompt_library"
+      },
+      "widgets_values": [
+        "无",
+        "无",
+        "无",
+        "无"
+      ]
+    },
+    {
+      "id": 10,
+      "type": "bcp:skill",
+      "pos": [
+        0,
+        200
+      ],
+      "size": [
+        320,
+        240
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "tags",
+          "type": "STRING",
+          "link": 1
+        }
+      ],
+      "outputs": [
+        {
+          "name": "prompt",
+          "type": "STRING",
+          "links": [
+            2
+          ]
+        },
+        {
+          "name": "size",
+          "type": "STRING",
+          "links": [
+            3
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "bcp:skill"
+      },
+      "widgets_values": [
+        "图标贴纸",
+        "一只抱着西瓜的胖橘猫，开心的表情",
+        ""
+      ],
+      "title": "技能"
+    },
+    {
+      "id": 20,
+      "type": "bcp:openai_image",
+      "pos": [
+        360,
+        0
+      ],
+      "size": [
+        380,
+        440
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image_1",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": null
+        },
+        {
+          "name": "image_2",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": null
+        },
+        {
+          "name": "image_3",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": null
+        },
+        {
+          "name": "image_4",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": null
+        },
+        {
+          "name": "image_5",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": null
+        },
+        {
+          "name": "image_6",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": null
+        },
+        {
+          "name": "image_7",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": null
+        },
+        {
+          "name": "image_8",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": null
+        },
+        {
+          "name": "mask",
+          "shape": 7,
+          "type": "MASK",
+          "link": null
+        },
+        {
+          "name": "prompt",
+          "type": "STRING",
+          "widget": {
+            "name": "prompt"
+          },
+          "link": 2
+        },
+        {
+          "name": "size",
+          "type": "STRING",
+          "widget": {
+            "name": "size"
+          },
+          "link": 3
+        }
+      ],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "links": [
+            4
+          ]
+        },
+        {
+          "name": "alpha",
+          "type": "MASK",
+          "links": [
+            5
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "bcp:openai_image"
+      },
+      "widgets_values": [
+        "gpt-image-2.5",
+        "",
+        "auto",
+        "medium",
+        4,
+        "transparent",
+        0,
+        "randomize"
+      ],
+      "title": "出图（透明底，一次 4 张）"
+    },
+    {
+      "id": 30,
+      "type": "JoinImageWithAlpha",
+      "pos": [
+        780,
+        0
+      ],
+      "size": [
+        260,
+        80
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 4
+        },
+        {
+          "name": "alpha",
+          "type": "MASK",
+          "link": 5
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            6
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "JoinImageWithAlpha"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 40,
+      "type": "SaveImage",
+      "pos": [
+        780,
+        120
+      ],
+      "size": [
+        360,
+        400
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 6
+        }
+      ],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "SaveImage"
+      },
+      "widgets_values": [
+        "贴纸/图"
+      ]
+    },
+    {
+      "id": 2,
+      "type": "Note",
+      "pos": [
+        0,
+        480
+      ],
+      "size": [
+        320,
+        300
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "Note"
+      },
+      "widgets_values": [
+        "1. 在「技能」的 input 写贴纸内容，一次出 4 个备选。\n2. 出图节点 background=transparent，经 JoinImageWithAlpha 合成后保存为透明 PNG。\n3. 预览里透明区域可能显示成黑色或棋盘格，下载的文件是透明的。\n4. 存在 output/贴纸/。\n\n注意：n=4 表示一次调用出 4 张，按 4 张计费。"
+      ],
+      "title": "使用说明"
+    }
+  ],
+  "links": [
+    [
+      1,
+      1,
+      0,
+      10,
+      0,
+      "STRING"
+    ],
+    [
+      2,
+      10,
+      0,
+      20,
+      9,
+      "STRING"
+    ],
+    [
+      3,
+      10,
+      1,
+      20,
+      10,
+      "STRING"
+    ],
+    [
+      4,
+      20,
+      0,
+      30,
+      0,
+      "IMAGE"
+    ],
+    [
+      5,
+      20,
+      1,
+      30,
+      1,
+      "MASK"
+    ],
+    [
+      6,
+      30,
+      0,
+      40,
+      0,
+      "IMAGE"
+    ]
+  ],
+  "groups": [],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.6,
+      "offset": [
+        120,
+        120
+      ]
+    }
+  },
+  "version": 0.4
+}
