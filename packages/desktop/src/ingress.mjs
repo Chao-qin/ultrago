@@ -12,12 +12,6 @@ function sendError(res, status, message, type = 'invalid_request_error', code = 
     .end(JSON.stringify({ error: { message, type, code, param: null } }));
 }
 
-/** Admin writes the desktop build still accepts: inbound API keys (external local OpenAI clients need them) and the read-only channel test. Keep in step with the console policy and the gateway itself. */
-function desktopAdminWriteAllowed(method, adminRoute) {
-  if (adminRoute === '/keys' || adminRoute.startsWith('/keys/')) return true;
-  return method.toUpperCase() === 'POST' && /^\/channels\/[^/]+\/test$/.test(adminRoute);
-}
-
 function stripPrefix(path, prefix) {
   return path.startsWith(prefix) ? path.slice(prefix.length) : null;
 }
@@ -82,13 +76,6 @@ export async function createIngress({ token, nativeToken, resolve, discover, sam
     if (desktopAuthorized && req.url === '/__desktop/open-connections' && req.method === 'POST') {
       if (!openConnections) { res.writeHead(503).end('Desktop unavailable'); return; }
       void Promise.resolve().then(openConnections).then(() => res.writeHead(204).end()).catch(() => res.writeHead(500).end('Connection page unavailable'));
-      return;
-    }
-    const adminRoute = service === 'console'
-      ? stripPrefix(policyPath, '/api/llm/admin')
-      : service === 'llm' ? stripPrefix(policyPath, '/__bcp/llm/admin') : null;
-    if (req.method !== 'GET' && adminRoute !== null && !desktopAdminWriteAllowed(req.method, adminRoute)) {
-      res.writeHead(409, { 'Content-Type': 'application/json' }).end(JSON.stringify({ message: '请在客户端的模型方式中配置云 API。' }));
       return;
     }
     // The coordinator switches browser-tool policy on the backend directly; a proxied caller never may.

@@ -144,7 +144,7 @@ fi
 if bash "$ROOT/packages/llm/scripts/local-llm.sh" ensure; then
   say "local LLM runtime ready (provider decided by profile)"
 else
-  warn "local LLM runtime not ready — with BCP_LLM_ENABLE=1, pnpm start fails until it is; remove that line from .env to skip the local LLM"
+  warn "local LLM runtime not ready — with BCP_LLM_ENABLE=1 the gateway still starts for remote channels; local channel stays unavailable until the runtime is ready"
 fi
 
 say "init done — next: pnpm start"
@@ -152,4 +152,4 @@ say "pnpm start builds, starts the backend and the console, and fills a fresh da
 say "(contract registry, playbook index, the two built-in flows) — nothing to seed by hand."
 say "Then load the extension, connect your agent, and run \`pnpm doctor\` to check every step."
 say "Optional parts stay off until you turn them on in .env: BCP_WECLAW_ENABLE=1 (WeChat,"
-say "needs Go 1.25+ and a QR login) and BCP_LLM_ENABLE=1 (local model)."
+say "needs Go 1.25+ and a QR login) and BCP_LLM_ENABLE=1 (LLM gateway; BCP_LLM_PROVIDER=remote skips the local model)."

@@ -471,8 +471,8 @@ JPEG 质量 0.75 → 本地视觉模型复核 → 仅明确为真时推送。图
 | `DATABASE_URL` | `file:../../../resource/db/console.db` | Prisma 相对路径按 **schema 目录**解析 |
 | `BCP_INTERNAL_URL` | `http://127.0.0.1:8789` | Console 找 backend 内部接口的地址 |
 | `IMAGE_BED_TOKEN` / `_OWNER` / `_REPO` / `_BRANCH` / `_PATH_PREFIX` | 无 | GitHub 图床配置，改完重启 Console 生效 |
-| `BCP_LLM_ENABLE` | `0` | 设 `1` 启动 LLM 网关与本地模型 |
-| `BCP_LLM_PROVIDER` | `auto` | `auto` 按机器档选，或显式 `ollama` / `lmstudio` |
+| `BCP_LLM_ENABLE` | `0` | 设 `1` 启动 LLM 网关；只配远端模型时不需要本地模型 |
+| `BCP_LLM_PROVIDER` | `auto` | `auto` 按机器档选，或显式 `ollama` / `lmstudio`；`remote` 只启动网关、不启动本地模型 |
 | `BCP_LLM_PORT` | `11435` | 网关对外的 OpenAI 端口（`/v1/chat/completions`、`/v1/completions`、`/v1/embeddings`、`/v1/models`） |
 | `BCP_LLM_HOST` | `127.0.0.1` | 网关监听地址。**改成别的就等于对外提供服务**，此时请先签发 API key（见下） |
 | `BCP_LLM_OLLAMA_PORT` / `BCP_LLM_LMSTUDIO_PORT` | `11437` / `11436` | 本地后端各自的内部端口，只有适配器连它们 |
