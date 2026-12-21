@@ -68,6 +68,7 @@ run() {
     BCP_LLM_ENABLE="${BCP_LLM_ENABLE:-1}" \
     BCP_LLM_BIN="$FAKE_BIN/ollama" \
     BCP_LLM_LMSTUDIO_BIN="$FAKE_BIN/lms" \
+    BCP_LLM_OPENCODE_BIN="$FAKE_BIN/opencode" \
     BCP_LLM_LMSTUDIO_MODEL_KEY="${BCP_LLM_LMSTUDIO_MODEL_KEY:-lmstudio-community/Qwen3.5-9B-GGUF}" \
     BCP_LLM_LMSTUDIO_RUNTIME_KEY="${BCP_LLM_LMSTUDIO_RUNTIME_KEY:-qwen3.5-9b}" \
     BCP_LLM_LMSTUDIO_MODEL_ID="${BCP_LLM_LMSTUDIO_MODEL_ID:-qwen3.5-9b}" \
@@ -228,6 +229,25 @@ trap cleanup TERM INT
 while :; do sleep 10 & wait $!; done
 EOF
 
+cat >"$FAKE_BIN/opencode" <<'EOF'
+#!/usr/bin/env bash
+STATE="${FAKE_LSOF_STATE:-/tmp}"
+port=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --port) port="$2"; shift 2 ;;
+    *) shift ;;
+  esac
+done
+[ -n "$port" ] || port="${BCP_LLM_OPENCODE_PORT:-11438}"
+echo $$ >"$STATE/port-$port"
+: >"$STATE/opencode-started"
+cleanup() { rm -f "$STATE/port-$port"; exit 0; }
+trap cleanup TERM INT
+while :; do sleep 10 & wait $!; done
+EOF
+chmod +x "$FAKE_BIN/opencode"
+
 cat >"$FAKE_BIN/curl" <<'EOF'
 #!/usr/bin/env bash
 STATE="${FAKE_CURL_STATE:-/tmp}"
@@ -353,9 +373,11 @@ BCP_LLM_PROVIDER=remote run "$LOCAL" start
 rc=$?
 check "remote provider start succeeds" [ "$rc" -eq 0 ]
 check "gateway started" [ -f "$STATE/gateway-started" ]
+check "opencode peer started" [ -e "$STATE/port-11438" ]
 check "no local ollama started" [ ! -e "$STATE/port-11437" ]
 BCP_LLM_PROVIDER=remote run "$LOCAL" stop
 check "remote provider stop stops gateway" [ ! -e "$STATE/port-11435" ]
+check "remote provider stop stops opencode" [ ! -e "$STATE/port-11438" ]
 
 echo "== Local gateway: missing local model still starts the gateway for remote channels =="
 reset
@@ -363,6 +385,7 @@ BCP_LLM_PROVIDER=ollama run "$LOCAL" start
 rc=$?
 check "start succeeds with gateway fallback" [ "$rc" -eq 0 ]
 check "gateway started despite missing local model" [ -f "$STATE/gateway-started" ]
+check "opencode peer started despite missing local model" [ -e "$STATE/port-11438" ]
 check "failed local provider server cleaned up" [ ! -e "$STATE/port-11437" ]
 run "$LOCAL" stop
 
