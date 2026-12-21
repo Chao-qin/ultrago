@@ -563,8 +563,8 @@ export function LlmAccessEditor({ open, onClose }: { open: boolean; onClose: () 
           type="info"
           showIcon
           style={{ marginBottom: 16 }}
-          message="桌面版的渠道、用途别名与全局并发由客户端管理"
-          description="这里仍可签发、吊销、测试 API Key：「接入」给出的地址就是客户端当前网关的 /v1，外部程序拿签发的 bcp- key 即可调用。"
+          message="桌面版固定要求 bcp- key；渠道、用途别名与全局并发可在本页配置"
+          description="「接入」给出的地址就是客户端当前网关的 /v1，外部程序拿这里签发的 bcp- key 即可调用。"
         />
       )}
       {keys.isError && (
@@ -706,7 +706,6 @@ export function LlmAccessEditor({ open, onClose }: { open: boolean; onClose: () 
           <Input
             style={{ width: "34%" }}
             placeholder="别名，如 task.vision"
-            disabled={desktopManaged}
             value={row.name}
             onChange={(e) =>
               setAliasRows(aliasRows.map((r, i) => (i === index ? { ...r, name: e.target.value } : r)))
@@ -715,7 +714,6 @@ export function LlmAccessEditor({ open, onClose }: { open: boolean; onClose: () 
           <Select
             mode="multiple"
             style={{ width: "56%" }}
-            disabled={desktopManaged}
             placeholder={channels.isPending ? "正在读取网关…" : "首选模型，可再加备用"}
             showSearch
             loading={channels.isPending}
@@ -726,16 +724,16 @@ export function LlmAccessEditor({ open, onClose }: { open: boolean; onClose: () 
               setAliasRows(aliasRows.map((r, i) => (i === index ? { ...r, targets: v } : r)))
             }
           />
-          <Button danger disabled={desktopManaged} onClick={() => setAliasRows(aliasRows.filter((_, i) => i !== index))}>
+          <Button danger onClick={() => setAliasRows(aliasRows.filter((_, i) => i !== index))}>
             删除
           </Button>
         </Space.Compact>
       ))}
       <Space>
-        <Button disabled={desktopManaged} onClick={() => setAliasRows([...aliasRows, { name: "", targets: [] }])}>
+        <Button onClick={() => setAliasRows([...aliasRows, { name: "", targets: [] }])}>
           添加别名
         </Button>
-        <Button type="primary" disabled={desktopManaged} loading={saveAliases.isPending} onClick={() => saveAliases.mutate()}>
+        <Button type="primary" loading={saveAliases.isPending} onClick={() => saveAliases.mutate()}>
           保存别名
         </Button>
       </Space>
@@ -770,11 +768,10 @@ export function LlmAccessEditor({ open, onClose }: { open: boolean; onClose: () 
           min={1}
           precision={0}
           placeholder="不限"
-          disabled={desktopManaged}
           value={maxConcurrency}
           onChange={(v) => setMaxConcurrency(v ?? null)}
         />
-        <Button type="primary" disabled={desktopManaged} loading={saveLimits.isPending} onClick={() => saveLimits.mutate()}>
+        <Button type="primary" loading={saveLimits.isPending} onClick={() => saveLimits.mutate()}>
           保存
         </Button>
       </Space>

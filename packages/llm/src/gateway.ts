@@ -924,18 +924,6 @@ function validateLoaded(
   validateAliases(aliases, channels);
 }
 
-/**
- * Admin writes the desktop build still accepts: managing inbound API keys (they are how external local OpenAI
- * clients reach the gateway) and testing the already-configured channel (a read-only diagnostic).
- * Channel/alias/limit edits and arbitrary upstream probing stay refused — they can change where upstream calls
- * go and resolve `env.NAME`, which would expose the desktop's secrets to a token-holding MCP client.
- */
-function desktopAdminWriteAllowed(method: string | undefined, path: string): boolean {
-  const route = path.toLowerCase();
-  if (route === '/admin/keys' || route.startsWith('/admin/keys/')) return true;
-  return (method ?? '').toUpperCase() === 'POST' && /^\/admin\/channels\/[^/]+\/test$/.test(route);
-}
-
 /** Compares a presented credential without leaking, through timing, how much of it matched. */
 function sameSecret(actual: string | undefined, expected: string): boolean {
   const a = Buffer.from(actual ?? "");
@@ -1031,13 +1019,6 @@ export async function createGateway(options: GatewayOptions = {}): Promise<Serve
         ));
         return;
       }
-    }
-    // The desktop client owns channels; its ingress refuses channel admin writes, and so does this process for a
-    // caller that holds the desktop token (MCP clients do) and reaches this port directly. Key management serves
-    // external OpenAI clients and the channel test is read-only, so both stay available.
-    if (desktop && req.method !== 'GET' && path.toLowerCase().startsWith('/admin/') && !desktopAdminWriteAllowed(req.method, path)) {
-      res.writeHead(409, { 'Content-Type': 'application/json' }).end(JSON.stringify({ message: '请在客户端的模型方式中配置云 API。' }));
-      return;
     }
     void (async () => {
       try {

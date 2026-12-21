@@ -347,6 +347,25 @@ check "start fails on missing model" [ "$rc" -ne 0 ]
 check "no pull happened" [ ! -s "$STATE/pulled.log" ]
 check "no snapshot written" [ ! -f "$STATE/.llm-runtime.json" ]
 
+echo "== Local gateway: remote provider starts gateway without a local runtime =="
+reset
+BCP_LLM_PROVIDER=remote run "$LOCAL" start
+rc=$?
+check "remote provider start succeeds" [ "$rc" -eq 0 ]
+check "gateway started" [ -f "$STATE/gateway-started" ]
+check "no local ollama started" [ ! -e "$STATE/port-11437" ]
+BCP_LLM_PROVIDER=remote run "$LOCAL" stop
+check "remote provider stop stops gateway" [ ! -e "$STATE/port-11435" ]
+
+echo "== Local gateway: missing local model still starts the gateway for remote channels =="
+reset
+BCP_LLM_PROVIDER=ollama run "$LOCAL" start
+rc=$?
+check "start succeeds with gateway fallback" [ "$rc" -eq 0 ]
+check "gateway started despite missing local model" [ -f "$STATE/gateway-started" ]
+check "failed local provider server cleaned up" [ ! -e "$STATE/port-11437" ]
+run "$LOCAL" stop
+
 echo "== Ollama: setup provisions a cold store (pull + smoke + snapshot) =="
 reset
 run "$OLLAMA" setup

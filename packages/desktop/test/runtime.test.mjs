@@ -237,9 +237,14 @@ test('dynamic ingress protects discovery, rewrites targets and invalidates unava
     assert.equal((await fetch(`${ingress.origin}${path}`, { headers })).status, 409, path);
     assert.equal(received.path, '/internal/run', 'blocked settings paths must not reach upstream');
   }
-  for (const path of ['/api/llm/admin/channels', '/API/LLM/ADMIN/channels', '/__bcp/llm/admin/channels', '/__bcp/llm/ADMIN/channels']) {
-    assert.equal((await fetch(`${ingress.origin}${path}`, { method: 'POST', headers, body: '{}' })).status, 409, path);
-    assert.equal(received.path, '/internal/run', 'blocked model writes must not reach upstream');
+  for (const [originPath, forwardedPath] of [
+    ['/api/llm/admin/channels', '/api/llm/admin/channels'],
+    ['/API/LLM/ADMIN/channels', '/API/LLM/ADMIN/channels'],
+    ['/__bcp/llm/admin/channels', '/admin/channels'],
+    ['/__bcp/llm/ADMIN/channels', '/ADMIN/channels'],
+  ]) {
+    assert.equal((await fetch(`${ingress.origin}${originPath}`, { method: 'PUT', headers, body: '{"channels":[]}' })).status, 200, originPath);
+    assert.equal(received.path, forwardedPath, 'LLM admin writes reach the gateway');
   }
   // External local OpenAI clients use a gateway-issued bcp- key on /v1; it is forwarded unchanged so the gateway
   // validates it. The same key must not open anything else (admin, console, backend).
@@ -263,7 +268,7 @@ test('dynamic ingress protects discovery, rewrites targets and invalidates unava
   assert.equal(received.path, '/admin/keys');
   assert.equal((await fetch(`${ingress.origin}/api/llm/admin/channels/gpt-sol/test`, { method: 'POST', headers, body: '{}' })).status, 200);
   assert.equal(received.path, '/api/llm/admin/channels/gpt-sol/test');
-  assert.equal((await fetch(`${ingress.origin}/api/llm/admin/models`, { method: 'POST', headers, body: '{}' })).status, 409);
+  assert.equal((await fetch(`${ingress.origin}/api/llm/admin/models`, { method: 'POST', headers, body: '{}' })).status, 200);
   browser = null;
   assert.equal((await fetch(`${ingress.origin}/__bcp/backend/internal/run`, { method: 'POST', headers, body: '{}' })).status, 409);
   available = false;

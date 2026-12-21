@@ -66,6 +66,9 @@ detect_profile() {
     lmstudio)
       PROVIDER="lmstudio"; PROFILE="mac-apple-silicon-16gb"; PROVIDER_SOURCE="explicit"
       return 0 ;;
+    remote|none)
+      PROVIDER="remote"; PROFILE="remote"; PROVIDER_SOURCE="explicit"
+      return 0 ;;
     auto) ;;
     *)
       report_llm "unknown BCP_LLM_PROVIDER=$override — treating as auto"
@@ -98,25 +101,37 @@ dispatch() {
   case "$PROVIDER" in
     ollama)   "$SCRIPT_DIR/ollama.sh" "$cmd" ;;
     lmstudio) "$SCRIPT_DIR/lmstudio.sh" "$cmd" ;;
+    remote)   return 0 ;;
   esac
 }
 
 start() {
   llm_enabled || { report_llm "disabled (BCP_LLM_ENABLE=0) — skipping"; return 0; }
+  if [ "$PROVIDER" = "remote" ]; then
+    report_llm "provider=remote — starting gateway without a local model"
+    "$SCRIPT_DIR/gateway.sh" start
+    return $?
+  fi
   report_llm "profile=$PROFILE provider=$PROVIDER ($PROVIDER_SOURCE)"
   # Backend first, gateway second: the gateway resolves its channel table at
   # boot, and a local channel pointing at a port nobody is listening on yet is
-  # a startup race we have no reason to invite.
-  dispatch start
-  # opencode is NOT a provider profile — ollama/lmstudio are alternatives to each
-  # other, opencode is a peer that runs alongside whichever one is active. So it
-  # is started unconditionally rather than through dispatch.
-  #
-  # A failure here must not take the stack down: opencode may simply not be
-  # installed, and the other channels are unaffected. The script has already
-  # printed why on stderr, and the opencode channel will report itself unhealthy
-  # through /health — the same as a down Ollama would.
-  "$SCRIPT_DIR/opencode.sh" start || report_llm "opencode channel will be unavailable (see above)"
+  # a startup race we have no reason to invite. A local provider failure must
+  # not block the gateway: remote channels configured in Console still work
+  # without a local model, so keep the gateway start path independent.
+  if dispatch start; then
+    # opencode is NOT a provider profile — ollama/lmstudio are alternatives to each
+    # other, opencode is a peer that runs alongside whichever one is active. So it
+    # is started unconditionally rather than through dispatch.
+    #
+    # A failure here must not take the stack down: opencode may simply not be
+    # installed, and the other channels are unaffected. The script has already
+    # printed why on stderr, and the opencode channel will report itself unhealthy
+    # through /health — the same as a down Ollama would.
+    "$SCRIPT_DIR/opencode.sh" start || report_llm "opencode channel will be unavailable (see above)"
+  else
+    report_llm "local provider unavailable — starting gateway only; remote channels remain available"
+    dispatch stop >/dev/null 2>&1 || true
+  fi
   "$SCRIPT_DIR/gateway.sh" start
 }
 
@@ -125,20 +140,25 @@ stop() {
   report_llm "profile=$PROFILE provider=$PROVIDER ($PROVIDER_SOURCE)"
   # Reverse order: stop taking traffic before removing what serves it.
   "$SCRIPT_DIR/gateway.sh" stop
-  dispatch stop
-  "$SCRIPT_DIR/opencode.sh" stop
+  if [ "$PROVIDER" != "remote" ]; then
+    dispatch stop
+    "$SCRIPT_DIR/opencode.sh" stop
+  fi
 }
 
 status() {
   echo "profile:   $PROFILE"
   echo "provider:  $PROVIDER ($PROVIDER_SOURCE)"
   "$SCRIPT_DIR/gateway.sh" status
-  dispatch status
-  "$SCRIPT_DIR/opencode.sh" status
+  if [ "$PROVIDER" != "remote" ]; then
+    dispatch status
+    "$SCRIPT_DIR/opencode.sh" status
+  fi
 }
 
 ensure() {
   llm_enabled || { report_llm "disabled (BCP_LLM_ENABLE=0) — skipping"; return 0; }
+  [ "$PROVIDER" = "remote" ] && return 0
   dispatch ensure
 }
 

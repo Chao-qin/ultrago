@@ -106,8 +106,6 @@ export function LlmChannelEditor({ open, onClose }: { open: boolean; onClose: ()
 
   const adapters = admin.data?.adapters ?? [];
   const managedChannels = admin.data?.managedChannels ?? [];
-  // Desktop builds own the channel list in the client's model step; this drawer is read-only there (test still works).
-  const desktopManaged = admin.data?.desktopManaged === true;
   // In desktop mode /v1 requires a bcp- key even before the first one is minted.
   const requiresKey = (keys.data?.authRequired ?? false) || keys.data?.desktopManaged === true;
   // 网关只回了名字。拼成 `env.NAME` 当下拉候选，因为那才是要填进这一栏的东西。
@@ -387,7 +385,7 @@ export function LlmChannelEditor({ open, onClose }: { open: boolean; onClose: ()
                   onClick: () => setConnect(row),
                 },
                 { key: "test", label: "测试", loading: result === "running", onClick: () => void runTest(i, row) },
-                !row.managed && !desktopManaged && {
+                !row.managed && {
                   key: "delete",
                   label: "删除",
                   danger: true,
@@ -418,7 +416,7 @@ export function LlmChannelEditor({ open, onClose }: { open: boolean; onClose: ()
         <div className="llm-channel-editor-title">
           <div>
             <strong>渠道管理</strong>
-            <span>{desktopManaged ? `${draft.length} 条由客户端管理（只读）` : `${draft.length} 条可编辑`}{managedChannels.length ? ` · ${managedChannels.length} 条本地受管` : ''}</span>
+            <span>{`${draft.length} 条可编辑`}{managedChannels.length ? ` · ${managedChannels.length} 条本地受管` : ''}</span>
           </div>
           <Popover
             placement="bottomLeft"
@@ -450,14 +448,6 @@ export function LlmChannelEditor({ open, onClose }: { open: boolean; onClose: ()
       }
     >
       <Space direction="vertical" size={12} style={{ width: "100%" }}>
-        {desktopManaged && (
-          <Alert
-            type="info"
-            showIcon
-            message="桌面版的渠道由客户端「模型方式」管理，这里只读"
-            description="要改模型或上游地址，请在客户端的准备与连接页选择模型方式。本页仍可点「测试」确认真实调用；要让其它本机程序接入本地网关，请到「访问与限流」签发 API Key。"
-          />
-        )}
         {/* 报错不收纳：它是**这一次**才有的消息，而且你正等着它告诉你哪里填错了。 */}
         {error && <Alert type="error" showIcon message="网关拒绝了这份配置" description={error} />}
         <PageTable
