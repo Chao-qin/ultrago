@@ -72,6 +72,12 @@
       "model": "gemini-3.8-flash",
       "baseUrl": "https://vulcanapi.com",
       "apiKey": "env.VULCAN_API_KEY"
+    },
+    {
+      "adapter": "openai",
+      "model": "deepseek-v4.1-flash",
+      "baseUrl": "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode",
+      "apiKey": "env.DEEPSEEK_V4_API_KEY"
     }
   ]
 }
