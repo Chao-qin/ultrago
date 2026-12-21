@@ -1,0 +1,4412 @@
+{
+  "source": "agentchrome/resource/db/console.db (resources/db Flow table)",
+  "exportedAt": "2026-12-20",
+  "note": "迁移自原版 agentchrome Console 数据库的全部 Flow 行（含软删）。graph.nodes[].config.bookId 为原库 id，导入时按 bookRefs 的 book 名解析成目标库 id。",
+  "flows": [
+    {
+      "sourceId": "cmte3qhzw000i8zaakt8uj3kf",
+      "name": "商品预处理",
+      "description": null,
+      "enabled": true,
+      "tags": null,
+      "deleted": true,
+      "createdAt": 1787991099548,
+      "updatedAt": 1788013844145,
+      "bookRefs": {},
+      "graph": {
+        "nodes": [],
+        "edges": []
+      }
+    },
+    {
+      "sourceId": "cmte5zvpz0000133wwlxf0vzf",
+      "name": "fgg",
+      "description": null,
+      "enabled": true,
+      "tags": null,
+      "deleted": true,
+      "createdAt": 1787994896471,
+      "updatedAt": 1788184429901,
+      "bookRefs": {
+        "book-vvhuo5": "1688-offer-snatch"
+      },
+      "graph": {
+        "nodes": [
+          {
+            "id": "flowInput-tzd5s3",
+            "type": "flowInput",
+            "position": {
+              "x": -175,
+              "y": -70
+            },
+            "config": {
+              "params": [
+                {
+                  "name": "offerurl",
+                  "portId": "p2ogerxth",
+                  "required": false,
+                  "schema": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "name": "writefilepath",
+                  "required": false,
+                  "schema": {
+                    "type": "string"
+                  },
+                  "portId": "pr2a87txx"
+                }
+              ]
+            },
+            "label": "商品链接"
+          },
+          {
+            "id": "book-vvhuo5",
+            "type": "book",
+            "position": {
+              "x": 235,
+              "y": -150
+            },
+            "config": {
+              "bookId": "cmte3nrwh000c8zaaclwm8zhl"
+            },
+            "label": "asdas"
+          }
+        ],
+        "edges": [
+          {
+            "id": "xy-edge__flowInput-tzd5s3p2ogerxth-book-vvhuo5offerUrl",
+            "source": "flowInput-tzd5s3",
+            "sourceHandle": "p2ogerxth",
+            "target": "book-vvhuo5",
+            "targetHandle": "offerUrl",
+            "kind": "data"
+          },
+          {
+            "id": "xy-edge__flowInput-tzd5s3pr2a87txx-book-vvhuo5outFile",
+            "source": "flowInput-tzd5s3",
+            "sourceHandle": "pr2a87txx",
+            "target": "book-vvhuo5",
+            "targetHandle": "outFile",
+            "kind": "data"
+          }
+        ]
+      }
+    },
+    {
+      "sourceId": "cmteh2qx801du10av0080tghq",
+      "name": "商品抓取",
+      "description": null,
+      "enabled": true,
+      "tags": null,
+      "deleted": false,
+      "createdAt": 1788013505996,
+      "updatedAt": 1789048800454,
+      "bookRefs": {
+        "book-uxhvbh": "1688-offer-snatch"
+      },
+      "graph": {
+        "nodes": [
+          {
+            "id": "flowInput-7dg3qi",
+            "type": "flowInput",
+            "position": {
+              "x": 99,
+              "y": -62
+            },
+            "config": {
+              "params": [
+                {
+                  "name": "商品链接",
+                  "portId": "pxtwj9wpw",
+                  "required": false,
+                  "schema": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "name": "出参jsonpath",
+                  "required": false,
+                  "schema": {
+                    "type": "string"
+                  },
+                  "portId": "p823tikrg"
+                }
+              ]
+            }
+          },
+          {
+            "id": "book-uxhvbh",
+            "type": "book",
+            "position": {
+              "x": 414.33333333333337,
+              "y": -6.666666666666686
+            },
+            "config": {
+              "bookId": "cmte3nrwh000c8zaaclwm8zhl"
+            },
+            "label": "1688商品抓取"
+          },
+          {
+            "id": "flowOutput-436ggv",
+            "type": "flowOutput",
+            "position": {
+              "x": 764,
+              "y": 187
+            },
+            "config": {
+              "schemaRef": {
+                "name": "book-input-1688-offer-snatch"
+              },
+              "portId": "flowOutput-436ggv"
+            },
+            "label": "1688抓取出参"
+          }
+        ],
+        "edges": [
+          {
+            "id": "xy-edge__flowInput-7dg3qipxtwj9wpw-book-uxhvbhofferUrl",
+            "source": "flowInput-7dg3qi",
+            "sourceHandle": "pxtwj9wpw",
+            "target": "book-uxhvbh",
+            "targetHandle": "offerUrl",
+            "kind": "data"
+          },
+          {
+            "id": "xy-edge__flowInput-7dg3qip823tikrg-book-uxhvbhoutFile",
+            "source": "flowInput-7dg3qi",
+            "sourceHandle": "p823tikrg",
+            "target": "book-uxhvbh",
+            "targetHandle": "outFile",
+            "kind": "data"
+          },
+          {
+            "id": "xy-edge__book-uxhvbhoutputs-flowOutput-436ggvvalue",
+            "source": "book-uxhvbh",
+            "sourceHandle": "outputs",
+            "target": "flowOutput-436ggv",
+            "targetHandle": "value",
+            "kind": "data"
+          }
+        ]
+      }
+    },
+    {
+      "sourceId": "cmtehaaic01jo10av4y5nct6a",
+      "name": "商品预处理2",
+      "description": "商品预处理商品预处理",
+      "enabled": true,
+      "tags": null,
+      "deleted": true,
+      "createdAt": 1788013857972,
+      "updatedAt": 1788184427287,
+      "bookRefs": {
+        "book-cdsdf8": "1688-offer-snatch",
+        "book-orfolm": "1688-offer-snatch",
+        "book-c2f6uu": "1688-offer-snatch"
+      },
+      "graph": {
+        "nodes": [
+          {
+            "id": "flowInput-rrq6j7",
+            "type": "flowInput",
+            "position": {
+              "x": -59,
+              "y": -83
+            },
+            "config": {
+              "params": [
+                {
+                  "name": "offerUrl",
+                  "required": true,
+                  "description": "1688 商品详情页 URL（detail.1688.com/offer/...）",
+                  "schema": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "portId": "psn6d8j2y"
+                },
+                {
+                  "name": "outFile",
+                  "required": true,
+                  "description": "产出 markdown 报告的文件路径（相对 reports/）",
+                  "schema": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "portId": "pt0k4w7vt"
+                },
+                {
+                  "name": "offerUrl2",
+                  "required": true,
+                  "schema": {
+                    "type": "string"
+                  },
+                  "portId": "ppd4f0ncp"
+                },
+                {
+                  "name": "outFile2",
+                  "required": true,
+                  "schema": {
+                    "type": "string"
+                  },
+                  "portId": "pspenzh1w"
+                },
+                {
+                  "name": "offerUrl3",
+                  "required": true,
+                  "schema": {
+                    "type": "string"
+                  },
+                  "portId": "pwqi8xgvj"
+                },
+                {
+                  "name": "outFile3",
+                  "required": true,
+                  "schema": {
+                    "type": "string"
+                  },
+                  "portId": "pzferrgoo"
+                }
+              ]
+            }
+          },
+          {
+            "id": "book-cdsdf8",
+            "type": "book",
+            "position": {
+              "x": 437,
+              "y": -245
+            },
+            "config": {
+              "bookId": "cmte3nrwh000c8zaaclwm8zhl"
+            },
+            "label": "11"
+          },
+          {
+            "id": "book-orfolm",
+            "type": "book",
+            "position": {
+              "x": 396,
+              "y": -23
+            },
+            "config": {
+              "bookId": "cmte3nrwh000c8zaaclwm8zhl"
+            },
+            "label": "22"
+          },
+          {
+            "id": "book-c2f6uu",
+            "type": "book",
+            "position": {
+              "x": 342,
+              "y": 204
+            },
+            "config": {
+              "bookId": "cmte3nrwh000c8zaaclwm8zhl"
+            },
+            "label": "33"
+          },
+          {
+            "id": "merge-cvxez3",
+            "type": "merge",
+            "position": {
+              "x": 1010,
+              "y": -213
+            },
+            "config": {
+              "inputs": [
+                {
+                  "id": "plleloici",
+                  "label": "商品1"
+                },
+                {
+                  "id": "p8m23gqu7",
+                  "label": "商品2"
+                },
+                {
+                  "id": "p0j0c50g5",
+                  "label": "商品3"
+                }
+              ]
+            },
+            "label": "merge"
+          },
+          {
+            "id": "flowOutput-spyes4",
+            "type": "flowOutput",
+            "position": {
+              "x": 1256,
+              "y": -98
+            },
+            "config": {
+              "portId": "flowOutput-spyes4",
+              "schemaRef": {
+                "name": "book-input-1688-offer-snatch"
+              }
+            }
+          },
+          {
+            "id": "map-k9f8k2",
+            "type": "map",
+            "position": {
+              "x": 1818,
+              "y": -314
+            },
+            "config": {}
+          }
+        ],
+        "edges": [
+          {
+            "id": "xy-edge__flowInput-rrq6j7offerUrl-book-cdsdf8offerUrl",
+            "source": "flowInput-rrq6j7",
+            "sourceHandle": "offerUrl",
+            "target": "book-cdsdf8",
+            "targetHandle": "offerUrl",
+            "kind": "data"
+          },
+          {
+            "id": "xy-edge__flowInput-rrq6j7outFile-book-cdsdf8outFile",
+            "source": "flowInput-rrq6j7",
+            "sourceHandle": "outFile",
+            "target": "book-cdsdf8",
+            "targetHandle": "outFile",
+            "kind": "data"
+          },
+          {
+            "id": "xy-edge__book-cdsdf8outputs-merge-cvxez3plleloici",
+            "source": "book-cdsdf8",
+            "sourceHandle": "outputs",
+            "target": "merge-cvxez3",
+            "targetHandle": "plleloici",
+            "kind": "data"
+          },
+          {
+            "id": "xy-edge__book-orfolmoutputs-merge-cvxez3p8m23gqu7",
+            "source": "book-orfolm",
+            "sourceHandle": "outputs",
+            "target": "merge-cvxez3",
+            "targetHandle": "p8m23gqu7",
+            "kind": "data"
+          },
+          {
+            "id": "xy-edge__book-c2f6uuoutputs-merge-cvxez3p0j0c50g5",
+            "source": "book-c2f6uu",
+            "sourceHandle": "outputs",
+            "target": "merge-cvxez3",
+            "targetHandle": "p0j0c50g5",
+            "kind": "data"
+          },
+          {
+            "id": "xy-edge__flowInput-rrq6j7psn6d8j2y-book-cdsdf8offerUrl",
+            "source": "flowInput-rrq6j7",
+            "sourceHandle": "psn6d8j2y",
+            "target": "book-cdsdf8",
+            "targetHandle": "offerUrl",
+            "kind": "data"
+          },
+          {
+            "id": "xy-edge__flowInput-rrq6j7pt0k4w7vt-book-cdsdf8outFile",
+            "source": "flowInput-rrq6j7",
+            "sourceHandle": "pt0k4w7vt",
+            "target": "book-cdsdf8",
+            "targetHandle": "outFile",
+            "kind": "data"
+          },
+          {
+            "id": "xy-edge__flowInput-rrq6j7ppd4f0ncp-book-orfolmofferUrl",
+            "source": "flowInput-rrq6j7",
+            "sourceHandle": "ppd4f0ncp",
+            "target": "book-orfolm",
+            "targetHandle": "offerUrl",
+            "kind": "data"
+          },
+          {
+            "id": "xy-edge__flowInput-rrq6j7pspenzh1w-book-orfolmoutFile",
+            "source": "flowInput-rrq6j7",
+            "sourceHandle": "pspenzh1w",
+            "target": "book-orfolm",
+            "targetHandle": "outFile",
+            "kind": "data"
+          },
+          {
+            "id": "xy-edge__flowInput-rrq6j7pwqi8xgvj-book-c2f6uuofferUrl",
+            "source": "flowInput-rrq6j7",
+            "sourceHandle": "pwqi8xgvj",
+            "target": "book-c2f6uu",
+            "targetHandle": "offerUrl",
+            "kind": "data"
+          },
+          {
+            "id": "xy-edge__flowInput-rrq6j7pzferrgoo-book-c2f6uuoutFile",
+            "source": "flowInput-rrq6j7",
+            "sourceHandle": "pzferrgoo",
+            "target": "book-c2f6uu",
+            "targetHandle": "outFile",
+            "kind": "data"
+          },
+          {
+            "id": "xy-edge__merge-cvxez3output-flowOutput-spyes4value",
+            "source": "merge-cvxez3",
+            "sourceHandle": "output",
+            "target": "flowOutput-spyes4",
+            "targetHandle": "value",
+            "kind": "data"
+          }
+        ]
+      }
+    },
+    {
+      "sourceId": "cmtfg177g004yu8ekrtllipvw",
+      "name": "商品检测",
+      "description": null,
+      "enabled": true,
+      "tags": null,
+      "deleted": true,
+      "createdAt": 1788072220349,
+      "updatedAt": 1788184432057,
+      "bookRefs": {},
+      "graph": {
+        "nodes": [
+          {
+            "id": "flowInput-gms8k1",
+            "type": "flowInput",
+            "position": {
+              "x": -272,
+              "y": -34
+            },
+            "label": "商品检测入参",
+            "config": {
+              "params": [
+                {
+                  "name": "raw",
+                  "portId": "p-raw",
+                  "required": true,
+                  "description": "采集商品 JSON 对象。",
+                  "schema": {
+                    "type": "object"
+                  }
+                },
+                {
+                  "name": "profile",
+                  "portId": "p-profile",
+                  "required": false,
+                  "description": "可选店铺配置 JSON 对象；省略时使用默认配置。",
+                  "schema": {
+                    "type": "object"
+                  }
+                },
+                {
+                  "name": "options",
+                  "portId": "p-options",
+                  "required": false,
+                  "description": "可选处理开关 JSON 对象。",
+                  "schema": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "noLlm": {
+                        "type": "boolean"
+                      },
+                      "noProject": {
+                        "type": "boolean"
+                      },
+                      "useSpecPricesV2": {
+                        "type": "boolean"
+                      },
+                      "llmBudgetSeconds": {
+                        "type": "number",
+                        "minimum": 1
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "id": "script-preprocess",
+            "type": "script",
+            "position": {
+              "x": 81,
+              "y": -167
+            },
+            "label": "商品预处理",
+            "config": {
+              "command": [
+                "python3",
+                ".claude/skills/product-preprocess/scripts/preprocess_wrapper.py"
+              ],
+              "inputSchema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "raw"
+                ],
+                "properties": {
+                  "raw": {
+                    "type": "object"
+                  },
+                  "profile": {
+                    "type": "object"
+                  },
+                  "options": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "noLlm": {
+                        "type": "boolean"
+                      },
+                      "noProject": {
+                        "type": "boolean"
+                      },
+                      "useSpecPricesV2": {
+                        "type": "boolean"
+                      },
+                      "llmBudgetSeconds": {
+                        "type": "number",
+                        "minimum": 1
+                      }
+                    }
+                  }
+                }
+              },
+              "outputSchema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "ok",
+                  "exitCode",
+                  "status",
+                  "payloadSchema",
+                  "canonical",
+                  "doudianValues",
+                  "pending",
+                  "projectionFindingsCount"
+                ],
+                "properties": {
+                  "ok": {
+                    "type": "boolean"
+                  },
+                  "exitCode": {
+                    "type": "number",
+                    "enum": [
+                      0,
+                      1,
+                      2
+                    ]
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "ready",
+                      "needs_human",
+                      "blocked"
+                    ]
+                  },
+                  "payloadSchema": {
+                    "type": "string",
+                    "const": "doudian-addv2@4"
+                  },
+                  "addv2": {
+                    "type": "object"
+                  },
+                  "canonical": {
+                    "type": "object"
+                  },
+                  "doudianValues": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    }
+                  },
+                  "pending": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "categoryMatch": {
+                    "type": "object"
+                  },
+                  "projectionVerdict": {
+                    "type": "object"
+                  },
+                  "projectionFindingsCount": {
+                    "type": "number"
+                  },
+                  "projectionError": {
+                    "type": "string"
+                  },
+                  "error": {
+                    "type": "string"
+                  }
+                }
+              },
+              "timeoutMs": 600000
+            }
+          },
+          {
+            "id": "flowOutput-result",
+            "type": "flowOutput",
+            "position": {
+              "x": 426,
+              "y": -4
+            },
+            "label": "预处理结果",
+            "config": {
+              "portId": "value",
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "ok",
+                  "exitCode",
+                  "status",
+                  "payloadSchema",
+                  "canonical",
+                  "doudianValues",
+                  "pending",
+                  "projectionFindingsCount"
+                ],
+                "properties": {
+                  "ok": {
+                    "type": "boolean"
+                  },
+                  "exitCode": {
+                    "type": "number",
+                    "enum": [
+                      0,
+                      1,
+                      2
+                    ]
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "ready",
+                      "needs_human",
+                      "blocked"
+                    ]
+                  },
+                  "payloadSchema": {
+                    "type": "string",
+                    "const": "doudian-addv2@4"
+                  },
+                  "addv2": {
+                    "type": "object"
+                  },
+                  "canonical": {
+                    "type": "object"
+                  },
+                  "doudianValues": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    }
+                  },
+                  "pending": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "categoryMatch": {
+                    "type": "object"
+                  },
+                  "projectionVerdict": {
+                    "type": "object"
+                  },
+                  "projectionFindingsCount": {
+                    "type": "number"
+                  },
+                  "projectionError": {
+                    "type": "string"
+                  },
+                  "error": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "edge-raw",
+            "source": "flowInput-gms8k1",
+            "sourceHandle": "p-raw",
+            "target": "script-preprocess",
+            "targetHandle": "raw",
+            "kind": "data"
+          },
+          {
+            "id": "edge-profile",
+            "source": "flowInput-gms8k1",
+            "sourceHandle": "p-profile",
+            "target": "script-preprocess",
+            "targetHandle": "profile",
+            "kind": "data"
+          },
+          {
+            "id": "edge-options",
+            "source": "flowInput-gms8k1",
+            "sourceHandle": "p-options",
+            "target": "script-preprocess",
+            "targetHandle": "options",
+            "kind": "data"
+          },
+          {
+            "id": "edge-result",
+            "source": "script-preprocess",
+            "sourceHandle": "output",
+            "target": "flowOutput-result",
+            "targetHandle": "value",
+            "kind": "data"
+          }
+        ]
+      }
+    },
+    {
+      "sourceId": "cmthauk91005gf1ta2ry3re1f",
+      "name": "商品处理",
+      "description": null,
+      "enabled": true,
+      "tags": null,
+      "deleted": true,
+      "createdAt": 1788184444934,
+      "updatedAt": 1788184449547,
+      "bookRefs": {},
+      "graph": {
+        "nodes": [],
+        "edges": []
+      }
+    },
+    {
+      "sourceId": "cmthauykb005if1tars3el23n",
+      "name": "商铺预处理",
+      "description": "商品预处理",
+      "enabled": true,
+      "tags": null,
+      "deleted": true,
+      "createdAt": 1788184463484,
+      "updatedAt": 1788270685846,
+      "bookRefs": {},
+      "graph": {
+        "nodes": [],
+        "edges": []
+      }
+    },
+    {
+      "sourceId": "cmthf2wk7005mf1ta7hb1cavo",
+      "name": "商品检测",
+      "description": "1688 采集商品 → 清洗/类目属性映射/合规检测 → 抖店 addV2 schema",
+      "enabled": true,
+      "tags": null,
+      "deleted": true,
+      "createdAt": 1788191552600,
+      "updatedAt": 1788634418991,
+      "bookRefs": {},
+      "graph": {
+        "nodes": [
+          {
+            "id": "flow-input",
+            "type": "flowInput",
+            "position": {
+              "x": -84,
+              "y": 9
+            },
+            "config": {
+              "params": [
+                {
+                  "name": "raw",
+                  "portId": "p-raw",
+                  "required": true,
+                  "description": "1688 原始抓取（raw-1688-offer@2 契约：offerId/sourceUrl/title/attributes/skus/captureMeta 必填）",
+                  "schemaRef": {
+                    "name": "raw-1688-offer",
+                    "version": 2
+                  }
+                },
+                {
+                  "name": "profile",
+                  "portId": "p-profile",
+                  "required": false,
+                  "description": "可选店铺配置 JSON 对象；省略时使用默认配置。",
+                  "schema": {
+                    "type": "object"
+                  }
+                },
+                {
+                  "name": "options",
+                  "portId": "p-options",
+                  "required": false,
+                  "description": "可选处理开关 JSON 对象。",
+                  "schema": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "noLlm": {
+                        "type": "boolean"
+                      },
+                      "noProject": {
+                        "type": "boolean"
+                      },
+                      "useSpecPricesV2": {
+                        "type": "boolean"
+                      },
+                      "llmBudgetSeconds": {
+                        "type": "number",
+                        "minimum": 1
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            "label": "商品检测入参"
+          },
+          {
+            "id": "script-preprocess",
+            "type": "script",
+            "position": {
+              "x": 250,
+              "y": -99
+            },
+            "config": {
+              "command": [
+                "python3",
+                ".claude/skills/product-preprocess/scripts/preprocess_wrapper.py"
+              ],
+              "timeoutMs": 600000,
+              "inputSchema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "raw"
+                ],
+                "properties": {
+                  "raw": {
+                    "$schema": "https://json-schema.org/draft/2020-12/schema",
+                    "$id": "https://bcp.local/schemas/raw-1688-offer.schema.json",
+                    "title": "Raw 1688 offer capture",
+                    "description": "1688 详情页抓取的原始商品结构。来源：1688-offer-snatch / 1688-random-offer-snatch 这两本 book 的产出，由 captureMeta 给出抓取诊断统计。\n\n下游消费方（preprocess.py / build_canonical.py / build_doudian_product.py）会把这份 raw 投成 canonical-product@3，再走 doudian-addv2@6 投影。本层不做任何归一化 —— offerId 是 1688 的字符串源 ID、attributes 是 {Label,Value} 扁平对、skus 用 {Price,Quantity,SkuSpec[]} —— 这些语义特征必须保留才能被下游的「防御性分流」（flat→1688 raw 适配）正确处理。\n\nshuiyi.json / reports/asd/canonical.json / reports/测试抖音/canonical.json 都是这个形状的实例。",
+                    "type": "object",
+                    "required": [
+                      "offerId",
+                      "sourceUrl",
+                      "title",
+                      "pageState",
+                      "attributes",
+                      "skus",
+                      "captureMeta"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "offerId": {
+                        "type": "string",
+                        "pattern": "^[0-9]+$",
+                        "description": "1688 商品 ID（数字字符串）。查重与 outer_product_id 映射的源键。"
+                      },
+                      "sourceUrl": {
+                        "type": "string",
+                        "format": "uri",
+                        "description": "1688 详情页 URL，含 offerId 查询参数。"
+                      },
+                      "title": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "1688 原始标题，未经任何改写。canonical 阶段会按 8–60 字符约束截断到 title.text。"
+                      },
+                      "pageState": {
+                        "type": "string",
+                        "description": "抓取时页面状态，如 \"product\"。后续加状态时此字段自然扩展。"
+                      },
+                      "detailProfile": {
+                        "type": "string",
+                        "description": "1688 详情页结构标识（当前实例：\"v-detail-p\"）。下游据此选解析路径，留 null 表示未识别。"
+                      },
+                      "attributes": {
+                        "type": "array",
+                        "description": "1688 属性列表，每项是 {Label, Value} 扁平对。下游会把「颜色/尺码」等销售规格从这份列表里剔除（防御性分流，preprocess.py:795 段），剩下的才送进 canonical.attributes[].sourceName/rawValue。",
+                        "items": {
+                          "type": "object",
+                          "required": [
+                            "Label",
+                            "Value"
+                          ],
+                          "additionalProperties": false,
+                          "properties": {
+                            "Label": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "Value": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          }
+                        }
+                      },
+                      "mainImages": {
+                        "type": "array",
+                        "description": "主图 URL 列表。1688 实例通常 5–17 张；下游会按 canonical.images.main 的 1–5 张约束截取首段。",
+                        "items": {
+                          "type": "string",
+                          "format": "uri"
+                        }
+                      },
+                      "detailImages": {
+                        "type": "array",
+                        "description": "详情图 URL 列表。",
+                        "items": {
+                          "type": "string",
+                          "format": "uri"
+                        }
+                      },
+                      "skuDimensions": {
+                        "type": "array",
+                        "description": "规格维度名（[\"颜色\", \"尺码\"]）。下游按这份名单从 skus[].SkuSpec 里聚合出 SkuProperties 的值域。",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "skuImages": {
+                        "type": "array",
+                        "description": "规格图映射，每项 (propertyName, valueName) → imageUrl。仅主规格（第一维）支持配图。",
+                        "items": {
+                          "type": "object",
+                          "required": [
+                            "imageUrl",
+                            "propertyName",
+                            "valueName"
+                          ],
+                          "additionalProperties": false,
+                          "properties": {
+                            "imageUrl": {
+                              "type": "string",
+                              "format": "uri"
+                            },
+                            "propertyName": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "valueName": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          }
+                        }
+                      },
+                      "skus": {
+                        "type": "array",
+                        "minItems": 1,
+                        "description": "SKU 列表，每项含售价 Price（元）、库存 Quantity、与一组 SkuSpec（规格轴上的取值对）。笛卡尔积数量必须等于 skuDimensions 各维度取值数的乘积，抖动会校验。",
+                        "items": {
+                          "type": "object",
+                          "required": [
+                            "Price",
+                            "Quantity",
+                            "SkuSpec"
+                          ],
+                          "additionalProperties": false,
+                          "properties": {
+                            "Price": {
+                              "type": "number",
+                              "exclusiveMinimum": 0,
+                              "multipleOf": 0.01,
+                              "description": "售价，单位【元】，两位小数。投影到 doudian spec_prices[].price 时乘 100 转【分】。"
+                            },
+                            "Quantity": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "description": "库存。0 仍保留为可售 SKU；抖店允许。"
+                            },
+                            "SkuSpec": {
+                              "type": "array",
+                              "minItems": 1,
+                              "description": "该 SKU 在每个规格维度上的取值，顺序与 skuDimensions 一致。",
+                              "items": {
+                                "type": "object",
+                                "required": [
+                                  "PropertyName",
+                                  "ValueName"
+                                ],
+                                "additionalProperties": false,
+                                "properties": {
+                                  "PropertyName": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "ValueName": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "captureMeta": {
+                        "type": "object",
+                        "required": [
+                          "attributeCount",
+                          "skuCount",
+                          "mainImageCount",
+                          "detailImageCount"
+                        ],
+                        "additionalProperties": false,
+                        "description": "抓取诊断统计。实例给出的字段：attributeCount / detailImageCount / mainImageCount / skuCount / skuImageCount / skuWithPrice / skuWithStock。下游不强依赖这些字段，但 schemaErrors 校验失败时它们是最快的证据源。",
+                        "properties": {
+                          "attributeCount": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "skuCount": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "mainImageCount": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "detailImageCount": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "skuImageCount": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "skuWithPrice": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "skuWithStock": {
+                            "type": "integer",
+                            "minimum": 0
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "profile": {
+                    "type": "object"
+                  },
+                  "options": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "noLlm": {
+                        "type": "boolean"
+                      },
+                      "noProject": {
+                        "type": "boolean"
+                      },
+                      "useSpecPricesV2": {
+                        "type": "boolean"
+                      },
+                      "llmBudgetSeconds": {
+                        "type": "number",
+                        "minimum": 1
+                      }
+                    }
+                  }
+                }
+              },
+              "outputSchema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "ok",
+                  "exitCode",
+                  "status",
+                  "payloadSchema",
+                  "canonical",
+                  "doudianValues",
+                  "pending",
+                  "projectionFindingsCount"
+                ],
+                "properties": {
+                  "ok": {
+                    "type": "boolean"
+                  },
+                  "exitCode": {
+                    "type": "number",
+                    "enum": [
+                      0,
+                      1,
+                      2
+                    ]
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "ready",
+                      "needs_human",
+                      "blocked"
+                    ]
+                  },
+                  "payloadSchema": {
+                    "type": "string",
+                    "const": "doudian-addv2@6"
+                  },
+                  "addv2": {
+                    "$schema": "https://json-schema.org/draft/2020-12/schema",
+                    "$id": "https://bcp.local/schemas/doudian-addv2.schema.json",
+                    "title": "Doudian /product/addV2 param_json",
+                    "description": "抖店发布商品接口 /product/addV2 的业务参数投影层。字段类型依据官方开放平台文章 249（V19.01）及其详情接口返回的 requestParam 描述；公共参数（method、app_key、access_token、timestamp、v、sign、sign_method）不在此 schema 内。官方没有发布独立 JSON Schema/OpenAPI 文件，因此本文件是对官方参数描述的本地 JSON Schema 镜像。\n\n官方详情：https://op.jinritemai.com/doc/external/open/queryDocArticleDetail?articleId=249\n官方文档：https://op.jinritemai.com/docs/api-docs/14/249\n\n本层不是当前浏览器填表单链路的必经环节；canonical → 本层的映射器负责单位转换、分隔符拼接和跨字段业务校验。",
+                    "$comment": "官方 article 249 /product/addV2, version V19.01. 文档中的 spec_prices 与 spec_prices_v2、specs 与 spec_info 仍同时存在；使用代替关系时以真实接口行为为准。",
+                    "type": "object",
+                    "required": [
+                      "product_type",
+                      "category_leaf_id",
+                      "name",
+                      "pic",
+                      "description",
+                      "reduce_type",
+                      "freight_id",
+                      "mobile",
+                      "commit"
+                    ],
+                    "properties": {
+                      "product_type": {
+                        "type": "integer",
+                        "enum": [
+                          0,
+                          3,
+                          6,
+                          7
+                        ],
+                        "description": "官方 Number；0-普通，3-虚拟，6-玉石闪购，7-云闪购。",
+                        "x-canonical": "listing.productType"
+                      },
+                      "category_leaf_id": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "description": "官方 Number；商品叶子类目 ID。",
+                        "x-canonical": "category.doudianLeafId"
+                      },
+                      "name": {
+                        "type": "string",
+                        "minLength": 8,
+                        "maxLength": 60,
+                        "pattern": "^[^\\uD800-\\uDFFF]+$",
+                        "description": "官方 String；商品名称。项目保留抖店字符数和 emoji 业务校验。",
+                        "x-canonical": "title.text"
+                      },
+                      "recommend_remark": {
+                        "type": "string",
+                        "description": "官方 String；商家推荐语。",
+                        "x-canonical": "listing.recommendRemark"
+                      },
+                      "pic": {
+                        "type": "string",
+                        "minLength": 1,
+                        "pattern": "^[^|]+(\\|[^|]+){0,4}$",
+                        "description": "官方 String；商品轮播图，多张用 | 分隔，最多 5 张。",
+                        "x-canonical": "images.main[].url 用 | join"
+                      },
+                      "description": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "官方 String；商品描述，目前使用图片 URL，多张用 | 分隔。",
+                        "x-canonical": "images.detail[].url 用 | join"
+                      },
+                      "pay_type": {
+                        "type": "number",
+                        "description": "官方 Number；支付类型。"
+                      },
+                      "delivery_method": {
+                        "type": "number",
+                        "description": "官方 Number；发货方式。"
+                      },
+                      "cdf_category": {
+                        "type": "string",
+                        "description": "官方 String；业务类目扩展字段。"
+                      },
+                      "reduce_type": {
+                        "type": "integer",
+                        "enum": [
+                          1,
+                          2
+                        ],
+                        "description": "官方 Number；1-拍下减库存，2-付款减库存。",
+                        "x-canonical": "listing.reduceType"
+                      },
+                      "assoc_ids": {
+                        "type": "string",
+                        "description": "官方 String；关联商品 ID。"
+                      },
+                      "freight_id": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "官方 Number；运费模板 ID，0 表示包邮。",
+                        "x-canonical": "shipping.freightTemplateId"
+                      },
+                      "weight": {
+                        "type": "number",
+                        "description": "官方 Double；商品重量。",
+                        "x-canonical": "shipping.weightGram"
+                      },
+                      "weight_unit": {
+                        "type": "integer",
+                        "enum": [
+                          0,
+                          1
+                        ],
+                        "description": "官方 Number；0-kg，1-g。",
+                        "x-canonical": "常量 1"
+                      },
+                      "delivery_delay_day": {
+                        "type": "integer",
+                        "description": "官方 Number；承诺发货时间。",
+                        "x-canonical": "shipping.deliveryDelayDay"
+                      },
+                      "presell_type": {
+                        "type": "integer",
+                        "enum": [
+                          0,
+                          1,
+                          2
+                        ],
+                        "description": "官方 Number；0-现货发货，1-预售发货，2-阶梯发货。",
+                        "x-canonical": "shipping.presellType"
+                      },
+                      "presell_delay": {
+                        "type": "number",
+                        "description": "官方 Number；预售天数。"
+                      },
+                      "presell_end_time": {
+                        "type": "string",
+                        "description": "官方 String；预售结束时间。"
+                      },
+                      "supply_7day_return": {
+                        "type": "number",
+                        "description": "官方 Number；旧售后字段，官方说明建议改用 after_sale_service。"
+                      },
+                      "mobile": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "官方 String；客服电话号码。",
+                        "x-canonical": "listing.serviceMobile"
+                      },
+                      "commit": {
+                        "type": "boolean",
+                        "description": "官方 Bool；false 仅保存，true 保存并提审。",
+                        "x-canonical": "listing.commit"
+                      },
+                      "remark": {
+                        "type": "string",
+                        "description": "官方 String；商家可见备注。"
+                      },
+                      "out_product_id": {
+                        "type": "number",
+                        "description": "官方 Number；外部商品 ID。"
+                      },
+                      "outer_product_id": {
+                        "type": "string",
+                        "description": "官方 String；外部商家编码。",
+                        "x-canonical": "source.sourceId"
+                      },
+                      "quality_list": {
+                        "type": "array",
+                        "items": {
+                          "type": "object"
+                        },
+                        "description": "官方 List<Struct>；商品资质。",
+                        "x-canonical": "qualifications[]"
+                      },
+                      "spec_name": {
+                        "type": "string",
+                        "description": "官方 String；不填则由各级规格名用 - 自动生成。旧字段，官方另有 spec_info。",
+                        "x-canonical": "specs[].name 用 - join"
+                      },
+                      "specs": {
+                        "type": "string",
+                        "description": "官方 String；多规格用 ^ 分隔，规格与规格值用 | 分隔，多个规格值用 , 分隔。旧字段，官方另有 spec_info。",
+                        "x-canonical": "specs[]"
+                      },
+                      "spec_prices": {
+                        "type": "string",
+                        "description": "官方 String；JSON 字符串形式的 SKU 详情。官方示例使用 spec_detail_name1/2/3；官方说明同时允许 sell_properties 替代前三个字段。price 单位为分，delivery_infos 的 info_value 为字符串。",
+                        "x-canonical": "skus[]（price × 100 转分）"
+                      },
+                      "spec_pic": {
+                        "type": "string",
+                        "description": "官方 String；主规格各取值的图片 URL，逗号分隔。",
+                        "x-canonical": "specs[0].values[].imageUrl 用 , join"
+                      },
+                      "maximum_per_order": {
+                        "type": "number",
+                        "description": "官方 Number；单次最大购买数量。"
+                      },
+                      "limit_per_buyer": {
+                        "type": "number",
+                        "description": "官方 Number；买家限购数量。"
+                      },
+                      "minimum_per_order": {
+                        "type": "number",
+                        "description": "官方 Number；单次最小购买数量。"
+                      },
+                      "product_format_new": {
+                        "type": "string",
+                        "description": "官方 String；通过 /product/getCatePropertyV2 获取的类目属性 JSON 字符串，格式为 {\"property_id\":[{\"value\":number,\"name\":string,\"diy_type\":number}]}。",
+                        "x-canonical": "attributes[]"
+                      },
+                      "spu_id": {
+                        "type": "number",
+                        "description": "官方 Number；SPU ID。"
+                      },
+                      "appoint_delivery_day": {
+                        "type": "number",
+                        "description": "官方 Number；预约发货天数。"
+                      },
+                      "third_url": {
+                        "type": "string",
+                        "description": "官方 String；第三方链接。"
+                      },
+                      "extra": {
+                        "type": "string",
+                        "description": "官方 String；扩展参数。"
+                      },
+                      "src": {
+                        "type": "string",
+                        "description": "官方 String；来源标识。"
+                      },
+                      "standard_brand_id": {
+                        "type": "integer",
+                        "description": "官方 Number；标准品牌 ID。",
+                        "x-canonical": "brand.doudianBrandId"
+                      },
+                      "need_check_out": {
+                        "type": "boolean",
+                        "description": "官方 Bool；是否需要验货。"
+                      },
+                      "poi_resource": {
+                        "type": "object",
+                        "description": "官方 Struct；POI 资源信息。"
+                      },
+                      "car_vin_code": {
+                        "type": "string",
+                        "description": "官方 String；车辆 VIN 码。"
+                      },
+                      "presell_config_level": {
+                        "type": "number",
+                        "description": "官方 Number；预售配置级别。"
+                      },
+                      "need_recharge_mode": {
+                        "type": "boolean",
+                        "description": "官方 Bool；是否需要充值模式。"
+                      },
+                      "account_template_id": {
+                        "type": "string",
+                        "description": "官方 String；账户模板 ID。"
+                      },
+                      "presell_delivery_type": {
+                        "type": "number",
+                        "description": "官方 Number；预售发货类型。"
+                      },
+                      "white_back_ground_pic_url": {
+                        "type": "string",
+                        "description": "官方 String；白底图 URL。",
+                        "x-canonical": "images.whiteBackground.url"
+                      },
+                      "long_pic_url": {
+                        "type": "string",
+                        "description": "官方 String；3:4 长图 URL。",
+                        "x-canonical": "images.longPic.url"
+                      },
+                      "after_sale_service": {
+                        "type": "object",
+                        "description": "官方 Map；售后服务参数，具体 key/value 随业务场景变化。",
+                        "additionalProperties": {
+                          "type": "string"
+                        },
+                        "x-canonical": "afterSale"
+                      },
+                      "sell_channel": {
+                        "type": "array",
+                        "items": {
+                          "type": "integer"
+                        },
+                        "description": "官方 List<Int64>；销售渠道。"
+                      },
+                      "start_sale_type": {
+                        "type": "integer",
+                        "enum": [
+                          0,
+                          1
+                        ],
+                        "description": "官方 Number；审核通过后 0-立即上架售卖，1-放入仓库。",
+                        "x-canonical": "listing.startSaleType"
+                      },
+                      "delay_rule": {
+                        "type": "object",
+                        "description": "官方 Struct；延迟发货规则。"
+                      },
+                      "material_video_id": {
+                        "type": "string",
+                        "description": "官方 String；素材视频 ID。"
+                      },
+                      "pickup_method": {
+                        "type": "string",
+                        "enum": [
+                          "0",
+                          "1",
+                          "2",
+                          "3"
+                        ],
+                        "description": "官方 String；提货方式。",
+                        "x-canonical": "listing.pickupMethod"
+                      },
+                      "size_info_template_id": {
+                        "type": "number",
+                        "description": "官方 Number；尺码信息模板 ID。"
+                      },
+                      "substitute_goods_url": {
+                        "type": "string",
+                        "description": "官方 String；替代商品 URL。"
+                      },
+                      "sale_channel_type": {
+                        "type": "string",
+                        "description": "官方 String；销售渠道类型。"
+                      },
+                      "recruit_info": {
+                        "type": "object",
+                        "description": "官方 Struct；招商信息。"
+                      },
+                      "store_id": {
+                        "type": "number",
+                        "description": "官方 Number；店铺 ID。"
+                      },
+                      "main_product_id": {
+                        "type": "number",
+                        "description": "官方 Number；主商品 ID。"
+                      },
+                      "sale_limit_id": {
+                        "type": "number",
+                        "description": "官方 Number；销售限制 ID。"
+                      },
+                      "name_prefix": {
+                        "type": "string",
+                        "description": "官方 String；商品名称前缀。"
+                      },
+                      "reference_price": {
+                        "type": "number",
+                        "description": "官方 Number；参考价。"
+                      },
+                      "reference_price_certificate": {
+                        "type": "object",
+                        "description": "官方 Struct；参考价凭证。"
+                      },
+                      "main_image_three_to_four": {
+                        "type": "string",
+                        "description": "官方 String；商品主图 3:4，多张用 | 分隔。",
+                        "x-canonical": "images.mainThreeToFour[].url 用 | join"
+                      },
+                      "unit_price_info": {
+                        "type": "object",
+                        "description": "官方 Struct；单价信息。"
+                      },
+                      "quality_inspection_info": {
+                        "type": "object",
+                        "description": "官方 Struct；质检信息。"
+                      },
+                      "is_c2b_switch_on": {
+                        "type": "boolean",
+                        "description": "官方 Bool；C2B 开关。"
+                      },
+                      "micro_app_id": {
+                        "type": "string",
+                        "description": "官方 String；微应用 ID。"
+                      },
+                      "is_auto_charge": {
+                        "type": "boolean",
+                        "description": "官方 Bool；是否自动收费。"
+                      },
+                      "short_product_name": {
+                        "type": "string",
+                        "description": "官方 String；导购短标题。",
+                        "x-canonical": "title.shortName"
+                      },
+                      "after_sale_service_v2": {
+                        "type": "object",
+                        "description": "官方 Struct；新版售后服务信息。"
+                      },
+                      "spec_info": {
+                        "type": "object",
+                        "description": "官方 Struct；结构化规格详细信息，代替 specs 和 spec_name。",
+                        "required": [
+                          "spec_values"
+                        ],
+                        "properties": {
+                          "spec_values": {
+                            "type": "array",
+                            "minItems": 1,
+                            "description": "官方 List<Struct>；规格内容。",
+                            "items": {
+                              "type": "object",
+                              "required": [
+                                "property_name",
+                                "values"
+                              ],
+                              "properties": {
+                                "property_name": {
+                                  "type": "string",
+                                  "description": "规格项名称，如颜色。"
+                                },
+                                "property_id": {
+                                  "type": "number",
+                                  "description": "规格项标准属性 ID。"
+                                },
+                                "values": {
+                                  "type": "array",
+                                  "minItems": 1,
+                                  "items": {
+                                    "type": "object",
+                                    "required": [
+                                      "value_name"
+                                    ],
+                                    "properties": {
+                                      "value_name": {
+                                        "type": "string",
+                                        "description": "规格值名称。"
+                                      },
+                                      "value_id": {
+                                        "type": "number",
+                                        "description": "规格值标准属性值 ID。"
+                                      },
+                                      "remark": {
+                                        "type": "string"
+                                      },
+                                      "cpv_path": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "object",
+                                          "required": [
+                                            "cpid",
+                                            "cpvid"
+                                          ],
+                                          "properties": {
+                                            "cpid": {
+                                              "type": "number"
+                                            },
+                                            "cpvid": {
+                                              "type": "number"
+                                            }
+                                          }
+                                        }
+                                      },
+                                      "measure_info": {
+                                        "type": "object",
+                                        "properties": {
+                                          "template_id": {
+                                            "type": "number"
+                                          },
+                                          "values": {
+                                            "type": "array",
+                                            "items": {
+                                              "type": "object",
+                                              "properties": {
+                                                "unit_id": {
+                                                  "type": "number"
+                                                },
+                                                "suffix": {
+                                                  "type": "string"
+                                                },
+                                                "unit_name": {
+                                                  "type": "string"
+                                                },
+                                                "prefix": {
+                                                  "type": "string"
+                                                },
+                                                "value": {
+                                                  "type": "string"
+                                                },
+                                                "module_id": {
+                                                  "type": "number"
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        },
+                        "x-canonical": "specs[]（当前 canonical 没有标准 property_id/value_id，暂不投影）"
+                      },
+                      "spec_prices_v2": {
+                        "type": "array",
+                        "description": "官方 List<Struct>；新 SKU 参数，代替 spec_prices。",
+                        "items": {
+                          "type": "object",
+                          "required": [
+                            "sell_properties"
+                          ],
+                          "properties": {
+                            "barcodes": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "sku_picture_url": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "sku_type": {
+                              "type": "number",
+                              "description": "0-普通库存，1-区域库存，10-阶梯库存。"
+                            },
+                            "supply_price": {
+                              "type": "number",
+                              "description": "供货价，单位分。"
+                            },
+                            "step_stock_num": {
+                              "type": "number"
+                            },
+                            "multi_time_stocks": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "time_type": {
+                                    "type": "number"
+                                  },
+                                  "stock_num": {
+                                    "type": "number"
+                                  },
+                                  "time_desc": {
+                                    "type": "string"
+                                  }
+                                }
+                              }
+                            },
+                            "spec_value_lib_id": {
+                              "type": "number"
+                            },
+                            "out_sku_id": {
+                              "type": "number"
+                            },
+                            "gov_subsidy_cargo": {
+                              "type": "object",
+                              "properties": {
+                                "cargo_id": {
+                                  "type": "number"
+                                }
+                              }
+                            },
+                            "customs_report_info": {
+                              "type": "object",
+                              "properties": {
+                                "second_measure_qty": {
+                                  "type": "number"
+                                },
+                                "report_brand_name": {
+                                  "type": "string"
+                                },
+                                "unit": {
+                                  "type": "string"
+                                },
+                                "second_measure_unit": {
+                                  "type": "string"
+                                },
+                                "first_measure_unit": {
+                                  "type": "string"
+                                },
+                                "usage": {
+                                  "type": "string"
+                                },
+                                "first_measure_qty": {
+                                  "type": "number"
+                                },
+                                "bar_code": {
+                                  "type": "string"
+                                },
+                                "g_model": {
+                                  "type": "string"
+                                },
+                                "report_name": {
+                                  "type": "string"
+                                },
+                                "hs_code": {
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            "price": {
+                              "type": "number",
+                              "description": "售价，单位分。"
+                            },
+                            "sku_status": {
+                              "type": "boolean"
+                            },
+                            "delivery_infos": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "info_value": {
+                                    "type": "string"
+                                  },
+                                  "info_type": {
+                                    "type": "string"
+                                  },
+                                  "info_unit": {
+                                    "type": "string"
+                                  }
+                                }
+                              }
+                            },
+                            "presell_delay": {
+                              "type": "number"
+                            },
+                            "cargo": {
+                              "type": "object",
+                              "properties": {
+                                "cargo_id": {
+                                  "type": "string"
+                                },
+                                "source_type": {
+                                  "type": "number"
+                                }
+                              }
+                            },
+                            "package_sku": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "sku_id": {
+                                    "type": "number"
+                                  },
+                                  "sub_product_id": {
+                                    "type": "number"
+                                  },
+                                  "sub_sku_id": {
+                                    "type": "number"
+                                  },
+                                  "combo_num": {
+                                    "type": "number"
+                                  },
+                                  "short_name": {
+                                    "type": "string"
+                                  },
+                                  "ori_price": {
+                                    "type": "number"
+                                  },
+                                  "stock_type": {
+                                    "type": "number"
+                                  },
+                                  "pic_url": {
+                                    "type": "string"
+                                  },
+                                  "stock_num": {
+                                    "type": "number"
+                                  }
+                                }
+                              }
+                            },
+                            "supplier_id": {
+                              "type": "string"
+                            },
+                            "stock_num": {
+                              "type": "number",
+                              "description": "库存数量。"
+                            },
+                            "batch_stocks": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "batch_stock_items": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "stock_num": {
+                                          "type": "number"
+                                        },
+                                        "unique_id": {
+                                          "type": "string"
+                                        },
+                                        "batch_type": {
+                                          "type": "number"
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "out_warehouse_id": {
+                                    "type": "string"
+                                  }
+                                }
+                              }
+                            },
+                            "stock_num_map": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "type": "integer"
+                              }
+                            },
+                            "code": {
+                              "type": "string"
+                            },
+                            "spec_model_code": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "tax_exemption_sku_info": {
+                              "type": "object",
+                              "properties": {
+                                "is_suit": {
+                                  "type": "number"
+                                },
+                                "volume": {
+                                  "type": "number"
+                                },
+                                "suit_num": {
+                                  "type": "number"
+                                }
+                              }
+                            },
+                            "sell_properties": {
+                              "type": "array",
+                              "description": "SKU 规格信息。",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "value_name": {
+                                    "type": "string"
+                                  },
+                                  "property_name": {
+                                    "type": "string"
+                                  }
+                                }
+                              }
+                            },
+                            "gift_suit_detail": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "net_content": {
+                                    "type": "object"
+                                  },
+                                  "quantity": {
+                                    "type": "object"
+                                  },
+                                  "total_net_content": {
+                                    "type": "object"
+                                  },
+                                  "name": {
+                                    "type": "object"
+                                  }
+                                }
+                              }
+                            },
+                            "merchant_cargo_info": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "merchant_cargo_num": {
+                                    "type": "number"
+                                  },
+                                  "merchant_cargo_id": {
+                                    "type": "number"
+                                  },
+                                  "merchant_cargo_type": {
+                                    "type": "number"
+                                  }
+                                }
+                              }
+                            },
+                            "sku_classification_type": {
+                              "type": "string"
+                            },
+                            "outer_sku_id": {
+                              "type": "string"
+                            },
+                            "gold_process_charge": {
+                              "type": "number",
+                              "description": "黄金加工费，单位分。"
+                            }
+                          }
+                        },
+                        "x-canonical": "skus[]（price × 100 转分）"
+                      },
+                      "with_sku_type": {
+                        "type": "boolean",
+                        "description": "官方 Bool；是否主动设置库存类型。"
+                      },
+                      "name_suffix": {
+                        "type": "string",
+                        "description": "官方 String；商品名称后缀。"
+                      },
+                      "use_brand_name": {
+                        "type": "boolean",
+                        "description": "官方 Bool；标题是否使用品牌名。",
+                        "x-canonical": "brand.useBrandNameInTitle"
+                      },
+                      "open_logistics_info": {
+                        "type": "object",
+                        "description": "官方 Struct；开放物流信息。"
+                      },
+                      "price_has_tax": {
+                        "type": "string",
+                        "description": "官方 String；价格是否含税。"
+                      },
+                      "biz_kind": {
+                        "type": "number",
+                        "description": "官方 Number；业务类型。"
+                      },
+                      "custom_property": {
+                        "type": "object",
+                        "description": "官方 Struct；自定义属性。"
+                      },
+                      "is_evaluate_opened": {
+                        "type": "boolean",
+                        "description": "官方 Bool；是否开启评价。"
+                      },
+                      "default_process_time": {
+                        "type": "object",
+                        "description": "官方 Struct；默认处理时间。"
+                      },
+                      "company_id": {
+                        "description": "官方字段；公司 ID。官方 descriptor 返回 type=0，未提供类型枚举。"
+                      },
+                      "is_second_hand_digital": {
+                        "type": "boolean",
+                        "description": "官方 Bool；是否二手数码。"
+                      },
+                      "recommend_ids": {
+                        "type": "object",
+                        "description": "官方 Map；推荐 ID 映射。",
+                        "additionalProperties": {
+                          "type": "string"
+                        }
+                      },
+                      "show_checkout_entry": {
+                        "type": "boolean",
+                        "description": "官方 Bool；是否展示验货入口。"
+                      },
+                      "pickup_prepare_time": {
+                        "type": "number",
+                        "description": "官方 Number；提货准备时间。"
+                      },
+                      "home_install_service_template_id": {
+                        "type": "number",
+                        "description": "官方 Number；上门安装服务模板 ID。"
+                      },
+                      "category_property_pics": {
+                        "type": "object",
+                        "description": "官方 Map；类目属性图片映射。",
+                        "additionalProperties": {
+                          "type": "object",
+                          "properties": {
+                            "urls": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "is_platform_self_operation": {
+                        "type": "boolean",
+                        "description": "官方 Bool；是否平台自营。"
+                      },
+                      "origin_product_id": {
+                        "type": "number",
+                        "description": "官方 Number；原商品 ID。"
+                      },
+                      "correct_size_suggestion": {
+                        "type": "object",
+                        "description": "官方 Struct；尺码建议修正信息。"
+                      },
+                      "shipping_origin_info": {
+                        "type": "object",
+                        "description": "官方 Struct；发货地信息。"
+                      }
+                    }
+                  },
+                  "canonical": {
+                    "type": "object"
+                  },
+                  "doudianValues": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    }
+                  },
+                  "pending": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "categoryMatch": {
+                    "type": "object"
+                  },
+                  "projectionVerdict": {
+                    "type": "object"
+                  },
+                  "projectionFindingsCount": {
+                    "type": "number"
+                  },
+                  "projectionError": {
+                    "type": "string"
+                  },
+                  "error": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "id": "flow-output",
+            "type": "flowOutput",
+            "position": {
+              "x": 649,
+              "y": 17
+            },
+            "config": {
+              "portId": "value",
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "ok",
+                  "exitCode",
+                  "status",
+                  "payloadSchema",
+                  "canonical",
+                  "doudianValues",
+                  "pending",
+                  "projectionFindingsCount"
+                ],
+                "properties": {
+                  "ok": {
+                    "type": "boolean"
+                  },
+                  "exitCode": {
+                    "type": "number",
+                    "enum": [
+                      0,
+                      1,
+                      2
+                    ]
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "ready",
+                      "needs_human",
+                      "blocked"
+                    ]
+                  },
+                  "payloadSchema": {
+                    "type": "string",
+                    "const": "doudian-addv2@6"
+                  },
+                  "addv2": {
+                    "$schema": "https://json-schema.org/draft/2020-12/schema",
+                    "$id": "https://bcp.local/schemas/doudian-addv2.schema.json",
+                    "title": "Doudian /product/addV2 param_json",
+                    "description": "抖店发布商品接口 /product/addV2 的业务参数投影层。字段类型依据官方开放平台文章 249（V19.01）及其详情接口返回的 requestParam 描述；公共参数（method、app_key、access_token、timestamp、v、sign、sign_method）不在此 schema 内。官方没有发布独立 JSON Schema/OpenAPI 文件，因此本文件是对官方参数描述的本地 JSON Schema 镜像。\n\n官方详情：https://op.jinritemai.com/doc/external/open/queryDocArticleDetail?articleId=249\n官方文档：https://op.jinritemai.com/docs/api-docs/14/249\n\n本层不是当前浏览器填表单链路的必经环节；canonical → 本层的映射器负责单位转换、分隔符拼接和跨字段业务校验。",
+                    "$comment": "官方 article 249 /product/addV2, version V19.01. 文档中的 spec_prices 与 spec_prices_v2、specs 与 spec_info 仍同时存在；使用代替关系时以真实接口行为为准。",
+                    "type": "object",
+                    "required": [
+                      "product_type",
+                      "category_leaf_id",
+                      "name",
+                      "pic",
+                      "description",
+                      "reduce_type",
+                      "freight_id",
+                      "mobile",
+                      "commit"
+                    ],
+                    "properties": {
+                      "product_type": {
+                        "type": "integer",
+                        "enum": [
+                          0,
+                          3,
+                          6,
+                          7
+                        ],
+                        "description": "官方 Number；0-普通，3-虚拟，6-玉石闪购，7-云闪购。",
+                        "x-canonical": "listing.productType"
+                      },
+                      "category_leaf_id": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "description": "官方 Number；商品叶子类目 ID。",
+                        "x-canonical": "category.doudianLeafId"
+                      },
+                      "name": {
+                        "type": "string",
+                        "minLength": 8,
+                        "maxLength": 60,
+                        "pattern": "^[^\\uD800-\\uDFFF]+$",
+                        "description": "官方 String；商品名称。项目保留抖店字符数和 emoji 业务校验。",
+                        "x-canonical": "title.text"
+                      },
+                      "recommend_remark": {
+                        "type": "string",
+                        "description": "官方 String；商家推荐语。",
+                        "x-canonical": "listing.recommendRemark"
+                      },
+                      "pic": {
+                        "type": "string",
+                        "minLength": 1,
+                        "pattern": "^[^|]+(\\|[^|]+){0,4}$",
+                        "description": "官方 String；商品轮播图，多张用 | 分隔，最多 5 张。",
+                        "x-canonical": "images.main[].url 用 | join"
+                      },
+                      "description": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "官方 String；商品描述，目前使用图片 URL，多张用 | 分隔。",
+                        "x-canonical": "images.detail[].url 用 | join"
+                      },
+                      "pay_type": {
+                        "type": "number",
+                        "description": "官方 Number；支付类型。"
+                      },
+                      "delivery_method": {
+                        "type": "number",
+                        "description": "官方 Number；发货方式。"
+                      },
+                      "cdf_category": {
+                        "type": "string",
+                        "description": "官方 String；业务类目扩展字段。"
+                      },
+                      "reduce_type": {
+                        "type": "integer",
+                        "enum": [
+                          1,
+                          2
+                        ],
+                        "description": "官方 Number；1-拍下减库存，2-付款减库存。",
+                        "x-canonical": "listing.reduceType"
+                      },
+                      "assoc_ids": {
+                        "type": "string",
+                        "description": "官方 String；关联商品 ID。"
+                      },
+                      "freight_id": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "官方 Number；运费模板 ID，0 表示包邮。",
+                        "x-canonical": "shipping.freightTemplateId"
+                      },
+                      "weight": {
+                        "type": "number",
+                        "description": "官方 Double；商品重量。",
+                        "x-canonical": "shipping.weightGram"
+                      },
+                      "weight_unit": {
+                        "type": "integer",
+                        "enum": [
+                          0,
+                          1
+                        ],
+                        "description": "官方 Number；0-kg，1-g。",
+                        "x-canonical": "常量 1"
+                      },
+                      "delivery_delay_day": {
+                        "type": "integer",
+                        "description": "官方 Number；承诺发货时间。",
+                        "x-canonical": "shipping.deliveryDelayDay"
+                      },
+                      "presell_type": {
+                        "type": "integer",
+                        "enum": [
+                          0,
+                          1,
+                          2
+                        ],
+                        "description": "官方 Number；0-现货发货，1-预售发货，2-阶梯发货。",
+                        "x-canonical": "shipping.presellType"
+                      },
+                      "presell_delay": {
+                        "type": "number",
+                        "description": "官方 Number；预售天数。"
+                      },
+                      "presell_end_time": {
+                        "type": "string",
+                        "description": "官方 String；预售结束时间。"
+                      },
+                      "supply_7day_return": {
+                        "type": "number",
+                        "description": "官方 Number；旧售后字段，官方说明建议改用 after_sale_service。"
+                      },
+                      "mobile": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "官方 String；客服电话号码。",
+                        "x-canonical": "listing.serviceMobile"
+                      },
+                      "commit": {
+                        "type": "boolean",
+                        "description": "官方 Bool；false 仅保存，true 保存并提审。",
+                        "x-canonical": "listing.commit"
+                      },
+                      "remark": {
+                        "type": "string",
+                        "description": "官方 String；商家可见备注。"
+                      },
+                      "out_product_id": {
+                        "type": "number",
+                        "description": "官方 Number；外部商品 ID。"
+                      },
+                      "outer_product_id": {
+                        "type": "string",
+                        "description": "官方 String；外部商家编码。",
+                        "x-canonical": "source.sourceId"
+                      },
+                      "quality_list": {
+                        "type": "array",
+                        "items": {
+                          "type": "object"
+                        },
+                        "description": "官方 List<Struct>；商品资质。",
+                        "x-canonical": "qualifications[]"
+                      },
+                      "spec_name": {
+                        "type": "string",
+                        "description": "官方 String；不填则由各级规格名用 - 自动生成。旧字段，官方另有 spec_info。",
+                        "x-canonical": "specs[].name 用 - join"
+                      },
+                      "specs": {
+                        "type": "string",
+                        "description": "官方 String；多规格用 ^ 分隔，规格与规格值用 | 分隔，多个规格值用 , 分隔。旧字段，官方另有 spec_info。",
+                        "x-canonical": "specs[]"
+                      },
+                      "spec_prices": {
+                        "type": "string",
+                        "description": "官方 String；JSON 字符串形式的 SKU 详情。官方示例使用 spec_detail_name1/2/3；官方说明同时允许 sell_properties 替代前三个字段。price 单位为分，delivery_infos 的 info_value 为字符串。",
+                        "x-canonical": "skus[]（price × 100 转分）"
+                      },
+                      "spec_pic": {
+                        "type": "string",
+                        "description": "官方 String；主规格各取值的图片 URL，逗号分隔。",
+                        "x-canonical": "specs[0].values[].imageUrl 用 , join"
+                      },
+                      "maximum_per_order": {
+                        "type": "number",
+                        "description": "官方 Number；单次最大购买数量。"
+                      },
+                      "limit_per_buyer": {
+                        "type": "number",
+                        "description": "官方 Number；买家限购数量。"
+                      },
+                      "minimum_per_order": {
+                        "type": "number",
+                        "description": "官方 Number；单次最小购买数量。"
+                      },
+                      "product_format_new": {
+                        "type": "string",
+                        "description": "官方 String；通过 /product/getCatePropertyV2 获取的类目属性 JSON 字符串，格式为 {\"property_id\":[{\"value\":number,\"name\":string,\"diy_type\":number}]}。",
+                        "x-canonical": "attributes[]"
+                      },
+                      "spu_id": {
+                        "type": "number",
+                        "description": "官方 Number；SPU ID。"
+                      },
+                      "appoint_delivery_day": {
+                        "type": "number",
+                        "description": "官方 Number；预约发货天数。"
+                      },
+                      "third_url": {
+                        "type": "string",
+                        "description": "官方 String；第三方链接。"
+                      },
+                      "extra": {
+                        "type": "string",
+                        "description": "官方 String；扩展参数。"
+                      },
+                      "src": {
+                        "type": "string",
+                        "description": "官方 String；来源标识。"
+                      },
+                      "standard_brand_id": {
+                        "type": "integer",
+                        "description": "官方 Number；标准品牌 ID。",
+                        "x-canonical": "brand.doudianBrandId"
+                      },
+                      "need_check_out": {
+                        "type": "boolean",
+                        "description": "官方 Bool；是否需要验货。"
+                      },
+                      "poi_resource": {
+                        "type": "object",
+                        "description": "官方 Struct；POI 资源信息。"
+                      },
+                      "car_vin_code": {
+                        "type": "string",
+                        "description": "官方 String；车辆 VIN 码。"
+                      },
+                      "presell_config_level": {
+                        "type": "number",
+                        "description": "官方 Number；预售配置级别。"
+                      },
+                      "need_recharge_mode": {
+                        "type": "boolean",
+                        "description": "官方 Bool；是否需要充值模式。"
+                      },
+                      "account_template_id": {
+                        "type": "string",
+                        "description": "官方 String；账户模板 ID。"
+                      },
+                      "presell_delivery_type": {
+                        "type": "number",
+                        "description": "官方 Number；预售发货类型。"
+                      },
+                      "white_back_ground_pic_url": {
+                        "type": "string",
+                        "description": "官方 String；白底图 URL。",
+                        "x-canonical": "images.whiteBackground.url"
+                      },
+                      "long_pic_url": {
+                        "type": "string",
+                        "description": "官方 String；3:4 长图 URL。",
+                        "x-canonical": "images.longPic.url"
+                      },
+                      "after_sale_service": {
+                        "type": "object",
+                        "description": "官方 Map；售后服务参数，具体 key/value 随业务场景变化。",
+                        "additionalProperties": {
+                          "type": "string"
+                        },
+                        "x-canonical": "afterSale"
+                      },
+                      "sell_channel": {
+                        "type": "array",
+                        "items": {
+                          "type": "integer"
+                        },
+                        "description": "官方 List<Int64>；销售渠道。"
+                      },
+                      "start_sale_type": {
+                        "type": "integer",
+                        "enum": [
+                          0,
+                          1
+                        ],
+                        "description": "官方 Number；审核通过后 0-立即上架售卖，1-放入仓库。",
+                        "x-canonical": "listing.startSaleType"
+                      },
+                      "delay_rule": {
+                        "type": "object",
+                        "description": "官方 Struct；延迟发货规则。"
+                      },
+                      "material_video_id": {
+                        "type": "string",
+                        "description": "官方 String；素材视频 ID。"
+                      },
+                      "pickup_method": {
+                        "type": "string",
+                        "enum": [
+                          "0",
+                          "1",
+                          "2",
+                          "3"
+                        ],
+                        "description": "官方 String；提货方式。",
+                        "x-canonical": "listing.pickupMethod"
+                      },
+                      "size_info_template_id": {
+                        "type": "number",
+                        "description": "官方 Number；尺码信息模板 ID。"
+                      },
+                      "substitute_goods_url": {
+                        "type": "string",
+                        "description": "官方 String；替代商品 URL。"
+                      },
+                      "sale_channel_type": {
+                        "type": "string",
+                        "description": "官方 String；销售渠道类型。"
+                      },
+                      "recruit_info": {
+                        "type": "object",
+                        "description": "官方 Struct；招商信息。"
+                      },
+                      "store_id": {
+                        "type": "number",
+                        "description": "官方 Number；店铺 ID。"
+                      },
+                      "main_product_id": {
+                        "type": "number",
+                        "description": "官方 Number；主商品 ID。"
+                      },
+                      "sale_limit_id": {
+                        "type": "number",
+                        "description": "官方 Number；销售限制 ID。"
+                      },
+                      "name_prefix": {
+                        "type": "string",
+                        "description": "官方 String；商品名称前缀。"
+                      },
+                      "reference_price": {
+                        "type": "number",
+                        "description": "官方 Number；参考价。"
+                      },
+                      "reference_price_certificate": {
+                        "type": "object",
+                        "description": "官方 Struct；参考价凭证。"
+                      },
+                      "main_image_three_to_four": {
+                        "type": "string",
+                        "description": "官方 String；商品主图 3:4，多张用 | 分隔。",
+                        "x-canonical": "images.mainThreeToFour[].url 用 | join"
+                      },
+                      "unit_price_info": {
+                        "type": "object",
+                        "description": "官方 Struct；单价信息。"
+                      },
+                      "quality_inspection_info": {
+                        "type": "object",
+                        "description": "官方 Struct；质检信息。"
+                      },
+                      "is_c2b_switch_on": {
+                        "type": "boolean",
+                        "description": "官方 Bool；C2B 开关。"
+                      },
+                      "micro_app_id": {
+                        "type": "string",
+                        "description": "官方 String；微应用 ID。"
+                      },
+                      "is_auto_charge": {
+                        "type": "boolean",
+                        "description": "官方 Bool；是否自动收费。"
+                      },
+                      "short_product_name": {
+                        "type": "string",
+                        "description": "官方 String；导购短标题。",
+                        "x-canonical": "title.shortName"
+                      },
+                      "after_sale_service_v2": {
+                        "type": "object",
+                        "description": "官方 Struct；新版售后服务信息。"
+                      },
+                      "spec_info": {
+                        "type": "object",
+                        "description": "官方 Struct；结构化规格详细信息，代替 specs 和 spec_name。",
+                        "required": [
+                          "spec_values"
+                        ],
+                        "properties": {
+                          "spec_values": {
+                            "type": "array",
+                            "minItems": 1,
+                            "description": "官方 List<Struct>；规格内容。",
+                            "items": {
+                              "type": "object",
+                              "required": [
+                                "property_name",
+                                "values"
+                              ],
+                              "properties": {
+                                "property_name": {
+                                  "type": "string",
+                                  "description": "规格项名称，如颜色。"
+                                },
+                                "property_id": {
+                                  "type": "number",
+                                  "description": "规格项标准属性 ID。"
+                                },
+                                "values": {
+                                  "type": "array",
+                                  "minItems": 1,
+                                  "items": {
+                                    "type": "object",
+                                    "required": [
+                                      "value_name"
+                                    ],
+                                    "properties": {
+                                      "value_name": {
+                                        "type": "string",
+                                        "description": "规格值名称。"
+                                      },
+                                      "value_id": {
+                                        "type": "number",
+                                        "description": "规格值标准属性值 ID。"
+                                      },
+                                      "remark": {
+                                        "type": "string"
+                                      },
+                                      "cpv_path": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "object",
+                                          "required": [
+                                            "cpid",
+                                            "cpvid"
+                                          ],
+                                          "properties": {
+                                            "cpid": {
+                                              "type": "number"
+                                            },
+                                            "cpvid": {
+                                              "type": "number"
+                                            }
+                                          }
+                                        }
+                                      },
+                                      "measure_info": {
+                                        "type": "object",
+                                        "properties": {
+                                          "template_id": {
+                                            "type": "number"
+                                          },
+                                          "values": {
+                                            "type": "array",
+                                            "items": {
+                                              "type": "object",
+                                              "properties": {
+                                                "unit_id": {
+                                                  "type": "number"
+                                                },
+                                                "suffix": {
+                                                  "type": "string"
+                                                },
+                                                "unit_name": {
+                                                  "type": "string"
+                                                },
+                                                "prefix": {
+                                                  "type": "string"
+                                                },
+                                                "value": {
+                                                  "type": "string"
+                                                },
+                                                "module_id": {
+                                                  "type": "number"
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        },
+                        "x-canonical": "specs[]（当前 canonical 没有标准 property_id/value_id，暂不投影）"
+                      },
+                      "spec_prices_v2": {
+                        "type": "array",
+                        "description": "官方 List<Struct>；新 SKU 参数，代替 spec_prices。",
+                        "items": {
+                          "type": "object",
+                          "required": [
+                            "sell_properties"
+                          ],
+                          "properties": {
+                            "barcodes": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "sku_picture_url": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "sku_type": {
+                              "type": "number",
+                              "description": "0-普通库存，1-区域库存，10-阶梯库存。"
+                            },
+                            "supply_price": {
+                              "type": "number",
+                              "description": "供货价，单位分。"
+                            },
+                            "step_stock_num": {
+                              "type": "number"
+                            },
+                            "multi_time_stocks": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "time_type": {
+                                    "type": "number"
+                                  },
+                                  "stock_num": {
+                                    "type": "number"
+                                  },
+                                  "time_desc": {
+                                    "type": "string"
+                                  }
+                                }
+                              }
+                            },
+                            "spec_value_lib_id": {
+                              "type": "number"
+                            },
+                            "out_sku_id": {
+                              "type": "number"
+                            },
+                            "gov_subsidy_cargo": {
+                              "type": "object",
+                              "properties": {
+                                "cargo_id": {
+                                  "type": "number"
+                                }
+                              }
+                            },
+                            "customs_report_info": {
+                              "type": "object",
+                              "properties": {
+                                "second_measure_qty": {
+                                  "type": "number"
+                                },
+                                "report_brand_name": {
+                                  "type": "string"
+                                },
+                                "unit": {
+                                  "type": "string"
+                                },
+                                "second_measure_unit": {
+                                  "type": "string"
+                                },
+                                "first_measure_unit": {
+                                  "type": "string"
+                                },
+                                "usage": {
+                                  "type": "string"
+                                },
+                                "first_measure_qty": {
+                                  "type": "number"
+                                },
+                                "bar_code": {
+                                  "type": "string"
+                                },
+                                "g_model": {
+                                  "type": "string"
+                                },
+                                "report_name": {
+                                  "type": "string"
+                                },
+                                "hs_code": {
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            "price": {
+                              "type": "number",
+                              "description": "售价，单位分。"
+                            },
+                            "sku_status": {
+                              "type": "boolean"
+                            },
+                            "delivery_infos": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "info_value": {
+                                    "type": "string"
+                                  },
+                                  "info_type": {
+                                    "type": "string"
+                                  },
+                                  "info_unit": {
+                                    "type": "string"
+                                  }
+                                }
+                              }
+                            },
+                            "presell_delay": {
+                              "type": "number"
+                            },
+                            "cargo": {
+                              "type": "object",
+                              "properties": {
+                                "cargo_id": {
+                                  "type": "string"
+                                },
+                                "source_type": {
+                                  "type": "number"
+                                }
+                              }
+                            },
+                            "package_sku": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "sku_id": {
+                                    "type": "number"
+                                  },
+                                  "sub_product_id": {
+                                    "type": "number"
+                                  },
+                                  "sub_sku_id": {
+                                    "type": "number"
+                                  },
+                                  "combo_num": {
+                                    "type": "number"
+                                  },
+                                  "short_name": {
+                                    "type": "string"
+                                  },
+                                  "ori_price": {
+                                    "type": "number"
+                                  },
+                                  "stock_type": {
+                                    "type": "number"
+                                  },
+                                  "pic_url": {
+                                    "type": "string"
+                                  },
+                                  "stock_num": {
+                                    "type": "number"
+                                  }
+                                }
+                              }
+                            },
+                            "supplier_id": {
+                              "type": "string"
+                            },
+                            "stock_num": {
+                              "type": "number",
+                              "description": "库存数量。"
+                            },
+                            "batch_stocks": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "batch_stock_items": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "stock_num": {
+                                          "type": "number"
+                                        },
+                                        "unique_id": {
+                                          "type": "string"
+                                        },
+                                        "batch_type": {
+                                          "type": "number"
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "out_warehouse_id": {
+                                    "type": "string"
+                                  }
+                                }
+                              }
+                            },
+                            "stock_num_map": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "type": "integer"
+                              }
+                            },
+                            "code": {
+                              "type": "string"
+                            },
+                            "spec_model_code": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "tax_exemption_sku_info": {
+                              "type": "object",
+                              "properties": {
+                                "is_suit": {
+                                  "type": "number"
+                                },
+                                "volume": {
+                                  "type": "number"
+                                },
+                                "suit_num": {
+                                  "type": "number"
+                                }
+                              }
+                            },
+                            "sell_properties": {
+                              "type": "array",
+                              "description": "SKU 规格信息。",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "value_name": {
+                                    "type": "string"
+                                  },
+                                  "property_name": {
+                                    "type": "string"
+                                  }
+                                }
+                              }
+                            },
+                            "gift_suit_detail": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "net_content": {
+                                    "type": "object"
+                                  },
+                                  "quantity": {
+                                    "type": "object"
+                                  },
+                                  "total_net_content": {
+                                    "type": "object"
+                                  },
+                                  "name": {
+                                    "type": "object"
+                                  }
+                                }
+                              }
+                            },
+                            "merchant_cargo_info": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "merchant_cargo_num": {
+                                    "type": "number"
+                                  },
+                                  "merchant_cargo_id": {
+                                    "type": "number"
+                                  },
+                                  "merchant_cargo_type": {
+                                    "type": "number"
+                                  }
+                                }
+                              }
+                            },
+                            "sku_classification_type": {
+                              "type": "string"
+                            },
+                            "outer_sku_id": {
+                              "type": "string"
+                            },
+                            "gold_process_charge": {
+                              "type": "number",
+                              "description": "黄金加工费，单位分。"
+                            }
+                          }
+                        },
+                        "x-canonical": "skus[]（price × 100 转分）"
+                      },
+                      "with_sku_type": {
+                        "type": "boolean",
+                        "description": "官方 Bool；是否主动设置库存类型。"
+                      },
+                      "name_suffix": {
+                        "type": "string",
+                        "description": "官方 String；商品名称后缀。"
+                      },
+                      "use_brand_name": {
+                        "type": "boolean",
+                        "description": "官方 Bool；标题是否使用品牌名。",
+                        "x-canonical": "brand.useBrandNameInTitle"
+                      },
+                      "open_logistics_info": {
+                        "type": "object",
+                        "description": "官方 Struct；开放物流信息。"
+                      },
+                      "price_has_tax": {
+                        "type": "string",
+                        "description": "官方 String；价格是否含税。"
+                      },
+                      "biz_kind": {
+                        "type": "number",
+                        "description": "官方 Number；业务类型。"
+                      },
+                      "custom_property": {
+                        "type": "object",
+                        "description": "官方 Struct；自定义属性。"
+                      },
+                      "is_evaluate_opened": {
+                        "type": "boolean",
+                        "description": "官方 Bool；是否开启评价。"
+                      },
+                      "default_process_time": {
+                        "type": "object",
+                        "description": "官方 Struct；默认处理时间。"
+                      },
+                      "company_id": {
+                        "description": "官方字段；公司 ID。官方 descriptor 返回 type=0，未提供类型枚举。"
+                      },
+                      "is_second_hand_digital": {
+                        "type": "boolean",
+                        "description": "官方 Bool；是否二手数码。"
+                      },
+                      "recommend_ids": {
+                        "type": "object",
+                        "description": "官方 Map；推荐 ID 映射。",
+                        "additionalProperties": {
+                          "type": "string"
+                        }
+                      },
+                      "show_checkout_entry": {
+                        "type": "boolean",
+                        "description": "官方 Bool；是否展示验货入口。"
+                      },
+                      "pickup_prepare_time": {
+                        "type": "number",
+                        "description": "官方 Number；提货准备时间。"
+                      },
+                      "home_install_service_template_id": {
+                        "type": "number",
+                        "description": "官方 Number；上门安装服务模板 ID。"
+                      },
+                      "category_property_pics": {
+                        "type": "object",
+                        "description": "官方 Map；类目属性图片映射。",
+                        "additionalProperties": {
+                          "type": "object",
+                          "properties": {
+                            "urls": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "is_platform_self_operation": {
+                        "type": "boolean",
+                        "description": "官方 Bool；是否平台自营。"
+                      },
+                      "origin_product_id": {
+                        "type": "number",
+                        "description": "官方 Number；原商品 ID。"
+                      },
+                      "correct_size_suggestion": {
+                        "type": "object",
+                        "description": "官方 Struct；尺码建议修正信息。"
+                      },
+                      "shipping_origin_info": {
+                        "type": "object",
+                        "description": "官方 Struct；发货地信息。"
+                      }
+                    }
+                  },
+                  "canonical": {
+                    "type": "object"
+                  },
+                  "doudianValues": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    }
+                  },
+                  "pending": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "categoryMatch": {
+                    "type": "object"
+                  },
+                  "projectionVerdict": {
+                    "type": "object"
+                  },
+                  "projectionFindingsCount": {
+                    "type": "number"
+                  },
+                  "projectionError": {
+                    "type": "string"
+                  },
+                  "error": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "edge-raw",
+            "source": "flow-input",
+            "sourceHandle": "p-raw",
+            "target": "script-preprocess",
+            "targetHandle": "raw",
+            "kind": "data"
+          },
+          {
+            "id": "edge-profile",
+            "source": "flow-input",
+            "sourceHandle": "p-profile",
+            "target": "script-preprocess",
+            "targetHandle": "profile",
+            "kind": "data"
+          },
+          {
+            "id": "edge-options",
+            "source": "flow-input",
+            "sourceHandle": "p-options",
+            "target": "script-preprocess",
+            "targetHandle": "options",
+            "kind": "data"
+          },
+          {
+            "id": "edge-result",
+            "source": "script-preprocess",
+            "sourceHandle": "output",
+            "target": "flow-output",
+            "targetHandle": "value",
+            "kind": "data"
+          }
+        ]
+      }
+    },
+    {
+      "sourceId": "cmthh7j4b0004z76n4row08ye",
+      "name": "抖店商品发布",
+      "description": null,
+      "enabled": true,
+      "tags": null,
+      "deleted": true,
+      "createdAt": 1788195127691,
+      "updatedAt": 1788270679463,
+      "bookRefs": {},
+      "graph": {
+        "nodes": [],
+        "edges": []
+      }
+    },
+    {
+      "sourceId": "cmthip347000070ao1i474wdv",
+      "name": "e2e-flow",
+      "description": null,
+      "enabled": true,
+      "tags": null,
+      "deleted": true,
+      "createdAt": 1788197626376,
+      "updatedAt": 1788197638239,
+      "bookRefs": {},
+      "graph": {
+        "nodes": [
+          {
+            "id": "n1",
+            "type": "flowInput",
+            "config": {
+              "params": [
+                {
+                  "name": "kw",
+                  "required": true,
+                  "schema": {
+                    "type": "string"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "id": "n2",
+            "type": "flowOutput",
+            "config": {
+              "outputs": [
+                {
+                  "id": "out",
+                  "label": "kw",
+                  "expr": "input.kw"
+                }
+              ]
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "e1",
+            "source": "n1",
+            "target": "n2"
+          }
+        ]
+      }
+    },
+    {
+      "sourceId": "cmtiqn14u005noygycfpr2lll",
+      "name": "ada",
+      "description": null,
+      "enabled": true,
+      "tags": null,
+      "deleted": true,
+      "createdAt": 1788271433598,
+      "updatedAt": 1788271555915,
+      "bookRefs": {},
+      "graph": {
+        "nodes": [],
+        "edges": []
+      }
+    },
+    {
+      "sourceId": "cmtojd5jq01tzr1xb6u4vks3y",
+      "name": "阿大使",
+      "description": null,
+      "enabled": true,
+      "tags": null,
+      "deleted": true,
+      "createdAt": 1788622012502,
+      "updatedAt": 1788623016813,
+      "bookRefs": {},
+      "graph": {
+        "nodes": [],
+        "edges": []
+      }
+    },
+    {
+      "sourceId": "cmtopltz30005r7tqo08pcv4x",
+      "name": "商品预处理",
+      "description": null,
+      "enabled": true,
+      "tags": null,
+      "deleted": false,
+      "createdAt": 1788632495103,
+      "updatedAt": 1789917264786,
+      "bookRefs": {},
+      "graph": {
+        "nodes": [
+          {
+            "id": "flow-input",
+            "type": "flowInput",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "config": {
+              "params": [
+                {
+                  "name": "raw",
+                  "portId": "p-raw",
+                  "required": true,
+                  "description": "1688 原始抓取（raw-1688-offer@2 契约：offerId/sourceUrl/title/attributes/skus/captureMeta 必填）",
+                  "schemaRef": {
+                    "name": "raw-1688-offer",
+                    "version": 2
+                  }
+                },
+                {
+                  "name": "mode",
+                  "portId": "p-mode",
+                  "required": false,
+                  "description": "发布落点透传：draft 或 publish。预处理本身不改变此值。",
+                  "schema": {
+                    "type": "string",
+                    "enum": [
+                      "draft",
+                      "publish"
+                    ]
+                  }
+                },
+                {
+                  "name": "category",
+                  "portId": "p-category",
+                  "required": false,
+                  "description": "类目决策：留空或 auto 自动分析；fixed + leafId 使用人工确认的抖店叶子类目。",
+                  "schema": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "enum": [
+                          "auto",
+                          "fixed"
+                        ]
+                      },
+                      "leafId": {
+                        "type": "integer",
+                        "minimum": 1
+                      }
+                    },
+                    "oneOf": [
+                      {
+                        "required": [
+                          "kind"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "const": "auto"
+                          }
+                        }
+                      },
+                      {
+                        "required": [
+                          "kind",
+                          "leafId"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "const": "fixed"
+                          },
+                          "leafId": {
+                            "type": "integer",
+                            "minimum": 1
+                          }
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "name": "persist",
+                  "portId": "p-persist",
+                  "required": false,
+                  "description": "可选落盘：none 不落盘；file + path 将同一个返回 JSON 写入仓库内相对路径。",
+                  "schema": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "enum": [
+                          "none",
+                          "file"
+                        ]
+                      },
+                      "path": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "oneOf": [
+                      {
+                        "required": [
+                          "kind"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "const": "none"
+                          }
+                        }
+                      },
+                      {
+                        "required": [
+                          "kind",
+                          "path"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "const": "file"
+                          },
+                          "path": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "name": "preprocessConfig",
+                  "portId": "p-preprocess-config",
+                  "required": false,
+                  "description": "商品预处理策略配置：从 product-preprocess-config SchemaRecord 选择；省略时使用默认策略。",
+                  "schemaRef": {
+                    "name": "product-preprocess-config",
+                    "version": 2
+                  }
+                }
+              ]
+            },
+            "label": "商品预处理入参"
+          },
+          {
+            "id": "script-preprocess",
+            "type": "script",
+            "position": {
+              "x": 320,
+              "y": 0
+            },
+            "config": {
+              "command": [
+                "python3",
+                ".claude/skills/product-preprocess/scripts/preprocess_wrapper.py"
+              ],
+              "timeoutMs": 600000,
+              "inputSchema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "raw"
+                ],
+                "properties": {
+                  "raw": {
+                    "x-bcp-schema-ref": {
+                      "name": "raw-1688-offer",
+                      "version": 2
+                    }
+                  },
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "draft",
+                      "publish"
+                    ]
+                  },
+                  "category": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "enum": [
+                          "auto",
+                          "fixed"
+                        ]
+                      },
+                      "leafId": {
+                        "type": "integer",
+                        "minimum": 1
+                      }
+                    },
+                    "oneOf": [
+                      {
+                        "required": [
+                          "kind"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "const": "auto"
+                          }
+                        }
+                      },
+                      {
+                        "required": [
+                          "kind",
+                          "leafId"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "const": "fixed"
+                          },
+                          "leafId": {
+                            "type": "integer",
+                            "minimum": 1
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "persist": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "enum": [
+                          "none",
+                          "file"
+                        ]
+                      },
+                      "path": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "oneOf": [
+                      {
+                        "required": [
+                          "kind"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "const": "none"
+                          }
+                        }
+                      },
+                      {
+                        "required": [
+                          "kind",
+                          "path"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "const": "file"
+                          },
+                          "path": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "preprocessConfig": {
+                    "x-bcp-schema-ref": {
+                      "name": "product-preprocess-config",
+                      "version": 2
+                    }
+                  }
+                }
+              },
+              "outputSchema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "canonical",
+                  "publication",
+                  "outcome"
+                ],
+                "properties": {
+                  "canonical": {
+                    "anyOf": [
+                      {
+                        "x-bcp-schema-ref": {
+                          "name": "canonical-product",
+                          "version": 8
+                        }
+                      },
+                      {
+                        "type": "object",
+                        "maxProperties": 0
+                      }
+                    ]
+                  },
+                  "publication": {
+                    "type": "object",
+                    "required": [
+                      "canPublish",
+                      "canDraft",
+                      "missingRequired"
+                    ],
+                    "properties": {
+                      "canPublish": {
+                        "type": "boolean"
+                      },
+                      "canDraft": {
+                        "type": "boolean"
+                      },
+                      "missingRequired": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  },
+                  "outcome": {
+                    "type": "object",
+                    "x-bcp-business-outcome": true,
+                    "required": [
+                      "status",
+                      "reason",
+                      "missingRequired"
+                    ],
+                    "properties": {
+                      "status": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "label": {
+                        "type": "string"
+                      },
+                      "level": {
+                        "type": "string",
+                        "enum": [
+                          "success",
+                          "warning",
+                          "error",
+                          "info"
+                        ]
+                      },
+                      "reason": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "missingRequired": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "resourceId": {
+                        "type": "string"
+                      },
+                      "resourceUrl": {
+                        "type": "string",
+                        "pattern": "^https?://"
+                      },
+                      "receiptUrl": {
+                        "type": "string",
+                        "pattern": "^https?://"
+                      }
+                    }
+                  },
+                  "phaseTimings": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "totalMs",
+                      "stages"
+                    ],
+                    "properties": {
+                      "totalMs": {
+                        "type": "number",
+                        "minimum": 0
+                      },
+                      "stages": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "name",
+                            "durationMs",
+                            "status"
+                          ],
+                          "properties": {
+                            "name": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "durationMs": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "success",
+                                "failed"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "draft",
+                      "publish"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          {
+            "id": "flow-output",
+            "type": "flowOutput",
+            "position": {
+              "x": 640,
+              "y": 0
+            },
+            "config": {
+              "portId": "value",
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "canonical",
+                  "publication",
+                  "outcome"
+                ],
+                "properties": {
+                  "canonical": {
+                    "anyOf": [
+                      {
+                        "x-bcp-schema-ref": {
+                          "name": "canonical-product",
+                          "version": 8
+                        }
+                      },
+                      {
+                        "type": "object",
+                        "maxProperties": 0
+                      }
+                    ]
+                  },
+                  "publication": {
+                    "type": "object",
+                    "required": [
+                      "canPublish",
+                      "canDraft",
+                      "missingRequired"
+                    ],
+                    "properties": {
+                      "canPublish": {
+                        "type": "boolean"
+                      },
+                      "canDraft": {
+                        "type": "boolean"
+                      },
+                      "missingRequired": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  },
+                  "outcome": {
+                    "type": "object",
+                    "x-bcp-business-outcome": true,
+                    "required": [
+                      "status",
+                      "reason",
+                      "missingRequired"
+                    ],
+                    "properties": {
+                      "status": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "label": {
+                        "type": "string"
+                      },
+                      "level": {
+                        "type": "string",
+                        "enum": [
+                          "success",
+                          "warning",
+                          "error",
+                          "info"
+                        ]
+                      },
+                      "reason": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "missingRequired": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "resourceId": {
+                        "type": "string"
+                      },
+                      "resourceUrl": {
+                        "type": "string",
+                        "pattern": "^https?://"
+                      },
+                      "receiptUrl": {
+                        "type": "string",
+                        "pattern": "^https?://"
+                      }
+                    }
+                  },
+                  "phaseTimings": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "totalMs",
+                      "stages"
+                    ],
+                    "properties": {
+                      "totalMs": {
+                        "type": "number",
+                        "minimum": 0
+                      },
+                      "stages": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "name",
+                            "durationMs",
+                            "status"
+                          ],
+                          "properties": {
+                            "name": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "durationMs": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "success",
+                                "failed"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "draft",
+                      "publish"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "edge-raw",
+            "source": "flow-input",
+            "sourceHandle": "p-raw",
+            "target": "script-preprocess",
+            "targetHandle": "raw",
+            "kind": "data"
+          },
+          {
+            "id": "edge-mode",
+            "source": "flow-input",
+            "sourceHandle": "p-mode",
+            "target": "script-preprocess",
+            "targetHandle": "mode",
+            "kind": "data"
+          },
+          {
+            "id": "edge-category",
+            "source": "flow-input",
+            "sourceHandle": "p-category",
+            "target": "script-preprocess",
+            "targetHandle": "category",
+            "kind": "data"
+          },
+          {
+            "id": "edge-persist",
+            "source": "flow-input",
+            "sourceHandle": "p-persist",
+            "target": "script-preprocess",
+            "targetHandle": "persist",
+            "kind": "data"
+          },
+          {
+            "id": "edge-preprocess-config",
+            "source": "flow-input",
+            "sourceHandle": "p-preprocess-config",
+            "target": "script-preprocess",
+            "targetHandle": "preprocessConfig",
+            "kind": "data"
+          },
+          {
+            "id": "edge-result",
+            "source": "script-preprocess",
+            "sourceHandle": "output",
+            "target": "flow-output",
+            "targetHandle": "value",
+            "kind": "data"
+          }
+        ]
+      }
+    },
+    {
+      "sourceId": "cmtpu9nqs0000tpw4rsoz8d9y",
+      "name": "抓取并且上架到抖店",
+      "description": null,
+      "enabled": true,
+      "tags": null,
+      "deleted": true,
+      "createdAt": 1788700791412,
+      "updatedAt": 1788874118423,
+      "bookRefs": {},
+      "graph": {
+        "nodes": [],
+        "edges": []
+      }
+    },
+    {
+      "sourceId": "cmtq3ho1d0000aayjn0eq8em3",
+      "name": "商品预处理与发布",
+      "description": "1688 商品预处理后按草稿或发布落点进入抖店",
+      "enabled": true,
+      "tags": null,
+      "deleted": false,
+      "createdAt": 1788716281585,
+      "updatedAt": 1789917265196,
+      "bookRefs": {
+        "book-publish": "doudian-publish-canonical",
+        "book-capture": "1688-offer-snatch"
+      },
+      "graph": {
+        "nodes": [
+          {
+            "id": "flow-input",
+            "type": "flowInput",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "config": {
+              "params": [
+                {
+                  "name": "offerUrl",
+                  "portId": "p-offer-url",
+                  "required": true,
+                  "description": "1688 商品详情页 URL",
+                  "schema": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                {
+                  "name": "profile",
+                  "portId": "p-profile",
+                  "required": true,
+                  "schemaRef": {
+                    "name": "shop-profile"
+                  }
+                },
+                {
+                  "name": "category",
+                  "portId": "p-category",
+                  "required": false,
+                  "schema": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "enum": [
+                          "auto",
+                          "fixed"
+                        ]
+                      },
+                      "leafId": {
+                        "type": "integer",
+                        "minimum": 1
+                      }
+                    },
+                    "oneOf": [
+                      {
+                        "required": [
+                          "kind"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "const": "auto"
+                          }
+                        }
+                      },
+                      {
+                        "required": [
+                          "kind",
+                          "leafId"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "const": "fixed"
+                          },
+                          "leafId": {
+                            "type": "integer",
+                            "minimum": 1
+                          }
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "name": "preprocessConfig",
+                  "portId": "p-preprocess-config",
+                  "required": false,
+                  "description": "商品预处理策略配置：从 product-preprocess-config SchemaRecord 选择；省略时使用默认策略。",
+                  "schemaRef": {
+                    "name": "product-preprocess-config",
+                    "version": 2
+                  }
+                }
+              ]
+            },
+            "label": "商品预处理与发布入参"
+          },
+          {
+            "id": "script-preprocess",
+            "type": "script",
+            "position": {
+              "x": 418.9364365708105,
+              "y": 204.05640042729667
+            },
+            "config": {
+              "command": [
+                "python3",
+                ".claude/skills/product-preprocess/scripts/preprocess_wrapper.py"
+              ],
+              "timeoutMs": 600000,
+              "inputSchema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "raw",
+                  "profile"
+                ],
+                "properties": {
+                  "raw": {
+                    "x-bcp-schema-ref": {
+                      "name": "raw-1688-offer",
+                      "version": 2
+                    }
+                  },
+                  "profile": {
+                    "x-bcp-schema-ref": {
+                      "name": "shop-profile"
+                    }
+                  },
+                  "category": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "enum": [
+                          "auto",
+                          "fixed"
+                        ]
+                      },
+                      "leafId": {
+                        "type": "integer",
+                        "minimum": 1
+                      }
+                    },
+                    "oneOf": [
+                      {
+                        "required": [
+                          "kind"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "const": "auto"
+                          }
+                        }
+                      },
+                      {
+                        "required": [
+                          "kind",
+                          "leafId"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "const": "fixed"
+                          },
+                          "leafId": {
+                            "type": "integer",
+                            "minimum": 1
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "preprocessConfig": {
+                    "x-bcp-schema-ref": {
+                      "name": "product-preprocess-config",
+                      "version": 2
+                    }
+                  }
+                }
+              },
+              "outputSchema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "canonical",
+                  "publication",
+                  "outcome"
+                ],
+                "properties": {
+                  "canonical": {
+                    "anyOf": [
+                      {
+                        "x-bcp-schema-ref": {
+                          "name": "canonical-product",
+                          "version": 8
+                        }
+                      },
+                      {
+                        "type": "object",
+                        "maxProperties": 0
+                      }
+                    ]
+                  },
+                  "publication": {
+                    "type": "object",
+                    "required": [
+                      "canPublish",
+                      "canDraft",
+                      "missingRequired"
+                    ],
+                    "properties": {
+                      "canPublish": {
+                        "type": "boolean"
+                      },
+                      "canDraft": {
+                        "type": "boolean"
+                      },
+                      "missingRequired": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  },
+                  "outcome": {
+                    "type": "object",
+                    "x-bcp-business-outcome": true,
+                    "required": [
+                      "status",
+                      "reason",
+                      "missingRequired"
+                    ],
+                    "properties": {
+                      "status": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "label": {
+                        "type": "string"
+                      },
+                      "level": {
+                        "type": "string",
+                        "enum": [
+                          "success",
+                          "warning",
+                          "error",
+                          "info"
+                        ]
+                      },
+                      "reason": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "missingRequired": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "resourceId": {
+                        "type": "string"
+                      },
+                      "resourceUrl": {
+                        "type": "string",
+                        "pattern": "^https?://"
+                      },
+                      "receiptUrl": {
+                        "type": "string",
+                        "pattern": "^https?://"
+                      }
+                    }
+                  },
+                  "phaseTimings": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "totalMs",
+                      "stages"
+                    ],
+                    "properties": {
+                      "totalMs": {
+                        "type": "number",
+                        "minimum": 0
+                      },
+                      "stages": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "name",
+                            "durationMs",
+                            "status"
+                          ],
+                          "properties": {
+                            "name": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "durationMs": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "success",
+                                "failed"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "draft",
+                      "publish"
+                    ]
+                  }
+                }
+              }
+            },
+            "label": "商品预处理"
+          },
+          {
+            "id": "branch-ready",
+            "type": "branch",
+            "position": {
+              "x": 680,
+              "y": 0
+            },
+            "config": {
+              "cases": [
+                {
+                  "id": "draftable",
+                  "label": "具备填表条件",
+                  "left": "$.publication.canDraft",
+                  "op": "isTrue"
+                }
+              ],
+              "otherwise": true
+            },
+            "label": "是否具备填表条件"
+          },
+          {
+            "id": "book-publish",
+            "type": "book",
+            "position": {
+              "x": 1040,
+              "y": -80
+            },
+            "config": {
+              "bookId": "cmtk9r16400019fwqahdo8d5x",
+              "mode": "auto",
+              "constants": {
+                "mode": "auto"
+              },
+              "resumePolicy": "verify-before-retry"
+            },
+            "label": "抖店发布或存草稿"
+          },
+          {
+            "id": "book-capture",
+            "type": "book",
+            "position": {
+              "x": 335.4801324503311,
+              "y": -185.54635761589404
+            },
+            "config": {
+              "bookId": "cmte3nrwh000c8zaaclwm8zhl",
+              "mode": "auto",
+              "resumePolicy": "retry"
+            },
+            "label": "1688 商品采集"
+          },
+          {
+            "id": "merge-business-outcome",
+            "type": "merge",
+            "position": {
+              "x": 2100,
+              "y": 100
+            },
+            "config": {
+              "inputs": [
+                {
+                  "id": "completed"
+                },
+                {
+                  "id": "stopped"
+                }
+              ]
+            },
+            "label": "业务结果"
+          },
+          {
+            "id": "flow-business-outcome",
+            "type": "flowOutput",
+            "position": {
+              "x": 2400,
+              "y": 100
+            },
+            "config": {
+              "portId": "value",
+              "schema": {
+                "type": "object",
+                "x-bcp-business-outcome": true,
+                "required": [
+                  "status",
+                  "reason",
+                  "missingRequired"
+                ],
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "label": {
+                    "type": "string"
+                  },
+                  "level": {
+                    "type": "string",
+                    "enum": [
+                      "success",
+                      "warning",
+                      "error",
+                      "info"
+                    ]
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "missingRequired": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "resourceId": {
+                    "type": "string"
+                  },
+                  "resourceUrl": {
+                    "type": "string",
+                    "pattern": "^https?://"
+                  },
+                  "receiptUrl": {
+                    "type": "string",
+                    "pattern": "^https?://"
+                  }
+                }
+              }
+            },
+            "label": "业务结果"
+          }
+        ],
+        "edges": [
+          {
+            "id": "edge-offer-url",
+            "source": "flow-input",
+            "sourceHandle": "p-offer-url",
+            "target": "book-capture",
+            "targetHandle": "offerUrl",
+            "kind": "data"
+          },
+          {
+            "id": "edge-raw",
+            "source": "book-capture",
+            "sourceHandle": "outputs",
+            "target": "script-preprocess",
+            "targetHandle": "raw",
+            "kind": "data"
+          },
+          {
+            "id": "edge-profile",
+            "source": "flow-input",
+            "sourceHandle": "p-profile",
+            "target": "script-preprocess",
+            "targetHandle": "profile",
+            "kind": "data"
+          },
+          {
+            "id": "edge-category",
+            "source": "flow-input",
+            "sourceHandle": "p-category",
+            "target": "script-preprocess",
+            "targetHandle": "category",
+            "kind": "data"
+          },
+          {
+            "id": "edge-preprocess-config",
+            "source": "flow-input",
+            "sourceHandle": "p-preprocess-config",
+            "target": "script-preprocess",
+            "targetHandle": "preprocessConfig",
+            "kind": "data"
+          },
+          {
+            "id": "edge-preprocess-ready",
+            "source": "script-preprocess",
+            "sourceHandle": "output",
+            "target": "branch-ready",
+            "targetHandle": "input",
+            "kind": "data"
+          },
+          {
+            "id": "edge-product",
+            "source": "branch-ready",
+            "sourceHandle": "draftable",
+            "target": "book-publish",
+            "targetHandle": "product",
+            "kind": "data",
+            "srcPath": "$.canonical"
+          },
+          {
+            "id": "edge-publication",
+            "source": "branch-ready",
+            "sourceHandle": "draftable",
+            "target": "book-publish",
+            "targetHandle": "publication",
+            "kind": "data",
+            "srcPath": "$.publication"
+          },
+          {
+            "id": "edge-completed",
+            "source": "book-publish",
+            "sourceHandle": "outputs",
+            "target": "merge-business-outcome",
+            "targetHandle": "completed",
+            "kind": "data",
+            "srcPath": "$.outcome"
+          },
+          {
+            "id": "edge-stopped",
+            "source": "branch-ready",
+            "sourceHandle": "otherwise",
+            "target": "merge-business-outcome",
+            "targetHandle": "stopped",
+            "kind": "data",
+            "srcPath": "$.outcome"
+          },
+          {
+            "id": "edge-business-outcome",
+            "source": "merge-business-outcome",
+            "sourceHandle": "output",
+            "target": "flow-business-outcome",
+            "targetHandle": "value",
+            "kind": "data"
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,395 @@
+{
+  "id": "a97789d9-33d5-5f96-bfc1-97aa0436ac1f",
+  "revision": 0,
+  "last_node_id": 30,
+  "last_link_id": 6,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "bcp:batch_lines",
+      "pos": [
+        0,
+        0
+      ],
+      "size": [
+        320,
+        200
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "lines",
+          "type": "STRING",
+          "links": [
+            1
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "bcp:batch_lines"
+      },
+      "widgets_values": [
+        "一座漂浮在云海上的小岛，岛上有一座灯塔，夜晚满天星空\n赛博朋克风格的夜市街道，霓虹招牌，雨后地面倒影\n樱花树下的小猫，春日午后，柔和阳光"
+      ]
+    },
+    {
+      "id": 2,
+      "type": "bcp:prompt_library",
+      "pos": [
+        0,
+        240
+      ],
+      "size": [
+        320,
+        160
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "tags",
+          "type": "STRING",
+          "links": [
+            2
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "bcp:prompt_library"
+      },
+      "widgets_values": [
+        "无",
+        "无",
+        "无",
+        "无"
+      ]
+    },
+    {
+      "id": 3,
+      "type": "LoadImage",
+      "pos": [
+        0,
+        440
+      ],
+      "size": [
+        300,
+        360
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 4,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            3
+          ]
+        },
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "LoadImage"
+      },
+      "widgets_values": [
+        "example.png",
+        "image"
+      ],
+      "title": "参考图（可选，默认已绕过）"
+    },
+    {
+      "id": 10,
+      "type": "bcp:skill",
+      "pos": [
+        360,
+        0
+      ],
+      "size": [
+        320,
+        240
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "tags",
+          "type": "STRING",
+          "link": 2
+        },
+        {
+          "name": "input",
+          "type": "STRING",
+          "widget": {
+            "name": "input"
+          },
+          "link": 1
+        }
+      ],
+      "outputs": [
+        {
+          "name": "prompt",
+          "type": "STRING",
+          "links": [
+            4
+          ]
+        },
+        {
+          "name": "size",
+          "type": "STRING",
+          "links": [
+            5
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "bcp:skill"
+      },
+      "widgets_values": [
+        "自由生图",
+        "",
+        ""
+      ],
+      "title": "技能"
+    },
+    {
+      "id": 20,
+      "type": "bcp:openai_image",
+      "pos": [
+        720,
+        0
+      ],
+      "size": [
+        380,
+        440
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image_1",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": 3
+        },
+        {
+          "name": "image_2",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": null
+        },
+        {
+          "name": "image_3",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": null
+        },
+        {
+          "name": "image_4",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": null
+        },
+        {
+          "name": "image_5",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": null
+        },
+        {
+          "name": "image_6",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": null
+        },
+        {
+          "name": "image_7",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": null
+        },
+        {
+          "name": "image_8",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": null
+        },
+        {
+          "name": "mask",
+          "shape": 7,
+          "type": "MASK",
+          "link": null
+        },
+        {
+          "name": "prompt",
+          "type": "STRING",
+          "widget": {
+            "name": "prompt"
+          },
+          "link": 4
+        },
+        {
+          "name": "size",
+          "type": "STRING",
+          "widget": {
+            "name": "size"
+          },
+          "link": 5
+        }
+      ],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "links": [
+            6
+          ]
+        },
+        {
+          "name": "alpha",
+          "type": "MASK",
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "bcp:openai_image"
+      },
+      "widgets_values": [
+        "gpt-image-2.5",
+        "",
+        "auto",
+        "low",
+        1,
+        "auto",
+        0,
+        "randomize"
+      ]
+    },
+    {
+      "id": 30,
+      "type": "SaveImage",
+      "pos": [
+        1140,
+        0
+      ],
+      "size": [
+        360,
+        400
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 6
+        }
+      ],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "SaveImage"
+      },
+      "widgets_values": [
+        "批量/图"
+      ]
+    },
+    {
+      "id": 4,
+      "type": "Note",
+      "pos": [
+        0,
+        840
+      ],
+      "size": [
+        320,
+        300
+      ],
+      "flags": {},
+      "order": 6,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "Note"
+      },
+      "widgets_values": [
+        "1. 「批量描述」每行一条，Run 一次按行各出一张，空行跳过。\n2. 默认 quality=low 快速试方案，挑中的再单独用 high 出。\n3. 技能可以换，每一行都套同一个技能模板。\n4. 要用参考图：选中「参考图」按 Ctrl+B 取消绕过并上传图片。\n5. 图片存在 output/批量/。\n\n注意：有几行就调用几次接口。"
+      ],
+      "title": "使用说明"
+    }
+  ],
+  "links": [
+    [
+      1,
+      1,
+      0,
+      10,
+      1,
+      "STRING"
+    ],
+    [
+      2,
+      2,
+      0,
+      10,
+      0,
+      "STRING"
+    ],
+    [
+      3,
+      3,
+      0,
+      20,
+      0,
+      "IMAGE"
+    ],
+    [
+      4,
+      10,
+      0,
+      20,
+      9,
+      "STRING"
+    ],
+    [
+      5,
+      10,
+      1,
+      20,
+      10,
+      "STRING"
+    ],
+    [
+      6,
+      20,
+      0,
+      30,
+      0,
+      "IMAGE"
+    ]
+  ],
+  "groups": [],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.6,
+      "offset": [
+        120,
+        120
+      ]
+    }
+  },
+  "version": 0.4
+}

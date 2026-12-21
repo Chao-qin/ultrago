@@ -27,6 +27,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 /** The flows that exist only as rows in console.db, with the script that writes each. */
 export const SEEDED_FLOWS = [
+  { name: "商品抓取", script: "scripts/sync-snatch-flow.mjs" },
   { name: "商品预处理", script: "scripts/sync-product-preprocess-flow.mjs" },
   { name: "商品预处理与发布", script: "scripts/sync-product-preprocess-publish-flow.mjs" },
 ];
