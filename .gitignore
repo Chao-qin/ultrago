@@ -34,9 +34,10 @@ packages/llm/scripts/.llm-gateway.pid
 # opencode 适配器的 HOME 替身（隔离掉 ~/.claude/CLAUDE.md 等无关上下文，
 # 以及它自己的 session 库——不能和开发者本人那个 opencode.db 混在一起）
 packages/llm/scripts/.opencode-home/
-# 受管 opencode server 的 pid 与它的空工作目录（cwd 必须远离任何真实仓库，
-# 否则 AGENTS.md 和项目文件会漏进提示词）
+# 受管 opencode server 的 pid、HTTP Basic 密码与它的空工作目录（cwd 必须远离任何真实仓库，
+# 否则 AGENTS.md 和项目文件会漏进提示词；新版本工作目录在系统临时目录下，旧路径仍忽略）
 packages/llm/scripts/.opencode.pid
+packages/llm/scripts/.opencode-password
 packages/llm/scripts/.opencode-workdir/
 # opencode 首次运行会在沙盒里装插件依赖，是运行时产物不是源码
 packages/llm/opencode-sandbox/.opencode/

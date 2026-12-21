@@ -590,21 +590,23 @@ curl http://127.0.0.1:11435/admin/runtime  # 闸上多少在飞/排队、哪条�
 （`unknown key "num_ctx" — did you mean "numCtx"?`）。这条不是洁癖：`numCtx` 少写一个大写字母，
 上下文窗口就会无声回落到 Ollama 的 2048 并截断输入——正是这个适配器存在的理由被一个字符重新打开。
 
-**opencode 渠道**把一个编码 agent 当纯 LLM 用，靠四层隔离（每层都实测过，少一层就串味）：
-`tools:{"*":false}` 让请求体里没有 tools；`--dir` 指向仓库内的 `packages/llm/opencode-sandbox/`
-而不是你的项目；`HOME` 换到 `scripts/.opencode-home/`，否则 `~/.claude/CLAUDE.md` 会整个混进 system prompt
-（实测：不隔离时模型会在答案末尾附上契约里的条款编号）；`XDG_CONFIG_HOME`/`XDG_DATA_HOME` 仍指向真实位置，
-否则找不到 provider 配置与登录凭据。
+**opencode 渠道**把一个编码 agent 当纯 LLM 用，靠几层隔离（每层都实测过，少一层就串味）：
+`scripts/opencode.sh` 起停受管 `opencode serve`（v2 HTTP API，11438 端口，HTTP Basic 密码写进
+`scripts/.opencode-password`）；`HOME`/`XDG_*` 指向 `scripts/.opencode-home/`，工作目录放在系统临时目录
+（**不在仓库内**——opencode v2 会沿祖先目录找项目配置与 `AGENTS.md`/`CLAUDE.md`，放在仓库里会把整份
+`CLAUDE.md` 塞进 prompt），同时设 `OPENCODE_DISABLE_CLAUDE_CODE=1`。
+`opencode-sandbox/opencode.json` 用 v2 的 `agents`/`permissions` 把工具压到一个匹配不到任何文件的
+`read` 定义（免费层仍要求请求里工具集非空；实测只留 `glob`/`grep`/`question`/`todowrite` 会被上游
+以免费额度拒绝，而只留 `read` 哨兵可通过；真正调用 `read` 也会被权限拒绝），并 deny `execute` 关掉
+Code Mode 及其指南。旧版 v1 字段（`agent`/`prompt`/`tools`）在 v2 里已被废弃且会把 12 个工具与
+skill 指南全带进来。
 
-**每个**请求都拿到一个**一次性沙盒**（跑完即删）。参考脚本是直接覆写共享的 `system.md` 并自己标注
-「并发跑会互相覆盖」——网关要并发服务，那等于两个调用方在对方的指令下作答，所以这里不能照抄。
-
-沙盒里的 system prompt 是**组合**出来的，不是二选一：`opencode-sandbox/system.md` 的**基础设施前言**
-（「你没有工具、别输出伪工具调用」，即 `tools:{"*":false}` 的散文版）永远在前，调用方的 `system` 消息
-追加在后。前言**刻意不含任何风格意见**——没给 system 的调用方期望的是模型默认行为，不是网关的口味；
-从前那句「不复述问题、不解释推理过程、不输出计划」就是被静默强加的人格，已经删掉。
-要换前言用渠道 option `systemPreamble`。
-首次调用会慢（opencode 在空 HOME 里初始化，实测 ~3.5 分钟），之后是正常速度。
+**每个**请求都新建一次性 session（用完 `DELETE`），而不是复用共享会话。沙盒里的 system prompt 是
+**组合**出来的，不是二选一：`opencode-sandbox/system.md` 的**基础设施前言**（「你没有工具、别输出伪
+工具调用」）永远在前，调用方的 `system` 消息追加在后，两者通过 session 的 instruction entry 按请求
+挂上去（所以按渠道覆盖 `preambleDir`/`systemPreamble` 仍然有效）。前言**刻意不含任何风格意见**——
+没给 system 的调用方期望的是模型默认行为，不是网关的口味；从前那句「不复述问题、不解释推理过程、
+不输出计划」就是被静默强加的人格，已经删掉。
 
 同理，ollama 渠道对**做不到**的 OpenAI 特性（`n>1`、`logprobs`、`logit_bias`、`tool_choice≠auto`）直接报错，
 而不是默默降级；只有纯元数据字段（`user` / `store` / `metadata` / `service_tier`）才继续忽略——忽略它们不改变答案。
