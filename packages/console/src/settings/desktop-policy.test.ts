@@ -13,16 +13,20 @@ function withDesktop(value: string | undefined, run: () => void): void {
   }
 }
 
-test("the desktop build refuses settings and model-admin writes even to a caller holding its token", () => {
+test("the desktop build refuses settings writes, but allows LLM admin configuration", () => {
   withDesktop("1", () => {
     for (const [method, path] of [
       ["POST", "/api/settings/scripts/run"], ["PUT", "/api/settings/env"], ["GET", "/api/settings/env/reveal"],
-      ["GET", "/API/Settings/env"], ["PUT", "/api/llm/admin/channels"], ["POST", "/api/llm/admin/keys"],
-      ["DELETE", "/api/LLM/Admin/keys/k1"], ["HEAD", "/api/llm/admin"],
+      ["GET", "/API/Settings/env"],
     ]) assert.ok(desktopRefusal(method, path), `${method} ${path} 应被拒绝`);
-    for (const [method, path] of [["GET", "/api/llm/admin"], ["GET", "/api/llm/admin/runtime"], ["POST", "/api/runs"], ["GET", "/api/llm-calls"]]) {
-      assert.equal(desktopRefusal(method, path), undefined, `${method} ${path} 应放行`);
-    }
+    for (const [method, path] of [
+      ["GET", "/api/llm/admin"], ["GET", "/api/llm/admin/runtime"], ["POST", "/api/runs"], ["GET", "/api/llm-calls"],
+      ["PUT", "/api/llm/admin/channels"], ["PUT", "/api/llm/admin/aliases"], ["PUT", "/api/llm/admin/limits"],
+      ["POST", "/api/llm/admin/models"], ["HEAD", "/api/llm/admin"],
+      ["GET", "/api/llm/admin/keys"], ["POST", "/api/llm/admin/keys"], ["DELETE", "/api/llm/admin/keys/k1"],
+      ["PUT", "/api/llm/admin/keys/k1"], ["POST", "/api/llm/admin/keys/k1/test"], ["PUT", "/api/llm/admin/keys/settings"],
+      ["POST", "/api/llm/admin/channels/gpt-sol/test"],
+    ]) assert.equal(desktopRefusal(method, path), undefined, `${method} ${path} 应放行`);
   });
 });
 
@@ -50,12 +54,13 @@ test("through real Express routing, refused requests never reach the settings or
   const saved = process.env.BCP_DESKTOP;
   process.env.BCP_DESKTOP = "1";
   try {
-    for (const [method, path] of [["PUT", "/api/settings/env"], ["GET", "/API/SETTINGS/env"], ["PUT", "/api/settings/env/"], ["PUT", "/api/settings/env?x=1"], ["PUT", "/api/llm/admin/channels"], ["PUT", "/Api/Llm/Admin/Channels"]]) {
+    for (const [method, path] of [["PUT", "/api/settings/env"], ["GET", "/API/SETTINGS/env"], ["PUT", "/api/settings/env/"], ["PUT", "/api/settings/env?x=1"]]) {
       const response = await fetch(`${base}${path}`, { method });
       assert.equal(response.status, 409, `${method} ${path}`);
     }
-    assert.equal((await fetch(`${base}/api/llm/admin/channels`)).status, 200, "只读照常");
-    assert.deepEqual(reached, ["GET /api/llm/admin/channels"], "被拒的请求一个都没进处理函数");
+    assert.equal((await fetch(`${base}/api/llm/admin/channels`)).status, 200, "LLM 管理面可读");
+    assert.equal((await fetch(`${base}/api/llm/admin/channels`, { method: "PUT" })).status, 200, "LLM 渠道可写");
+    assert.deepEqual(reached, ["GET /api/llm/admin/channels", "PUT /api/llm/admin/channels"], "设置被拒，LLM 管理面可达");
   } finally {
     if (saved === undefined) delete process.env.BCP_DESKTOP; else process.env.BCP_DESKTOP = saved;
     await new Promise((resolve) => server.close(resolve));

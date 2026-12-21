@@ -394,6 +394,8 @@ export function loadChannels(opts: LoadChannelsOptions = {}): ChannelConfig[] {
   // 重名**不是错误**：它就是"同一个模型有多个来源"的表达方式，pickChannel 会在
   // 它们之间轮流落地。想让两个上游各调各的，就给它们不同的 id。
   if (env.BCP_DESKTOP === '1') return declared;
+  const provider = (env.BCP_LLM_PROVIDER ?? '').trim().toLowerCase();
+  if (provider === 'remote' || provider === 'none') return declared;
   const declaredIds = new Set(declared.map((c) => c.id));
   const local = localChannel(opts.runtime ?? loadEffectiveRuntime({ env }), env);
   // 本机后端只在没人声明过同名模型时才加进来 —— 你自己配了一条 qwen3.5:4b，

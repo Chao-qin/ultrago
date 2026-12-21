@@ -181,6 +181,24 @@ test("loadChannels appends the derived local channel and resolves secrets", () =
   );
 });
 
+test("remote-only provider does not synthesize a local channel", () => {
+  withFile(
+    JSON.stringify({
+      channels: [{ id: "vendor", adapter: "openai", baseUrl: "https://api.example.com", model: "gpt-remote" }],
+    }),
+    (path) => {
+      for (const provider of ["remote", "none"]) {
+        const channels = loadChannels({
+          channelsPath: path,
+          env: { BCP_LLM_PROVIDER: provider },
+          runtime: OLLAMA_RUNTIME,
+        });
+        assert.deepEqual(channels.map((c) => c.id), ["vendor"], provider);
+      }
+    },
+  );
+});
+
 test("管理视图单独返回运行时派生的本地渠道", () => {
   const declared = [{ id: "vendor", adapter: "openai", baseUrl: "https://api.example.com" }];
   const effective = [

@@ -119,7 +119,7 @@ export class Coordinator extends EventEmitter {
       openConnections: this.openConnections,
       sample: await readFile(new URL('../ui/sample.html', import.meta.url), 'utf8'),
     });
-    await this.atomic(this.paths.descriptor, { version: 1, origin: this.ingress.origin, token: this.nativeToken, generation: this.generation });
+    await this.atomic(this.paths.descriptor, { version: 1, origin: this.ingress.origin, nativeToken: this.nativeToken, llmBaseUrl: `${this.ingress.origin}/__bcp/llm/v1`, generation: this.generation });
   }
 
   async atomic(file, value) {
@@ -255,7 +255,8 @@ export class Coordinator extends EventEmitter {
       for (const dir of ['resource/db', 'resource/playbooks', 'resource/uploads', 'resource/records', 'reports', 'browser', 'llm']) await mkdir(join(this.paths.userData, dir), { recursive: true });
       await this.prepareBridge();
       const llmDir = join(this.paths.userData, 'llm');
-      const model = await this.writeChannels();
+      await this.ensureChannelsFile();
+      const model = this.gatewayEnv();
       if (this.settings.modelMode === 'local' && !(await this.detectLocalModel()).running) {
         this.recordLog({ service: 'desktop', text: '本机 Ollama 没有运行，验证码提醒暂不可用；打开 Ollama 后自动恢复，不用重新准备。' });
       }
@@ -327,7 +328,7 @@ export class Coordinator extends EventEmitter {
         // the same OS user, which can still read another process's environment.
         this.supervisor.start('backend', this.paths.entries.backend, { BCP_POLICY_TOKEN: this.policyToken }),
         this.supervisor.start('console', this.paths.entries.console),
-        ...(model ? [this.supervisor.start('llm', this.paths.entries.llm, model.key ? { BCP_DESKTOP_UPSTREAM_KEY: model.key } : {})] : []),
+        this.supervisor.start('llm', this.paths.entries.llm, model),
       ]);
       // A switch flipped while the services were starting was saved after their env was fixed; apply it now.
       await this.pushPolicy();
@@ -377,7 +378,24 @@ export class Coordinator extends EventEmitter {
     for (const old of others.filter((entry) => entry !== name).slice(0, Math.max(0, others.length - (BACKUP_KEEP - 1)))) await rm(join(root, old), { recursive: true, force: true });
   }
 
-  /** Writes the gateway channel list; returns the model in use (with the decrypted key for a cloud API), or null. */
+  /** Seed channels.json from desktop model settings only when the file does not exist yet.
+   *  Once it exists, the Console owns the channel table (remote channels included). */
+  async ensureChannelsFile() {
+    const file = join(this.paths.userData, 'llm', 'channels.json');
+    try { await access(file); }
+    catch (error) { if (error.code !== 'ENOENT') throw error; await this.writeChannels(); }
+  }
+
+  /** Environment for the gateway process. The desktop cloud key stays in env,
+   *  never in channels.json; local/remote-only channels need no upstream env. */
+  gatewayEnv() {
+    if (this.settings.modelMode !== 'cloud' || !this.settings.cloud) return {};
+    const key = this.safeStorage.decryptString(Buffer.from(this.settings.cloud.encryptedKey, 'base64'));
+    return key ? { BCP_DESKTOP_UPSTREAM_KEY: key } : {};
+  }
+
+  /** Writes the gateway channel list from desktop model settings (explicit model save/seed);
+   *  returns the model in use (with the decrypted key for a cloud API), or null. */
   async writeChannels() {
     const file = join(this.paths.userData, 'llm', 'channels.json');
     if (this.settings.modelMode === 'local') {
@@ -549,12 +567,12 @@ export class Coordinator extends EventEmitter {
       try {
         model = await this.writeChannels();
         await this.supervisor.stop('llm');
-        if (model) await this.supervisor.start('llm', this.paths.entries.llm, model.key ? { BCP_DESKTOP_UPSTREAM_KEY: model.key } : {});
+        await this.supervisor.start('llm', this.paths.entries.llm, this.gatewayEnv());
       } catch (error) {
         this.recordLog({ service: 'desktop', text: `模型网关未能启动：${error.message}` });
         throw new Error(`模型设置已保存，但模型网关未能启动：${error.message}`);
       }
-      this.recordLog({ service: 'desktop', text: model ? `模型设置已生效：${model.model}。` : '已停用模型，浏览器与工作台继续运行。' });
+      this.recordLog({ service: 'desktop', text: model ? `模型设置已生效：${model.model}。` : '已清除默认模型；网关继续运行，可在 Console 配置渠道。' });
     } finally {
       if (this.operation === operation) this.busy = false;
       this.emit('change');

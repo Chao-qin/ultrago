@@ -7,6 +7,15 @@ export function authorized(actual, secret) {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
+function sendError(res, status, message, type = 'invalid_request_error', code = null) {
+  res.writeHead(status, { 'Content-Type': 'application/json' })
+    .end(JSON.stringify({ error: { message, type, code, param: null } }));
+}
+
+function stripPrefix(path, prefix) {
+  return path.startsWith(prefix) ? path.slice(prefix.length) : null;
+}
+
 export async function createIngress({ token, nativeToken, resolve, discover, sample, target: selectedTarget, status, agentEvent, openConnections }) {
   let origin;
   const server = createServer((req, res) => {
@@ -39,25 +48,34 @@ export async function createIngress({ token, nativeToken, resolve, discover, sam
       });
       return;
     }
-    if (!authorized(req.headers.authorization, token)) {
-      res.writeHead(401).end('Unauthorized'); return;
-    }
-    if (req.url === '/__desktop/status' && req.method === 'GET') {
-      res.setHeader('Cache-Control', 'no-store');
-      res.setHeader('Content-Type', 'application/json');
-      res.end(JSON.stringify(status?.() || {})); return;
-    }
-    if (req.url === '/__desktop/open-connections' && req.method === 'POST') {
-      if (!openConnections) { res.writeHead(503).end('Desktop unavailable'); return; }
-      void Promise.resolve().then(openConnections).then(() => res.writeHead(204).end()).catch(() => res.writeHead(500).end('Connection page unavailable'));
-      return;
-    }
     const incoming = new URL(req.url || '/', origin);
     const match = /^\/__bcp\/(backend|llm|mcp)(\/|$)/.exec(incoming.pathname);
     const service = match ? match[1] : 'console';
     const policyPath = incoming.pathname.toLowerCase();
-    if (req.method !== 'GET' && ((service === 'console' && policyPath.startsWith('/api/llm/admin')) || (service === 'llm' && policyPath.startsWith('/__bcp/llm/admin/')))) {
-      res.writeHead(409, { 'Content-Type': 'application/json' }).end(JSON.stringify({ message: '请在客户端的模型方式中配置云 API。' }));
+    const desktopAuthorized = authorized(req.headers.authorization, token);
+    const bearer = typeof req.headers.authorization === 'string' ? req.headers.authorization.trim() : '';
+    // External OpenAI clients reach the local gateway through the ingress with a gateway-issued `bcp-` key.
+    // That key only opens the /v1 surface; every other route (and admin) still requires the desktop token.
+    const llmV1 = service === 'llm' && (policyPath === '/__bcp/llm/v1' || policyPath.startsWith('/__bcp/llm/v1/'));
+    const bcpKey = llmV1 && /^Bearer\s+bcp-[A-Za-z0-9_-]+$/i.test(bearer);
+    if (!desktopAuthorized && !bcpKey) {
+      if (llmV1) {
+        sendError(res, 401,
+          bearer ? 'invalid API key — use a bcp-… key issued in UltraGo (访问与限流)' : 'missing API key — send `Authorization: Bearer bcp-…` (issue one in UltraGo 访问与限流)',
+          'authentication_error', bearer ? 'invalid_api_key' : 'missing_api_key');
+      } else {
+        sendError(res, 401, 'missing or invalid desktop token', 'authentication_error', 'desktop_token_invalid');
+      }
+      return;
+    }
+    if (desktopAuthorized && req.url === '/__desktop/status' && req.method === 'GET') {
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify(status?.() || {})); return;
+    }
+    if (desktopAuthorized && req.url === '/__desktop/open-connections' && req.method === 'POST') {
+      if (!openConnections) { res.writeHead(503).end('Desktop unavailable'); return; }
+      void Promise.resolve().then(openConnections).then(() => res.writeHead(204).end()).catch(() => res.writeHead(500).end('Connection page unavailable'));
       return;
     }
     // The coordinator switches browser-tool policy on the backend directly; a proxied caller never may.
@@ -81,7 +99,8 @@ export async function createIngress({ token, nativeToken, resolve, discover, sam
     target.pathname = route;
     target.search = incoming.search;
     // Never forward caller-selected hosts, hop-by-hop headers or stale origins.
-    const headers = { ...req.headers, host: target.host, authorization: `Bearer ${token}` };
+    // A gateway API key stays on the request so the gateway can validate/scope it; internal callers get the desktop token.
+    const headers = { ...req.headers, host: target.host, authorization: desktopAuthorized ? `Bearer ${token}` : bearer };
     delete headers.origin;
     delete headers.connection;
     delete headers['proxy-authorization'];

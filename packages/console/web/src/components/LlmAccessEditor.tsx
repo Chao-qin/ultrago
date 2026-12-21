@@ -319,6 +319,7 @@ export function LlmAccessEditor({ open, onClose }: { open: boolean; onClose: () 
 
   const authRequired = keys.data?.authRequired ?? false;
   const allowLoopback = keys.data?.allowLoopback ?? true;
+  const desktopManaged = admin.data?.desktopManaged === true || keys.data?.desktopManaged === true;
   const models = (channels.data ?? []).map((c) => c.id);
   const rateWindow = runtime.data?.rateWindow ?? {};
   // 别名/白名单候选同理：旧网关或连不上时给空表，而不是让下游拿 undefined。
@@ -538,19 +539,34 @@ export function LlmAccessEditor({ open, onClose }: { open: boolean; onClose: () 
       extra={
         <Tooltip
           title={
-            authRequired
-              ? allowLoopback
-                ? "本机（127.0.0.1）免 key，其余一律要带 Authorization: Bearer <key>"
-                : "所有模型调用都必须带 key，本机也不例外（Console 管理面除外）"
-              : "还没有签发任何 key，网关不做鉴权。网关默认只监听 127.0.0.1；要对外提供服务请先签发一把 key"
+            desktopManaged
+              ? "桌面版的本地网关只接受客户端内部凭据或这里签发的 bcp- key；替其它本机程序接入请签发一把 key"
+              : authRequired
+                ? allowLoopback
+                  ? "本机（127.0.0.1）免 key，其余一律要带 Authorization: Bearer <key>"
+                  : "所有模型调用都必须带 key，本机也不例外（Console 管理面除外）"
+                : "还没有签发任何 key，网关不做鉴权。网关默认只监听 127.0.0.1；要对外提供服务请先签发一把 key"
           }
         >
-          <Tag color={authRequired ? "green" : "default"}>
-            {authRequired ? (allowLoopback ? "已鉴权 · 本机免 key" : "已鉴权 · 全员需 key") : "未鉴权 · 对本机开放"}
+          <Tag color={authRequired || desktopManaged ? "green" : "default"}>
+            {desktopManaged
+              ? "桌面版 · 需 bcp- key"
+              : authRequired
+                ? allowLoopback ? "已鉴权 · 本机免 key" : "已鉴权 · 全员需 key"
+                : "未鉴权 · 对本机开放"}
           </Tag>
         </Tooltip>
       }
     >
+      {desktopManaged && (
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 16 }}
+          message="桌面版固定要求 bcp- key；渠道、用途别名与全局并发可在本页配置"
+          description="「接入」给出的地址就是客户端当前网关的 /v1，外部程序拿这里签发的 bcp- key 即可调用。"
+        />
+      )}
       {keys.isError && (
         <Alert
           type="error"
@@ -604,7 +620,9 @@ export function LlmAccessEditor({ open, onClose }: { open: boolean; onClose: () 
             </p>
           </>
         }
-        extra={
+        extra={desktopManaged ? (
+          <Text type="secondary">桌面版固定要求 bcp- key</Text>
+        ) : (
           <Space size={8}>
             <Switch
               size="small"
@@ -616,7 +634,7 @@ export function LlmAccessEditor({ open, onClose }: { open: boolean; onClose: () 
               <Text type="secondary">本机免 key</Text>
             </Tooltip>
           </Space>
-        }
+        )}
       />
 
       <Space.Compact style={{ width: "100%", marginBottom: 10 }}>

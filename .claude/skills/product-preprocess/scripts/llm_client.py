@@ -76,7 +76,7 @@ LOCAL_HOST = f"http://127.0.0.1:{os.environ.get('BCP_LLM_PORT', '11435')}"
 # 若图片检测仍然成为瓶颈，把 BCP_PREPROCESS_LLM_MODEL 指向 opencode 档即可（视觉+
 # 文本一起换），或调小 BCP_VISION_MAX_EDGE。
 #
-# 回退不需改代码：BCP_PREPROCESS_LLM_MODEL=opencode/mimo-v2.5-free —— 但注意这个
+# 回退不需改代码：BCP_PREPROCESS_LLM_MODEL=opencode/deepseek-v4.1-flash-free —— 但注意这个
 # 环境变量**只在终端直跑时有效**，console flow 里跑脚本不继承它（白名单见
 # packages/console/src/flows/flow-runner.service.ts:125）。console 那条路认的是
 # 下面这个默认值。
@@ -204,7 +204,7 @@ def ask_llm(
     prompt:    直接给模型的问题/指令
     context:   结构化上下文,会被 JSON 序列化后贴进 prompt 末尾,
                用 ```json ... ``` 包裹,模型可直接读
-    model:     网关 /v1/models 里的 id;默认 opencode/mimo-v2.5-free
+    model:     网关 /v1/models 里的 id;默认 opencode/deepseek-v4.1-flash-free
     timeout:   秒;超时抛 RuntimeError,不静默重试
     expect_json: True 时尝试从输出提取 JSON(支持 ```json ... ``` 与裸 JSON),
                  失败抛 RuntimeError;False 时返回原始字符串

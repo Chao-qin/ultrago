@@ -57,6 +57,7 @@ import {
   allowsModel,
   authenticate,
   authRequired,
+  bearerToken,
   createKey,
   deleteKey,
   describeKeys,
@@ -112,8 +113,8 @@ function sendJson(
 }
 
 /** OpenAI-shaped error envelope, so OpenAI clients can read our failures too. */
-function errorBody(message: string, type: string): JsonRecord {
-  return { error: { message, type, code: null, param: null } };
+function errorBody(message: string, type: string, code: string | null = null): JsonRecord {
+  return { error: { message, type, code, param: null } };
 }
 
 async function readJsonBody(req: IncomingMessage): Promise<JsonRecord> {
@@ -991,18 +992,33 @@ export async function createGateway(options: GatewayOptions = {}): Promise<Serve
     keys = next;
   };
 
+  const desktop = process.env.BCP_DESKTOP === '1';
+  const keysView = (store: KeyStore = keys): JsonRecord => ({
+    ...describeKeys(store),
+    ...(desktop ? { desktopManaged: true } : {}),
+  });
+
   return createServer((req, res) => {
-    // An unset token must not turn "Bearer undefined" into the password (same rule as @bcp/shared's desktopHttpGuard).
-    if (process.env.BCP_DESKTOP === '1' && (!process.env.BCP_DESKTOP_TOKEN || !sameSecret(req.headers.authorization, `Bearer ${process.env.BCP_DESKTOP_TOKEN}`))) {
-      res.writeHead(401).end('Unauthorized');
-      return;
-    }
     const path = (req.url ?? "").split("?")[0];
-    // The desktop client configures channels and keys itself; its ingress refuses admin writes, and so does this
-    // process for a caller that holds the desktop token (MCP clients do) and reaches this port directly.
-    if (process.env.BCP_DESKTOP === '1' && req.method !== 'GET' && path.toLowerCase().startsWith('/admin/')) {
-      res.writeHead(409, { 'Content-Type': 'application/json' }).end(JSON.stringify({ message: '请在客户端的模型方式中配置云 API。' }));
-      return;
+    // In the desktop build every internal caller carries the desktop token. External OpenAI clients go through the
+    // ingress with a gateway-issued `bcp-` key instead, which only grants the /v1 surface (never admin).
+    let desktopTrusted = false;
+    if (desktop) {
+      const bearer = bearerToken(req.headers.authorization);
+      // An unset token must not turn "Bearer undefined" into the password (same rule as @bcp/shared's desktopHttpGuard).
+      if (process.env.BCP_DESKTOP_TOKEN && sameSecret(req.headers.authorization, `Bearer ${process.env.BCP_DESKTOP_TOKEN}`)) {
+        desktopTrusted = true;
+      } else if (!(path.startsWith('/v1/') && bearer?.startsWith('bcp-'))) {
+        const hasCredential = Boolean(bearer);
+        sendJson(res, 401, errorBody(
+          hasCredential
+            ? 'invalid API key — use a key issued in UltraGo (访问与限流) or the desktop client token'
+            : 'missing API key — send `Authorization: Bearer bcp-…` (issue one in UltraGo 工作台 → LLM 网关 → 访问与限流)',
+          'authentication_error',
+          hasCredential ? 'invalid_api_key' : 'missing_api_key',
+        ));
+        return;
+      }
     }
     void (async () => {
       try {
@@ -1014,9 +1030,16 @@ export async function createGateway(options: GatewayOptions = {}): Promise<Serve
         // 调用外，所有请求都要带 key。
         // 管理面对本机永远开放（见 AuthContext.adminSurface）：`allowLoopback`
         // 管的是 /v1/* 那些真正花钱的调用，不该把 Console 自己关在门外。
-        const authKey = authenticate(keys, req.headers.authorization, req.socket.remoteAddress, {
-          adminSurface: path.startsWith("/admin/"),
-        });
+        const authKey = desktopTrusted
+          ? undefined
+          : authenticate(keys, req.headers.authorization, req.socket.remoteAddress, {
+              adminSurface: path.startsWith("/admin/"),
+            });
+        // A key-presented request in desktop mode must match a live key; authenticate() returns undefined when the
+        // store is empty, which would otherwise let any `bcp-…` string through.
+        if (desktop && !desktopTrusted && !authKey) {
+          throw new RequestError("invalid API key — use a key issued in UltraGo (访问与限流)", 401);
+        }
 
         // 每条请求现取 table：热加载换的是这个对象里的引用，不是副本。
         const ctx: ServeContext = {
@@ -1065,7 +1088,7 @@ export async function createGateway(options: GatewayOptions = {}): Promise<Serve
           return;
         }
         if (req.method === "GET" && path === "/admin/keys") {
-          sendJson(res, 200, describeKeys(keys));
+          sendJson(res, 200, keysView());
           return;
         }
         if (req.method === "POST" && path === "/admin/keys") {
@@ -1076,7 +1099,7 @@ export async function createGateway(options: GatewayOptions = {}): Promise<Serve
           // **明文只在这里出现这一次**。之后任何接口都只回得出 prefix，因为
           // 磁盘上存的就只有哈希。界面必须当场让用户复制走。
           sendJson(res, 200, {
-            ...describeKeys(minted.store),
+            ...keysView(minted.store),
             created: { ...minted.record, plaintext: minted.plaintext },
           });
           return;
@@ -1084,7 +1107,7 @@ export async function createGateway(options: GatewayOptions = {}): Promise<Serve
         if (req.method === "PUT" && path === "/admin/keys/settings") {
           const body = await readJsonBody(req);
           commitKeys({ ...keys, allowLoopback: body.allowLoopback !== false });
-          sendJson(res, 200, describeKeys(keys));
+          sendJson(res, 200, keysView());
           return;
         }
         const keyReveal = /^\/admin\/keys\/([^/]+)\/secret$/.exec(path);
@@ -1113,20 +1136,20 @@ export async function createGateway(options: GatewayOptions = {}): Promise<Serve
               keys,
             ),
           );
-          sendJson(res, 200, describeKeys(keys));
+          sendJson(res, 200, keysView());
           return;
         }
         const keyAction = /^\/admin\/keys\/([^/]+)\/(revoke|restore)$/.exec(path);
         if (req.method === "POST" && keyAction) {
           const id = decodeURIComponent(keyAction[1]);
           commitKeys(keyAction[2] === "revoke" ? revokeKey(id, keys) : restoreKey(id, keys));
-          sendJson(res, 200, describeKeys(keys));
+          sendJson(res, 200, keysView());
           return;
         }
         const keyDelete = /^\/admin\/keys\/([^/]+)$/.exec(path);
         if (req.method === "DELETE" && keyDelete) {
           commitKeys(deleteKey(decodeURIComponent(keyDelete[1]), keys));
-          sendJson(res, 200, describeKeys(keys));
+          sendJson(res, 200, keysView());
           return;
         }
         if (req.method === "PUT" && path === "/admin/aliases") {
@@ -1157,6 +1180,7 @@ export async function createGateway(options: GatewayOptions = {}): Promise<Serve
               ...(channel.options ? { options: channel.options } : {}),
             })),
             adapters: describeAdapters(registry),
+            ...(desktop ? { desktopManaged: true } : {}),
             // 只有**名字**。apiKey 那一栏允许直接手打明文，下拉只是省掉
             // 「我那个 key 叫什么来着」的翻文件；真值任何时候都不出这台机器。
             secretEnvNames: listSecretEnvNames(),

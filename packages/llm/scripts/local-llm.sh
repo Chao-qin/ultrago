@@ -66,6 +66,9 @@ detect_profile() {
     lmstudio)
       PROVIDER="lmstudio"; PROFILE="mac-apple-silicon-16gb"; PROVIDER_SOURCE="explicit"
       return 0 ;;
+    remote|none)
+      PROVIDER="remote"; PROFILE="remote"; PROVIDER_SOURCE="explicit"
+      return 0 ;;
     auto) ;;
     *)
       report_llm "unknown BCP_LLM_PROVIDER=$override — treating as auto"
@@ -98,19 +101,29 @@ dispatch() {
   case "$PROVIDER" in
     ollama)   "$SCRIPT_DIR/ollama.sh" "$cmd" ;;
     lmstudio) "$SCRIPT_DIR/lmstudio.sh" "$cmd" ;;
+    remote)   return 0 ;;
   esac
 }
 
 start() {
   llm_enabled || { report_llm "disabled (BCP_LLM_ENABLE=0) — skipping"; return 0; }
-  report_llm "profile=$PROFILE provider=$PROVIDER ($PROVIDER_SOURCE)"
-  # Backend first, gateway second: the gateway resolves its channel table at
-  # boot, and a local channel pointing at a port nobody is listening on yet is
-  # a startup race we have no reason to invite.
-  dispatch start
+  if [ "$PROVIDER" = "remote" ]; then
+    report_llm "provider=remote — starting gateway without a local model"
+  else
+    report_llm "profile=$PROFILE provider=$PROVIDER ($PROVIDER_SOURCE)"
+    # Backend first, gateway second: the gateway resolves its channel table at
+    # boot, and a local channel pointing at a port nobody is listening on yet is
+    # a startup race we have no reason to invite. A local provider failure must
+    # not block the gateway: remote channels configured in Console still work
+    # without a local model, so keep the gateway start path independent.
+    if ! dispatch start; then
+      report_llm "local provider unavailable — continuing without a local model; remote channels remain available"
+      dispatch stop >/dev/null 2>&1 || true
+    fi
+  fi
   # opencode is NOT a provider profile — ollama/lmstudio are alternatives to each
-  # other, opencode is a peer that runs alongside whichever one is active. So it
-  # is started unconditionally rather than through dispatch.
+  # other, opencode is a peer that runs alongside whichever one is active (and
+  # in remote mode too). It is started unconditionally rather than through dispatch.
   #
   # A failure here must not take the stack down: opencode may simply not be
   # installed, and the other channels are unaffected. The script has already
@@ -125,7 +138,9 @@ stop() {
   report_llm "profile=$PROFILE provider=$PROVIDER ($PROVIDER_SOURCE)"
   # Reverse order: stop taking traffic before removing what serves it.
   "$SCRIPT_DIR/gateway.sh" stop
-  dispatch stop
+  if [ "$PROVIDER" != "remote" ]; then
+    dispatch stop
+  fi
   "$SCRIPT_DIR/opencode.sh" stop
 }
 
@@ -133,12 +148,15 @@ status() {
   echo "profile:   $PROFILE"
   echo "provider:  $PROVIDER ($PROVIDER_SOURCE)"
   "$SCRIPT_DIR/gateway.sh" status
-  dispatch status
+  if [ "$PROVIDER" != "remote" ]; then
+    dispatch status
+  fi
   "$SCRIPT_DIR/opencode.sh" status
 }
 
 ensure() {
   llm_enabled || { report_llm "disabled (BCP_LLM_ENABLE=0) — skipping"; return 0; }
+  [ "$PROVIDER" = "remote" ] && return 0
   dispatch ensure
 }
 

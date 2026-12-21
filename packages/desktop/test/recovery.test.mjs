@@ -183,7 +183,7 @@ async function preparedFixture() {
     const started = children.length;
     let settled = false;
     const running = coordinator.prepare().finally(() => { settled = true; });
-    await until(() => settled || ['backend', 'console'].every((service) => children.slice(started).some((child) => child.service === service)), 'services forked');
+    await until(() => settled || ['backend', 'console', 'llm'].every((service) => children.slice(started).some((child) => child.service === service)), 'services forked');
     if (!settled) for (const child of children.slice(started)) child.ready();
     await running;
   };
@@ -323,7 +323,7 @@ test('a workbench restart keeps the browser paired, a browser service exit stops
 
     const before = children.length;
     const saving = coordinator.saveModel({ mode: 'cloud', url: 'https://fixture.example/v1', model: 'fixture-model', key: 'upstream-secret-key' });
-    await until(() => children.length === before + 1, 'gateway started');
+    await until(() => children.length === before + 1, 'gateway restarted');
     const gateway = live('llm');
     assert.equal(gateway.env.BCP_DESKTOP_UPSTREAM_KEY, 'upstream-secret-key');
     gateway.ready();
@@ -332,10 +332,14 @@ test('a workbench restart keeps the browser paired, a browser service exit stops
     assert.equal(children.length, before + 1, '浏览器服务和工作台服务不重启');
     assert.ok(children.filter((child) => child.service !== 'llm').every((child) => !Object.hasOwn(child.env, 'BCP_DESKTOP_UPSTREAM_KEY')), '上游密钥只交给模型网关');
     assert.equal(JSON.parse(await readFile(join(paths.userData, 'llm', 'channels.json'), 'utf8')).channels[0].model, 'fixture-model');
-    await coordinator.saveModel({ mode: 'skip' });
+    const skipSaving = coordinator.saveModel({ mode: 'skip' });
+    await until(() => children.length === before + 2, 'gateway restarted after clearing model');
+    const emptyGateway = live('llm');
+    emptyGateway.ready();
+    await skipSaving;
     assert.deepEqual(gateway.messages.at(-1), { type: 'shutdown' });
-    assert.equal(children.length, before + 1, '停用模型后不再启动网关');
-    assert.equal(coordinator.supervisor.endpoints.llm, undefined);
+    assert.ok(coordinator.supervisor.endpoints.llm, '网关仍保留，Console 可继续配置远端渠道');
+    assert.deepEqual(JSON.parse(await readFile(join(paths.userData, 'llm', 'channels.json'), 'utf8')).channels, []);
     assert.equal(coordinator.phase, 'ready');
 
     live('backend').emit('exit', 1);
@@ -448,16 +452,39 @@ test('after services restart under a new generation the saved browser is selecte
   } finally { await coordinator.close(); }
 });
 
+test('preparation preserves console-managed channels and still starts the gateway for remote-only configuration', async () => {
+  const { coordinator, paths, live, prepare } = await preparedFixture();
+  try {
+    coordinator.settings = {
+      modelMode: 'cloud',
+      cloud: { url: 'https://fixture.example', model: 'fixture-model', encryptedKey: Buffer.from('upstream-secret-key').toString('base64') },
+      setupCompleted: false,
+    };
+    await prepare();
+    const channelsPath = join(paths.userData, 'llm', 'channels.json');
+    const consoleManaged = { channels: [{ id: 'remote-chat', adapter: 'openai', baseUrl: 'https://remote.example', model: 'remote-chat', apiKey: 'sk-literal-from-console' }] };
+    await writeFile(channelsPath, JSON.stringify(consoleManaged));
+    await prepare();
+    assert.deepEqual(JSON.parse(await readFile(channelsPath, 'utf8')), consoleManaged, 'console edits are not overwritten by prepare');
+    assert.equal(live('llm').env.BCP_DESKTOP_UPSTREAM_KEY, 'upstream-secret-key', 'cloud key still reaches the gateway when desktop cloud mode is set');
+    assert.ok(coordinator.supervisor.endpoints.llm, 'gateway stays available for remote configuration');
+  } finally { await coordinator.close(); }
+});
+
 test('a model change holds busy from its first moment and a failure during registration keeps its root cause', async () => {
-  const { coordinator, children, live, prepare } = await preparedFixture();
+  const { coordinator, children, live, prepare, count } = await preparedFixture();
   try {
     await prepare();
     const before = children.length;
     const saving = coordinator.saveModel({ mode: 'skip' });
     assert.equal(coordinator.busy, true, '保存模型设置期间不能开始新的准备');
     await coordinator.prepare();
+    await until(() => children.length === before + 1, 'gateway restarted');
+    live('llm').ready();
     await saving;
-    assert.equal(children.length, before, '准备没有在模型切换中途插入');
+    assert.equal(count('backend'), 1, '准备没有在模型切换中途插入');
+    assert.equal(count('console'), 1, '准备没有在模型切换中途插入');
+    assert.equal(children.length, before + 1, '仅重启模型网关');
     assert.equal(coordinator.busy, false);
 
     let release;

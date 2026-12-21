@@ -12,6 +12,7 @@
 set -u
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
 OLLAMA="$SCRIPT_DIR/ollama.sh"
 LMSTUDIO="$SCRIPT_DIR/lmstudio.sh"
 GATEWAY="$SCRIPT_DIR/gateway.sh"
@@ -34,6 +35,10 @@ trap 'reap_all; rm -rf "$TMP"' EXIT
 FAKE_BIN="$TMP/bin"
 STATE="$TMP/state"
 mkdir -p "$FAKE_BIN" "$STATE"
+# Keep the managed opencode workdir out of the real OS temp dir and out of the
+# repo: opencode.sh derives it from TMPDIR + uid.
+export TMPDIR="$TMP/os-tmp"
+mkdir -p "$TMPDIR"
 
 FAILURES=0
 check() {
@@ -44,6 +49,13 @@ check() {
     echo "  FAIL  $name"
     FAILURES=$((FAILURES + 1))
   fi
+}
+
+opencode_workdir_outside_repo() {
+  case "$(cat "$STATE/opencode-cwd" 2>/dev/null)/" in
+    "$REPO_ROOT"/*) return 1 ;;
+    *) return 0 ;;
+  esac
 }
 
 reset() {
@@ -68,6 +80,7 @@ run() {
     BCP_LLM_ENABLE="${BCP_LLM_ENABLE:-1}" \
     BCP_LLM_BIN="$FAKE_BIN/ollama" \
     BCP_LLM_LMSTUDIO_BIN="$FAKE_BIN/lms" \
+    BCP_LLM_OPENCODE_BIN="$FAKE_BIN/opencode" \
     BCP_LLM_LMSTUDIO_MODEL_KEY="${BCP_LLM_LMSTUDIO_MODEL_KEY:-lmstudio-community/Qwen3.5-9B-GGUF}" \
     BCP_LLM_LMSTUDIO_RUNTIME_KEY="${BCP_LLM_LMSTUDIO_RUNTIME_KEY:-qwen3.5-9b}" \
     BCP_LLM_LMSTUDIO_MODEL_ID="${BCP_LLM_LMSTUDIO_MODEL_ID:-qwen3.5-9b}" \
@@ -228,6 +241,29 @@ trap cleanup TERM INT
 while :; do sleep 10 & wait $!; done
 EOF
 
+cat >"$FAKE_BIN/opencode" <<'EOF'
+#!/usr/bin/env bash
+STATE="${FAKE_LSOF_STATE:-/tmp}"
+port=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --port) port="$2"; shift 2 ;;
+    *) shift ;;
+  esac
+done
+[ -n "$port" ] || port="${BCP_LLM_OPENCODE_PORT:-11438}"
+echo $$ >"$STATE/port-$port"
+: >"$STATE/opencode-started"
+printf '%s' "${OPENCODE_SERVER_PASSWORD:-}" >"$STATE/opencode-password-env"
+printf '%s' "${OPENCODE_DISABLE_CLAUDE_CODE:-}" >"$STATE/opencode-disable-claude-env"
+pwd >"$STATE/opencode-cwd"
+[ -f opencode.json ] && cp opencode.json "$STATE/opencode-config-seen.json"
+cleanup() { rm -f "$STATE/port-$port"; exit 0; }
+trap cleanup TERM INT
+while :; do sleep 10 & wait $!; done
+EOF
+chmod +x "$FAKE_BIN/opencode"
+
 cat >"$FAKE_BIN/curl" <<'EOF'
 #!/usr/bin/env bash
 STATE="${FAKE_CURL_STATE:-/tmp}"
@@ -346,6 +382,34 @@ rc=$?
 check "start fails on missing model" [ "$rc" -ne 0 ]
 check "no pull happened" [ ! -s "$STATE/pulled.log" ]
 check "no snapshot written" [ ! -f "$STATE/.llm-runtime.json" ]
+
+echo "== Local gateway: remote provider starts gateway without a local runtime =="
+reset
+BCP_LLM_PROVIDER=remote run "$LOCAL" start
+rc=$?
+check "remote provider start succeeds" [ "$rc" -eq 0 ]
+check "gateway started" [ -f "$STATE/gateway-started" ]
+check "opencode peer started" [ -e "$STATE/port-11438" ]
+check "no local ollama started" [ ! -e "$STATE/port-11437" ]
+check "opencode password file written" [ -s "$STATE/.opencode-password" ]
+check "opencode got the same password via env" [ "$(cat "$STATE/opencode-password-env" 2>/dev/null)" = "$(cat "$STATE/.opencode-password" 2>/dev/null)" ]
+check "opencode disables claude discovery" [ "$(cat "$STATE/opencode-disable-claude-env" 2>/dev/null)" = "1" ]
+check "opencode workdir is outside repo" opencode_workdir_outside_repo
+check "v2 agent config copied to workdir" [ -f "$TMPDIR/bcp-llm-opencode-workdir-$(id -u)/opencode.json" ]
+BCP_LLM_PROVIDER=remote run "$LOCAL" stop
+check "remote provider stop stops gateway" [ ! -e "$STATE/port-11435" ]
+check "remote provider stop stops opencode" [ ! -e "$STATE/port-11438" ]
+check "opencode password file removed on stop" [ ! -f "$STATE/.opencode-password" ]
+
+echo "== Local gateway: missing local model still starts the gateway for remote channels =="
+reset
+BCP_LLM_PROVIDER=ollama run "$LOCAL" start
+rc=$?
+check "start succeeds with gateway fallback" [ "$rc" -eq 0 ]
+check "gateway started despite missing local model" [ -f "$STATE/gateway-started" ]
+check "opencode peer started despite missing local model" [ -e "$STATE/port-11438" ]
+check "failed local provider server cleaned up" [ ! -e "$STATE/port-11437" ]
+run "$LOCAL" stop
 
 echo "== Ollama: setup provisions a cold store (pull + smoke + snapshot) =="
 reset

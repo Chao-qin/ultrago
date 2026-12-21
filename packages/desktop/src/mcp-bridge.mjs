@@ -50,8 +50,11 @@ export function watchResponses(onBrokenReply, request = fetch) {
 async function readDescriptor(file) {
   const descriptor = JSON.parse(await readFile(file, 'utf8'));
   const origin = new URL(descriptor.origin);
-  if (descriptor.version !== 1 || origin.protocol !== 'http:' || origin.hostname !== '127.0.0.1' || Number(origin.port) <= 0 || origin.username || origin.password || origin.pathname !== '/' || origin.search || origin.hash) throw new Error('请先打开并准备桌面客户端。');
-  return descriptor;
+  // runtime.json used to call this credential `token`; it is the internal native/MCP bridge token, never an LLM API
+  // key. Keep reading the old field for descriptors written by an older client.
+  const token = descriptor.nativeToken ?? descriptor.token;
+  if (descriptor.version !== 1 || typeof token !== 'string' || !token || origin.protocol !== 'http:' || origin.hostname !== '127.0.0.1' || Number(origin.port) <= 0 || origin.username || origin.password || origin.pathname !== '/' || origin.search || origin.hash) throw new Error('请先打开并准备桌面客户端。');
+  return { ...descriptor, token };
 }
 
 export async function runMcpBridge(descriptorFile, { reconnectWindow = 30_000 } = {}) {

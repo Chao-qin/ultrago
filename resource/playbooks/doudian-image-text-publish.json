@@ -1587,6 +1587,36 @@
       }
     },
     {
+      "goal": "把回执步骤的返回值确认后作为 book 产出交付，供终态落 SchemaRecord",
+      "page": "doudian",
+      "gate": {
+        "all": [
+          "manageReady"
+        ]
+      },
+      "action": {
+        "method": "local.eval",
+        "params": {
+          "code": [
+            "const unwrap = (r) => {",
+            "  const v = r ? r.value : null;",
+            "  return v && typeof v === 'object' && Object.prototype.hasOwnProperty.call(v, 'value') ? v.value : v;",
+            "};",
+            "const hit = [...results].reverse().find((r) => r && r.method === 'browser.eval' && typeof r.goal === 'string' && r.goal.startsWith('去「图文管理」把这一条的回执读回来'));",
+            "if (!hit) throw new Error('missing image-text receipt result');",
+            "const out = unwrap(hit);",
+            "if (!out || typeof out !== 'object' || Array.isArray(out)) throw new Error('invalid image-text receipt result');",
+            "if (typeof out.ok !== 'boolean' || typeof out.published !== 'boolean' || !Object.prototype.hasOwnProperty.call(out, 'mode') || !Object.prototype.hasOwnProperty.call(out, 'commit')) throw new Error('incomplete image-text output');",
+            "return out;"
+          ]
+        }
+      },
+      "verify": {
+        "actionSucceeded": true
+      },
+      "onFail": "escalate"
+    },
+    {
       "goal": "关掉这一轮自己开的 tab（窗口随最后一个 tab 一起关），不留孤儿窗口。产出已经在上一步拿到了，关窗不影响它。",
       "page": "doudian",
       "gate": {

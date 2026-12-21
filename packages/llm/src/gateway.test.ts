@@ -80,26 +80,78 @@ after(() => {
   globalThis.fetch = realFetch;
 });
 
-test('in the desktop build the gateway answers only the desktop token, and never when that token is missing', async () => {
-  const saved = { desktop: process.env.BCP_DESKTOP, token: process.env.BCP_DESKTOP_TOKEN };
+test('in the desktop build the gateway answers the desktop token or a gateway key, and never when that token is missing', async () => {
+  const saved = { desktop: process.env.BCP_DESKTOP, token: process.env.BCP_DESKTOP_TOKEN, channels: process.env.BCP_LLM_CHANNELS_PATH };
   try {
     process.env.BCP_DESKTOP = '1';
+    process.env.BCP_LLM_CHANNELS_PATH = join(mkdtempSync(join(tmpdir(), 'bcp-gw-desktop-admin-')), 'channels.json');
     delete process.env.BCP_DESKTOP_TOKEN;
     await withGateway([LOCAL], async (base) => {
       const unset = await realFetch(`${base}/v1/models`, { headers: { Authorization: 'Bearer undefined' } });
       assert.equal(unset.status, 401, '令牌没有下发时，"Bearer undefined" 不能当成正确令牌');
       process.env.BCP_DESKTOP_TOKEN = 'desktop-token-fixture';
-      assert.equal((await realFetch(`${base}/v1/models`)).status, 401);
-      assert.equal((await realFetch(`${base}/v1/models`, { headers: { Authorization: 'Bearer wrong-token' } })).status, 401);
+      const missing = await realFetch(`${base}/v1/models`);
+      assert.equal(missing.status, 401);
+      assert.equal(((await missing.json()) as { error: { code: string } }).error.code, 'missing_api_key');
+      const wrong = await realFetch(`${base}/v1/models`, { headers: { Authorization: 'Bearer wrong-token' } });
+      assert.equal(wrong.status, 401);
+      assert.equal(((await wrong.json()) as { error: { code: string } }).error.code, 'invalid_api_key');
       assert.equal((await realFetch(`${base}/v1/models`, { headers: { Authorization: 'Bearer desktop-token-fixture' } })).status, 200);
       assert.equal((await realFetch(`${base}/v1/models`, { headers: { Authorization: 'Bearer desktop-token-fixturE' } })).status, 401, '同长度、只差一位也拒绝');
-      // The desktop client configures channels and keys itself; a caller holding its token still may not.
       const auth = { Authorization: 'Bearer desktop-token-fixture', 'Content-Type': 'application/json' };
-      for (const [method, path] of [['POST', '/admin/keys'], ['PUT', '/admin/channels'], ['DELETE', '/admin/keys/k1'], ['POST', '/ADMIN/keys']]) {
-        const response = await realFetch(`${base}${path}`, { method, headers: auth, body: method === 'DELETE' ? undefined : '{}' });
-        assert.equal(response.status, 409, `${method} ${path} 应被拒绝`);
+      // Desktop now shares LLM configuration with the CLI/web console: channel/alias/limit/model admin writes are allowed.
+      for (const [method, path] of [['PUT', '/admin/channels'], ['PUT', '/admin/aliases'], ['PUT', '/admin/limits'], ['POST', '/admin/models']]) {
+        const response = await realFetch(`${base}${path}`, { method, headers: auth, body: '{}' });
+        assert.notEqual(response.status, 409, `${method} ${path} 不应被桌面限制拒绝`);
+        assert.notEqual(response.status, 401, `${method} ${path} 桌面令牌应被接受`);
       }
+      const savedChannels = await realFetch(`${base}/admin/channels`, {
+        method: 'PUT',
+        headers: auth,
+        body: JSON.stringify({ channels: [{ id: 'remote-chat', adapter: 'openai', baseUrl: 'https://remote.example', model: 'remote-chat', apiKey: 'sk-desktop-console' }] }),
+      });
+      assert.equal(savedChannels.status, 200, '桌面版 Console 可以保存远端渠道');
+      assert.equal(((await savedChannels.json()) as { channels: { id: string }[] }).channels[0].id, 'remote-chat');
+      const minted = await realFetch(`${base}/admin/keys`, { method: 'POST', headers: auth, body: JSON.stringify({ name: 'external-client' }) });
+      assert.equal(minted.status, 200, '桌面版应允许签发外部客户端要用的 key');
+      assert.match(await minted.text(), /bcp-/);
+      assert.equal((await realFetch(`${base}/admin/channels/missing/test`, { method: 'POST', headers: auth })).status, 404, '渠道测试应放行到处理函数（id 不存在才是 404）');
       assert.equal((await realFetch(`${base}/admin/runtime`, { headers: auth })).status, 200, '只读的管理接口照常可用');
+    });
+  } finally {
+    for (const [key, value] of [['BCP_DESKTOP', saved.desktop], ['BCP_DESKTOP_TOKEN', saved.token], ['BCP_LLM_CHANNELS_PATH', saved.channels]] as const) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+  }
+});
+
+test('in the desktop build a bcp- key opens only /v1, scoped by the key store, and never admin', async () => {
+  const saved = { desktop: process.env.BCP_DESKTOP, token: process.env.BCP_DESKTOP_TOKEN };
+  const path = tempKeys();
+  const { store, plaintext, record } = createKey('本机工具', { allowLoopback: true, keys: [] });
+  writeKeyStore(store, path);
+  try {
+    process.env.BCP_DESKTOP = '1';
+    process.env.BCP_DESKTOP_TOKEN = 'desktop-token-fixture';
+    mockUpstream(() => Response.json({ choices: [{ index: 0, message: { role: 'assistant', content: '收到' }, finish_reason: 'stop' }] }));
+    await withOptions({ channels: [VENDOR], keysPath: path }, async (base) => {
+      const keyHeaders = { Authorization: `Bearer ${plaintext}`, 'Content-Type': 'application/json' };
+      // Internal callers keep using the desktop token; the presigned key store must not reject them.
+      assert.equal((await realFetch(`${base}/v1/models`, { headers: { Authorization: 'Bearer desktop-token-fixture' } })).status, 200);
+      assert.equal((await realFetch(`${base}/v1/models`, { headers: { Authorization: `Bearer ${plaintext}` } })).status, 200);
+      const chat = await realFetch(`${base}/v1/chat/completions`, {
+        method: 'POST',
+        headers: keyHeaders,
+        body: JSON.stringify({ model: 'vendor', messages: [{ role: 'user', content: 'hi' }] }),
+      });
+      assert.equal(chat.status, 200, '外部客户端拿签发的 bcp- key 应能正常调网关');
+      assert.equal((await realFetch(`${base}/v1/models`, { headers: { Authorization: 'Bearer bcp-not-a-real-key' } })).status, 401);
+      assert.equal((await realFetch(`${base}/v1/models`, { headers: { Authorization: 'Bearer bcp' } })).status, 401, '占位符 bcp 不是密钥');
+      assert.equal((await realFetch(`${base}/admin/keys`, { headers: { Authorization: `Bearer ${plaintext}` } })).status, 401, 'bcp- key 不得打开管理面');
+      // The key's own test walks the /v1 path with its Authorization header.
+      const desktopAuth = { Authorization: 'Bearer desktop-token-fixture', 'Content-Type': 'application/json' };
+      const tested = (await (await realFetch(`${base}/admin/keys/${record.id}/test`, { method: 'POST', headers: desktopAuth })).json()) as JsonRecord;
+      assert.equal(tested.ok, true, JSON.stringify(tested));
     });
   } finally {
     for (const [key, value] of [['BCP_DESKTOP', saved.desktop], ['BCP_DESKTOP_TOKEN', saved.token]] as const) {
@@ -379,7 +431,7 @@ test("a direct channel needs no baseUrl, but an HTTP one is refused without it",
   );
   // The opencode adapter is CLI-backed, so the same channel shape is fine.
   await createGateway({
-    channels: [{ id: "oc", adapter: "opencode", model: "opencode/mimo-v2.5-free" }],
+    channels: [{ id: "oc", adapter: "opencode", model: "opencode/deepseek-v4.1-flash-free" }],
     registry,
   });
 });
