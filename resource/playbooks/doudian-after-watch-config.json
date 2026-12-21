@@ -1191,6 +1191,36 @@
       "maxRetries": 2
     },
     {
+      "goal": "把回执步骤的返回值确认后作为 book 产出交付，供终态落 SchemaRecord",
+      "page": "doudian",
+      "gate": {
+        "all": [
+          "manageReady"
+        ]
+      },
+      "action": {
+        "method": "local.eval",
+        "params": {
+          "code": [
+            "const unwrap = (r) => {",
+            "  const v = r ? r.value : null;",
+            "  return v && typeof v === 'object' && Object.prototype.hasOwnProperty.call(v, 'value') ? v.value : v;",
+            "};",
+            "const hit = [...results].reverse().find((r) => r && r.method === 'browser.eval' && typeof r.goal === 'string' && r.goal.startsWith('读回执：'));",
+            "if (!hit) throw new Error('missing after-watch receipt result');",
+            "const out = unwrap(hit);",
+            "if (!out || typeof out !== 'object' || Array.isArray(out)) throw new Error('invalid after-watch receipt result');",
+            "if (typeof out.ok !== 'boolean' || typeof out.submitted !== 'boolean' || !Object.prototype.hasOwnProperty.call(out, 'itemId') || !Object.prototype.hasOwnProperty.call(out, 'commit')) throw new Error('incomplete after-watch output');",
+            "return out;"
+          ]
+        }
+      },
+      "verify": {
+        "actionSucceeded": true
+      },
+      "onFail": "escalate"
+    },
+    {
       "goal": "关掉这一轮自己开的 tab，不留孤儿窗口。产出已经在上一步拿到了。",
       "page": "doudian",
       "gate": {
