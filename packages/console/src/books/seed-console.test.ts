@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 // @ts-expect-error — plain ESM script outside the package, imported for its exported helpers.
 import { seedConsole, seedPlan, SEEDED_FLOWS } from "../../../../scripts/seed-console.mjs";
 
-test("首次启动（空库）补齐契约与两个内置流程，并索引剧本", () => {
+test("首次启动（空库）补齐契约与三个内置流程，并索引剧本", () => {
   const plan = seedPlan({ schemaCount: 0, flowNames: [] });
   assert.deepEqual(plan.map((s: { label: string }) => s.label), ["注册契约", "索引剧本", ...SEEDED_FLOWS.map((f: { name: string }) => `同步流程「${f.name}」`)]);
 });
