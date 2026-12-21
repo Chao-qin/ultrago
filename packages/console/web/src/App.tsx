@@ -29,6 +29,7 @@ import { BorderBeam } from './components/magicui/border-beam';
 import { ConsoleCommandMenu } from './components/console-command-menu';
 import { ConsoleRefreshButton } from './components/console-refresh-button';
 import { ConsoleBreadcrumb } from './components/console-breadcrumb';
+import { EmptyState } from './components/EmptyState';
 import { NAV_DESTINATIONS, NAV_GROUPS, resolveRoute } from './lib/navigation';
 
 const { Sider, Content } = Layout;
@@ -88,6 +89,20 @@ const expandedMenuItems = menuItems.map(group => ({
 
 export function App() {
   return <UnsavedChangesProvider><AppContent /></UnsavedChangesProvider>;
+}
+
+function NotFound() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  return (
+    <div className="page-fill console-not-found">
+      <EmptyState
+        title="页面不存在"
+        description={<><code>{location.pathname}</code> 不在控制台的路由里，链接可能已过期或写错了。</>}
+        action={<Button type="primary" onClick={() => navigate('/')}>回到仪表盘</Button>}
+      />
+    </div>
+  );
 }
 
 function AppContent() {
@@ -231,6 +246,9 @@ function AppContent() {
             <Route path="/browser-events" element={<BrowserEvents />} />
             <Route path="/llm" element={<Llm />} />
             <Route path="/database" element={<Database />} />
+            {/* 未知路由以前渲染一片空白：面包屑写着路径，正文什么都没有。
+                给一个明确的落点，而不是让人怀疑页面没加载完。 */}
+            <Route path="*" element={<NotFound />} />
           </Routes>
           </Suspense>
         </Content>

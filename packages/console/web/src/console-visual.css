@@ -241,6 +241,10 @@
   background: color-mix(in srgb, var(--tone) 12%, transparent);
 }
 .console-redesigned .console-empty-state { min-height: 200px; padding: 40px 20px !important; gap: 12px !important; }
+/* 未知路由：一张居中的空状态，而不是空白正文。 */
+.console-not-found { justify-content: center; overflow: auto; }
+.console-not-found .console-empty-state { min-height: 0; }
+.console-not-found code { padding: 1px 5px; border: 1px solid var(--c-line); border-radius: 5px; background: var(--c-bg); font-size: 11px; overflow-wrap: anywhere; }
 .console-redesigned .console-empty-state .console-empty-state-icon { width: 54px !important; height: 54px !important; border-radius: 16px !important; font-size: 23px !important; background: linear-gradient(145deg, color-mix(in srgb, var(--c-accent) 8%, var(--c-surface)), var(--c-subtle)) !important; }
 
 .magic-card { position: relative; isolation: isolate; }
