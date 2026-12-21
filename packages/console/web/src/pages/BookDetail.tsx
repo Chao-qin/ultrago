@@ -12,14 +12,14 @@ import { BOOKS_QUERY_ROOT } from "../lib/books";
 import { RowActions } from "../components/RowActions";
 import { PageTable } from "../components/PageTable";
 import { DetailHeader, DetailId } from '../components/detail-header';
-import { useBackTo } from '../lib/use-back-to';
+import { useBackTarget } from '../lib/use-back-to';
 import { ErrorState } from '../components/EmptyState';
 
 export function BookDetail() {
   const { id } = useParams<{ id: string }>();
   const nav = useNavigate();
   const qc = useQueryClient();
-  const backTo = useBackTo('/books');
+  const back = useBackTarget({ to: '/books', label: 'Books' });
   const book = useQuery({
     queryKey: ["book", id],
     queryFn: () => api.getBook(id!),
@@ -118,7 +118,7 @@ export function BookDetail() {
   return (
     <div className="console-detail-page">
       <DetailHeader
-        back={{ label: 'Books', to: backTo }}
+        back={back}
         eyebrow="BOOK"
         title={b.name}
         subtitle={<><DetailId id={b.id} /><span className="detail-hero-note">可复用的浏览器自动化任务</span></>}

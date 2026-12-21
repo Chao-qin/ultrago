@@ -24,7 +24,7 @@ import { ContentView } from '../components/content-view';
 import { BranchConditions, FlowRunDiagnosisPanel, PhaseTimings, RunErrorNote } from '../components/flow-run-summary';
 import { deriveFlowDiagnostics, diagnosticRun } from '../lib/flow-diagnostics';
 import { DetailHeader, DetailId } from '../components/detail-header';
-import { useBackTo } from '../lib/use-back-to';
+import { useBackTarget } from '../lib/use-back-to';
 
 const NODE_STATUS_COLOR: Record<string, string> = {
   pending: "default",
@@ -178,7 +178,10 @@ export function FlowRunDetail() {
   // 返回永远是一个真实页面，不是 history 里往前退一格：直接打开链接时 nav(-1)
   // 会退出应用，而这条运行的父级是流程运行列表。列表带过来的 `state.backTo`
   // （保留了它自己的筛选）优先。
-  const backTo = useBackTo(safeRun?.flowId ? `/flow-runs?flowId=${safeRun.flowId}` : '/flow-runs');
+  const back = useBackTarget({
+    to: safeRun?.flowId ? `/flow-runs?flowId=${safeRun.flowId}` : '/flow-runs',
+    label: '流程运行',
+  });
 
   const listRef = useRef<HTMLDivElement>(null);
   /**
@@ -214,7 +217,7 @@ export function FlowRunDetail() {
           DetailHeader：返回写明目的地，身份区只放标题 + 状态 + id，事实单独一行。
           标题不再重复面包屑里的名字——面包屑给位置，这里给身份。 */}
       <DetailHeader
-        back={{ label: '流程运行', to: backTo }}
+        back={back}
         eyebrow="FLOW RUN"
         title={safeRun.flow?.name ?? '流程运行'}
         subtitle={<DetailId id={id} />}
@@ -231,11 +234,11 @@ export function FlowRunDetail() {
         ]}
         actions={(
           <>
-            <Link to={`/flows/${safeRun.flowId}`}>
+            <Link to={`/flows/${safeRun.flowId}`} state={{ backTo: `/flow-runs/${id}`, backLabel: '流程运行' }}>
               <Button size="small">打开流程</Button>
             </Link>
             {safeRun.failedNodeId && (
-              <Link to={`/flows/${safeRun.flowId}?node=${encodeURIComponent(safeRun.failedNodeId)}&tab=io`}>
+              <Link to={`/flows/${safeRun.flowId}?node=${encodeURIComponent(safeRun.failedNodeId)}&tab=io`} state={{ backTo: `/flow-runs/${id}`, backLabel: '流程运行' }}>
                 <Button size="small" icon={<EditOutlined />}>编辑失败节点</Button>
               </Link>
             )}

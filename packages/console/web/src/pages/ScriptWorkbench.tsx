@@ -17,6 +17,7 @@ import { paramInitialValues } from '../components/ParamForm';
 import { paramsOfSchema } from '../lib/flow-editor-model';
 import { SchemaParamEditor } from '../components/schema-param-editor';
 import { useUnsavedChangesGuard } from '../components/unsaved-changes-guard';
+import { useBackTarget } from '../lib/use-back-to';
 
 const ScriptEditor = lazy(async () => ({ default: (await import('../components/ScriptEditor')).ScriptEditor }));
 
@@ -150,8 +151,10 @@ export function ScriptWorkbench(): JSX.Element {
     },
     onError: (error: Error) => message.error(error.message),
   });
+  // 从运行详情点目标脚本进来时，返回要回到那次运行，而不是一律回脚本库。
+  const back = useBackTarget({ to: '/scripts', label: '脚本库' });
   const leave = (): void => {
-    navigate('/scripts');
+    navigate(back.to);
   };
 
   const begin = (source: string): void => {
@@ -215,7 +218,7 @@ export function ScriptWorkbench(): JSX.Element {
       subtitle={dirty ? '未保存' : '已保存'}
       actions={(
         <Space>
-          <Button icon={<ArrowLeftOutlined />} onClick={leave}>返回脚本库</Button>
+          <Button icon={<ArrowLeftOutlined />} onClick={leave}>返回{back.label}</Button>
           <Button icon={<PlayCircleOutlined />} disabled={isNew || dirty} title={dirty ? '请先保存当前改动' : undefined} onClick={() => setRunning(true)}>运行已保存版本</Button>
           <Button icon={<CalendarOutlined />} disabled={isNew || dirty} title={dirty ? '请先保存当前改动' : undefined} onClick={() => id && navigate(`/schedules?scriptId=${encodeURIComponent(id)}`)}>创建定时任务</Button>
           <Button type='primary' icon={<SaveOutlined />} loading={save.isPending} disabled={!contractsValid} title={!contractsValid ? '请先修复 Schema 错误' : undefined} onClick={() => void requestSave()}>保存</Button>
@@ -263,7 +266,7 @@ export function ScriptWorkbench(): JSX.Element {
       <Modal
         open={isNew && !starterReady}
         title='选择创建方式'
-        footer={<Button onClick={() => navigate('/scripts')}>返回脚本库</Button>}
+        footer={<Button onClick={() => navigate(back.to)}>返回{back.label}</Button>}
         closable={false}
         maskClosable={false}
         keyboard={false}
@@ -320,7 +323,7 @@ function ManualRunDialog({ scriptId, inputSchema, onClose }: {
       if (status === 'success') message.success('脚本运行完成');
       else message.error('脚本运行失败，请查看运行详情');
       onClose();
-      navigate(`/runs/${runId}`);
+      navigate(`/runs/${runId}`, { state: { backTo: `/scripts/${scriptId}`, backLabel: '脚本' } });
     },
     onError: (error: Error) => message.error(error.message),
   });

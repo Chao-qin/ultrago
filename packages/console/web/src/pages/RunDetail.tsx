@@ -19,7 +19,7 @@ import { StepResultView } from '../components/step-result-view';
 import { RowActions } from "../components/RowActions";
 import { PageTable } from "../components/PageTable";
 import { DetailHeader, DetailId } from '../components/detail-header';
-import { useBackTo } from '../lib/use-back-to';
+import { useBackTarget } from '../lib/use-back-to';
 import { ErrorState } from '../components/EmptyState';
 import { MagicCard } from '../components/magicui/magic-card';
 import { BorderBeam } from '../components/magicui/border-beam';
@@ -31,7 +31,7 @@ export function RunDetail() {
   const { id } = useParams<{ id: string }>();
   const [workspaceSelection, setWorkspaceSelection] = useState<{ runId: string; section: string }>();
   const qc = useQueryClient();
-  const backTo = useBackTo('/runs');
+  const back = useBackTarget({ to: '/runs', label: '运行记录' });
   const run = useQuery({
     queryKey: ["run", id],
     queryFn: () => api.getRun(id!),
@@ -99,7 +99,7 @@ export function RunDetail() {
   return (
     <div className="console-detail-page run-detail-workspace">
       <DetailHeader
-        back={{ label: '运行记录', to: backTo }}
+        back={back}
         eyebrow="RUN"
         title={targetName ?? `运行 ${r.id.slice(-8)}`}
         subtitle={<><DetailId id={r.id} /><span className="detail-hero-note">执行详情 · 参数、步骤与产物</span></>}
@@ -144,11 +144,11 @@ export function RunDetail() {
         <Descriptions column={{ xs: 1, sm: 2, lg: 3, xl: 4 }} size="small">
           <Descriptions.Item label="目标">
             {r.targetType === "flow" ? (
-              <Link to={`/flows/${(r as { flow?: { id?: string } | null }).flow?.id ?? ""}`}>{(r as { flow?: { name?: string } | null }).flow?.name ?? "—"}</Link>
+              <Link to={`/flows/${(r as { flow?: { id?: string } | null }).flow?.id ?? ""}`} state={{ backTo: `/runs/${r.id}`, backLabel: '运行详情' }}>{(r as { flow?: { name?: string } | null }).flow?.name ?? "—"}</Link>
             ) : r.targetType === "script" ? (
-              <Link to={`/scripts/${(r as { script?: { id?: string } | null }).script?.id ?? ""}`}>{(r as { script?: { name?: string } | null }).script?.name ?? "—"}</Link>
+              <Link to={`/scripts/${(r as { script?: { id?: string } | null }).script?.id ?? ""}`} state={{ backTo: `/runs/${r.id}`, backLabel: '运行详情' }}>{(r as { script?: { name?: string } | null }).script?.name ?? "—"}</Link>
             ) : (
-              r.book ? <Link to={`/books/${r.book.id}`}>{r.book.name}</Link> : <Typography.Text type="secondary">—</Typography.Text>
+              r.book ? <Link to={`/books/${r.book.id}`} state={{ backTo: `/runs/${r.id}`, backLabel: '运行详情' }}>{r.book.name}</Link> : <Typography.Text type="secondary">—</Typography.Text>
             )}
           </Descriptions.Item>
           <Descriptions.Item label="状态">

@@ -151,7 +151,7 @@ export function Books() {
       width: 180,
       render: (_: unknown, record: BookWithSchedules) =>
         record.lastRun ? (
-          <Link to={`/runs/${record.lastRun.id}`}>
+          <Link to={`/runs/${record.lastRun.id}`} state={{ backTo: '/books', backLabel: 'Books' }}>
             <Space size={6} wrap={false}>
               <RunStatusTag status={record.lastRun.status} />
               <Typography.Text type="secondary" style={{ fontSize: 12, whiteSpace: "nowrap" }}>

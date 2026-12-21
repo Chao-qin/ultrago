@@ -258,7 +258,7 @@ export function Schedules() {
           if (!f) return <Typography.Text type="secondary">—</Typography.Text>;
           return (
             <>
-              <Link to={`/flows/${f.id}`} style={{ fontWeight: 500 }}>{f.name}</Link>
+              <Link to={`/flows/${f.id}`} state={{ backTo: '/schedules', backLabel: '定时任务' }} style={{ fontWeight: 500 }}>{f.name}</Link>
               {!f.enabled && <Tag color="default" style={{ marginLeft: 6 }}>已禁用</Tag>}
             </>
           );
@@ -268,7 +268,7 @@ export function Schedules() {
           if (!s) return <Typography.Text type="secondary">—</Typography.Text>;
           return (
             <>
-              <Link to={`/scripts/${s.id}`} style={{ fontWeight: 500 }}>{s.name}</Link>
+              <Link to={`/scripts/${s.id}`} state={{ backTo: '/schedules', backLabel: '定时任务' }} style={{ fontWeight: 500 }}>{s.name}</Link>
               <Tag color="default" style={{ marginLeft: 6 }}>{s.language}</Tag>
             </>
           );
@@ -282,7 +282,7 @@ export function Schedules() {
           </>
         );
         return bookLinkIsLive(b)
-          ? <Link to={`/books/${b.id}`} style={{ fontWeight: 500 }}>{label}</Link>
+          ? <Link to={`/books/${b.id}`} state={{ backTo: '/schedules', backLabel: '定时任务' }} style={{ fontWeight: 500 }}>{label}</Link>
           : <Typography.Text type="secondary" style={{ fontWeight: 500 }}>{label}</Typography.Text>;
       },
     },

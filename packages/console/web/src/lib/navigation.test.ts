@@ -84,22 +84,43 @@ test("every destination has a description and a unique key", () => {
 
 // ── back target ───────────────────────────────────────────────────────────
 
+const parseList = { to: "/flow-runs", label: "流程运行" };
+const runList = { to: "/runs", label: "运行记录" };
+
 test("back falls back to the logical parent list", () => {
-  assert.equal(resolveBackTarget("/flow-runs/x", "", null, "/flow-runs"), "/flow-runs");
-  assert.equal(resolveBackTarget("/runs/x", "", undefined, "/runs"), "/runs");
+  assert.deepEqual(resolveBackTarget("/flow-runs/x", "", null, parseList), parseList);
+  assert.deepEqual(resolveBackTarget("/runs/x", "", undefined, runList), runList);
 });
 
-test("a list's own URL wins, so its filters survive the round trip", () => {
-  assert.equal(
-    resolveBackTarget("/flow-runs/x", "", { backTo: "/flow-runs?flowId=flow-1" }, "/flow-runs?flowId=flow-1"),
-    "/flow-runs?flowId=flow-1",
+test("a list's own URL and label win, so filters survive the round trip", () => {
+  assert.deepEqual(
+    resolveBackTarget(
+      "/runs/x",
+      "",
+      { backTo: "/runs?tab=failed&search=%E8%A3%99%E5%AD%90", backLabel: "运行记录" },
+      runList,
+    ),
+    { to: "/runs?tab=failed&search=%E8%A3%99%E5%AD%90", label: "运行记录" },
+  );
+});
+
+test("the label names the destination, not the entity you came from", () => {
+  // 定时任务 → Book 详情: the button must say 返回定时任务 while going there.
+  assert.deepEqual(
+    resolveBackTarget("/books/b1", "", { backTo: "/schedules", backLabel: "定时任务" }, { to: "/books", label: "Books" }),
+    { to: "/schedules", label: "定时任务" },
+  );
+  // Without a label the page's own fallback label is used, never a stale one.
+  assert.deepEqual(
+    resolveBackTarget("/books/b1", "", { backTo: "/schedules" }, { to: "/books", label: "Books" }),
+    { to: "/schedules", label: "Books" },
   );
 });
 
 test("malformed or self-referential back state never traps 返回", () => {
   // Already on that page: navigating there again would look like a broken link.
-  assert.equal(resolveBackTarget("/runs/x", "?tab=all", { backTo: "/runs/x?tab=all" }, "/runs"), "/runs");
-  assert.equal(resolveBackTarget("/runs/x", "", { backTo: "https://evil.example" }, "/runs"), "/runs");
-  assert.equal(resolveBackTarget("/runs/x", "", { backTo: "//evil.example" }, "/runs"), "/runs");
-  assert.equal(resolveBackTarget("/runs/x", "", { backTo: 42 }, "/runs"), "/runs");
+  assert.deepEqual(resolveBackTarget("/runs/x", "?tab=all", { backTo: "/runs/x?tab=all" }, runList), runList);
+  assert.deepEqual(resolveBackTarget("/runs/x", "", { backTo: "https://evil.example" }, runList), runList);
+  assert.deepEqual(resolveBackTarget("/runs/x", "", { backTo: "//evil.example" }, runList), runList);
+  assert.deepEqual(resolveBackTarget("/runs/x", "", { backTo: 42 }, runList), runList);
 });
