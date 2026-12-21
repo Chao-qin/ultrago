@@ -133,6 +133,8 @@ packages/console/dist-web/
 reports/doudian-category-tree.json
 reports/doudian-category-properties.json
 reports/doudian-category-qualification.json
+# 发布 book 每次跑都会写的网络诊断样本（runtime 过程数据，供本地合并资质用，不进 git）
+reports/doudian-qualification-capture.json
 
 # 投递桥的运行时工件 —— 不是产物，是过程数据，绝不该进 git。
 #
