@@ -1,62 +1,59 @@
 /**
- * opencode upstream — a managed local server, reached over its own HTTP API.
+ * opencode upstream — a managed local server, reached over its own v2 HTTP API.
  *
  * It is still a DirectAdapter, but no longer because the answer arrives on
- * stdout. It is one because a single OpenAI request maps to THREE upstream
- * calls (create session → post message → delete session), and `HttpAdapter`'s
- * one-request-one-response contract structurally cannot express that.
+ * stdout. It is one because a single OpenAI request maps to several upstream
+ * calls (create session → attach system instruction → generate → delete
+ * session), and `HttpAdapter`'s one-request-one-response contract structurally
+ * cannot express that.
  *
  * Why not `opencode run`: the prompt then travels through argv, and Linux caps
  * a single argv string at MAX_ARG_STRLEN (32 pages = 131072 bytes — measured on
  * the machine this came from: 131071 accepted, 131072 E2BIG). That ceiling has
  * nothing to do with opencode, which happily serves million-token models; it
- * was an artefact of the transport. Over HTTP the body carries it: a 252082-byte
- * prompt (1.9× the argv ceiling) round-tripped, with the answer correctly drawn
- * from the middle of it.
+ * was an artefact of the transport. Over HTTP the body carries it.
  *
- * Using a coding agent as a plain LLM still takes four layers of isolation, each
- * one load-bearing. Two are now request fields instead of files on disk:
+ * Using a coding agent as a plain LLM still takes layers of isolation, each one
+ * load-bearing:
  *
- *   1. `tools: {"todoread": true}` in the request body — a NON-EMPTY tool set
- *      holding exactly one zero-side-effect read-only tool, so the model has
- *      nothing dangerous to call and cannot emit shell/file tool calls into
- *      what we treat as prose. See the `tools` note below: the obvious spelling
- *      of this layer, `{"*": false}`, is the one that gets rejected upstream.
- *   2. the server's working directory is a bare directory owned by
- *      `scripts/opencode.sh` — opencode reads AGENTS.md and project files
- *      relative to its cwd, and this keeps the caller's repo out of the prompt.
- *   3. `HOME=<fakehome>`, also set by `scripts/opencode.sh` — otherwise it picks
- *      up ~/.claude/CLAUDE.md and friends (~29KB of irrelevant context), AND its
- *      session database becomes the developer's real one.
- *   4. `system` in the request body — see below.
+ *   1. `opencode-sandbox/opencode.json` defines the `llm` agent with v2
+ *      `permissions`: every tool action is denied, `execute` (Code Mode) is
+ *      denied, and only a `read` permission matching a sentinel that matches no
+ *      file is allowed. That leaves exactly ONE tool definition (`read`) in the
+ *      request. The free tier gate in opencode 2.6.4 still requires a non-empty
+ *      tool set — empirically a single `glob`, `grep`, `question` or
+ *      `todowrite` tool is refused with "Free usage limit reached … gateway",
+ *      while the non-matching `read` definition is accepted. Actual reads are
+ *      denied because the resource pattern cannot match anything, and the
+ *      server's working directory is empty. Do not "tidy" this into zero tools
+ *      or allow `read: *`.
+ *   2. the server's working directory is a bare directory outside any repo,
+ *      owned by `scripts/opencode.sh` — opencode v2 walks ancestor directories
+ *      for project config and AGENTS.md/CLAUDE.md, so a cwd inside this repo
+ *      leaks the entire CLAUDE.md into every prompt.
+ *   3. `HOME` / `XDG_*` point at `scripts/.opencode-home`, also set by
+ *      `scripts/opencode.sh`, keeping the developer's real config and session
+ *      database out of the managed server. The script also sets
+ *      `OPENCODE_DISABLE_CLAUDE_CODE=1`.
+ *   4. the system prompt: the agent config carries only a tiny neutral system
+ *      line (a non-empty `system` replaces opencode's own coding-agent prompt),
+ *      while this adapter attaches the sandbox preamble + caller's system
+ *      message as a session instruction entry (`PUT
+ *      /api/experimental/session/:id/instructions/entries/bcp-system`). That
+ *      keeps the preamble and per-channel `systemPreamble` / `preambleDir`
+ *      options working per request.
  *
- * Layers 2 and 3 are the SERVER's business, not this file's: they are properties
- * of the process, established once at start, not per request. That split is why
- * the throwaway-sandbox-per-request machinery is gone.
+ * Authentication: `opencode serve` v2 requires HTTP Basic (username
+ * `opencode`, password from `OPENCODE_SERVER_PASSWORD` or the random password
+ * it prints at startup). `scripts/opencode.sh` generates a password and writes
+ * it to `<state>/.opencode-password`; the adapter reads that file (and falls
+ * back to env / the log line) so the two processes agree without exposing the
+ * password in config.
  *
- * What goes in `system` is two things, kept separate on purpose:
- *
- *   - the PREAMBLE (opencode-sandbox/system.md) — infrastructure, and NOT
- *     redundant with `tools:{"*":false}`. That field removes tools from the
- *     request; it does not stop the model from typing tool-call markup as
- *     prose. Measured with an empty preamble, same config, same model:
- *
- *       "读一下 /etc/hostname 告诉我内容"
- *         → <tool_call><function=read><parameter=filePath>/etc/hostname</...>
- *       "你是谁"
- *         → "opencode，一个帮助完成软件工程任务的CLI工具。"
- *
- *     i.e. with no system prompt it falls back to opencode's own agent framing.
- *     With the preamble the same two prompts answer "I have no file tool, paste
- *     it to me" and name the model. So it is load-bearing; deleting it is what
- *     the test asserting `/没有任何可用工具/` exists to stop. Always present.
- *   - the caller's `system` message — appended after it, verbatim.
- *
- * The preamble deliberately carries no style opinions. An OpenAI caller who
- * sends no system message expects the MODEL's default behaviour, not the
- * gateway's taste; telling it "do not restate the question, do not show your
- * reasoning, do not output plans" would be a persona nobody asked for, injected
- * invisibly. Infrastructure is ours to impose, style is not.
+ * What goes in the preamble (`opencode-sandbox/system.md`) is infrastructure,
+ * not style. It stops the model from emitting tool-call markup as prose and
+ * stops the coding-agent framing from taking over. Caller system messages are
+ * appended after it, verbatim, by `composeSystem`.
  *
  * There is no streaming: this adapter waits for the finished message. The
  * gateway re-cuts it as chunks for callers that asked to stream.
@@ -75,14 +72,17 @@ import {
 } from "./types.js";
 
 /**
- * Where the preamble lives. The directory is no longer copied per request — it
- * is the SOURCE that scripts/opencode.sh installs into the server's working
- * directory once at start (system.md plus the agent definition beside it).
+ * Where the preamble lives. The directory is the SOURCE read by this adapter;
+ * `scripts/opencode.sh` also copies the agent config into the managed server's
+ * working directory once at start.
  */
 const PREAMBLE_URL = new URL("../../opencode-sandbox/", import.meta.url);
 
 /** Must agree with scripts/opencode.sh — that script owns the process and port. */
 const DEFAULT_PORT = "11438";
+
+/** Session instruction entry key used to carry preamble + caller system. */
+const SYSTEM_INSTRUCTION_KEY = "bcp-system";
 
 function optString(channel: ChannelConfig, key: string, fallback: string): string {
   const value = channel.options?.[key];
@@ -102,6 +102,40 @@ function serverUrl(channel: ChannelConfig, env: NodeJS.ProcessEnv = process.env)
   return `http://127.0.0.1:${env.BCP_LLM_OPENCODE_PORT || DEFAULT_PORT}`;
 }
 
+/** Runtime state directory shared with scripts/opencode.sh. */
+function stateDir(env: NodeJS.ProcessEnv = process.env): string {
+  const configured = env.BCP_LLM_STATE_DIR?.trim();
+  return configured || fileURLToPath(new URL("../../scripts/", import.meta.url));
+}
+
+/**
+ * The password for the managed server's HTTP Basic auth.
+ *
+ * Resolution order: explicit env (useful for a manually started server), the
+ * file written by scripts/opencode.sh, then the `server password …` line an
+ * unmanaged v2 server prints to its log. Returns undefined when none is found
+ * (the caller then sends no auth header and a 401 gets a hint).
+ */
+export function resolveServerPassword(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const explicit = env.BCP_LLM_OPENCODE_PASSWORD?.trim() || env.OPENCODE_SERVER_PASSWORD?.trim();
+  if (explicit) return explicit;
+  const dir = stateDir(env);
+  try {
+    const fromFile = readFileSync(join(dir, ".opencode-password"), "utf8").trim();
+    if (fromFile) return fromFile;
+  } catch {
+    // ENOENT on a server started before the password file existed — try the log.
+  }
+  try {
+    const log = readFileSync(join(dir, ".opencode.log"), "utf8");
+    const match = /^server password\s+(\S+)/m.exec(log);
+    if (match) return match[1];
+  } catch {
+    // No log either — leave password undefined.
+  }
+  return undefined;
+}
+
 /**
  * `provider/model` — opencode addresses models by two fields, not one string.
  *
@@ -113,12 +147,11 @@ export function splitModel(model: string): { providerID: string; modelID: string
   const cut = model.indexOf("/");
   if (cut <= 0 || cut === model.length - 1) {
     throw new RequestError(
-      `opencode model must be "provider/model" (got ${JSON.stringify(model)}) — e.g. opencode/mimo-v2.5-free`,
+      `opencode model must be "provider/model" (got ${JSON.stringify(model)}) — e.g. opencode/deepseek-v4.1-flash-free`,
     );
   }
   return { providerID: model.slice(0, cut), modelID: model.slice(cut + 1) };
 }
-
 type Image = { mime: string; url: string; filename: string };
 type Split = { prompt: string; system?: string; images: Image[] };
 
@@ -164,7 +197,7 @@ function toImagePart(url: unknown, index: number): Image {
  * opencode takes.
  *
  * System turns are kept SEPARATE rather than folded into the user text: they
- * belong in the `system` field, where the model treats them as instructions
+ * belong in the system field, where the model treats them as instructions
  * rather than as something the user said.
  */
 export function splitMessages(messages: unknown[]): Split {
@@ -232,14 +265,49 @@ export type ServerCall = (
   url: string,
   body: JsonRecord | undefined,
   signal: AbortSignal,
+  password?: string,
 ) => Promise<JsonRecord>;
 
-const serverCall: ServerCall = async (method, url, body, signal) => {
+/**
+ * Turn opencode's structured error body into one readable line.
+ *
+ * v2 answers failures with JSON like
+ *   {"_tag":"ServiceUnavailableError","message":"Model unavailable: …"}
+ * or invalid-request shapes with an extra `field`. Surfacing `_tag` + message
+ * keeps upstream causes distinguishable — an unreachable model, a rate limit,
+ * an auth failure and a bad image are not one generic sentence.
+ */
+function formatErrorBody(text: string): string {
+  const trimmed = text.trim();
+  if (!trimmed) return "(empty response body)";
+  try {
+    const parsed = JSON.parse(trimmed) as JsonRecord;
+    const tag =
+      typeof parsed._tag === "string"
+        ? parsed._tag
+        : typeof parsed.name === "string"
+          ? parsed.name
+          : "";
+    const message = typeof parsed.message === "string" ? parsed.message : "";
+    const field = typeof parsed.field === "string" ? ` (field: ${parsed.field})` : "";
+    if (tag && message) return `${tag}: ${message}${field}`;
+    if (message) return `${message}${field}`;
+  } catch {
+    // Not JSON — fall through to the raw snippet.
+  }
+  return trimmed.slice(0, 500);
+}
+
+const serverCall: ServerCall = async (method, url, body, signal, password) => {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (password) {
+    headers.Authorization = `Basic ${Buffer.from(`opencode:${password}`).toString("base64")}`;
+  }
   let res: Response;
   try {
     res = await fetch(url, {
       method,
-      headers: { "Content-Type": "application/json" },
+      headers,
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
       signal,
     });
@@ -253,9 +321,13 @@ const serverCall: ServerCall = async (method, url, body, signal) => {
   }
   const text = await res.text();
   if (!res.ok) {
-    throw new Error(`opencode server returned HTTP ${res.status}: ${text.slice(0, 500)}`);
+    const authHint =
+      res.status === 401 && !password
+        ? " (no server password found — run scripts/opencode.sh, or set BCP_LLM_OPENCODE_PASSWORD)"
+        : "";
+    throw new Error(`opencode server returned HTTP ${res.status}${authHint}: ${formatErrorBody(text)}`);
   }
-  // 204 / empty body is legal for DELETE.
+  // 204 / empty body is legal for DELETE and PUT replies.
   if (!text.trim()) return {};
   try {
     return JSON.parse(text) as JsonRecord;
@@ -264,97 +336,43 @@ const serverCall: ServerCall = async (method, url, body, signal) => {
   }
 };
 
-/** Concatenate every text part of an assistant message, in order. */
-function textOf(reply: JsonRecord): string {
-  const parts = Array.isArray(reply.parts) ? reply.parts : [];
-  const chunks: string[] = [];
-  for (const raw of parts) {
-    if (!raw || typeof raw !== "object") continue;
-    const part = raw as JsonRecord;
-    if (part.type === "text" && typeof part.text === "string") chunks.push(part.text);
-  }
-  return chunks.join("").trim();
-}
-
-/**
- * Why the turn produced nothing, in the server's own words.
- *
- * `POST /session/:id/message` answers **200 with `{info, parts}` even when the
- * turn failed** — the failure rides in `info.error`, not in the HTTP status, so
- * `serverCall` above sees a perfectly good response and hands it over. That
- * field is one of eight named shapes: ProviderAuthError, UnknownError,
- * MessageOutputLengthError, MessageAbortedError, StructuredOutputError,
- * ContextOverflowError, ContentFilterError, APIError. Read off the running
- * server's own `/doc` rather than assumed — all eight carry `data.message`
- * except MessageOutputLengthError, whose `data` is empty by design.
- *
- * Until this existed every one of them surfaced as "opencode returned no
- * output", a sentence equally true of all eight and therefore diagnostic of
- * none: an expired provider key, a 429, a prompt past the context window and a
- * content filter were one indistinguishable message. It is not hypothetical —
- * flow run e364da1b's preprocess node died on one of these, one failure against
- * 48 successes on the same prompt, and the console row recorded a bare 502 with
- * no cause. An intermittent failure is exactly the case where the name IS the
- * whole diagnosis.
- */
-function errorOf(reply: JsonRecord): string {
-  const info = reply.info;
-  const raw = info && typeof info === "object" ? (info as JsonRecord).error : undefined;
-  if (raw === undefined || raw === null) return "";
-  // All eight documented shapes are objects, so anything else is the server off
-  // its own contract. Rendered verbatim rather than dropped: returning "" here
-  // would make the caller say "服务端没有给出 info.error" about a response that
-  // plainly did give one — the exact species of lie this function exists to stop.
-  if (typeof raw !== "object") return String(raw);
-  const { name, data } = raw as JsonRecord;
-  const detail = data && typeof data === "object" ? (data as JsonRecord) : {};
-  const bits: string[] = [];
-  if (typeof detail.message === "string" && detail.message) bits.push(detail.message);
-  // APIError is the only shape that carries these two, and they are the whole
-  // difference between "try again" and "stop and fix something" — a 429 that
-  // reads as a 429 saves the reader a round trip through the provider console.
-  if (typeof detail.statusCode === "number") bits.push(`HTTP ${detail.statusCode}`);
-  if (typeof detail.isRetryable === "boolean") bits.push(detail.isRetryable ? "可重试" : "重试无用");
-  const label = typeof name === "string" && name ? name : "未具名错误";
-  return bits.length > 0 ? `${label}: ${bits.join("，")}` : label;
+/** Unwrap v2 `{ data: … }` envelopes; anything else is treated as empty. */
+function dataOf(envelope: JsonRecord): JsonRecord {
+  const data = envelope.data;
+  return data && typeof data === "object" && !Array.isArray(data) ? (data as JsonRecord) : {};
 }
 
 /**
  * Token counts, when the server reports them.
  *
- * opencode reports `{total, input, output, reasoning, cache:{read, write}}`, and
+ * opencode reports `{input, output, reasoning, cache:{read, write}}`, and
  * **`input` excludes everything the cache served**. OpenAI's `prompt_tokens` is
  * the opposite convention: it INCLUDES cached tokens, with the cached share
  * broken out under `prompt_tokens_details`. Mapping `input` straight across
- * therefore understates the prompt by however much was cached — measured on one
- * 252KB prompt sent twice:
+ * understates the prompt by however much was cached — measured on one 252KB
+ * prompt sent twice:
  *
  *   cold: input=57646 cache.read=4096   → real prompt 61742
  *   warm: input=29055 cache.read=32768  → real prompt 61823
  *   fully warm (via the gateway): input=1
  *
- * The last one is what gave the console a `prompt_tokens: 1` row for a quarter-
- * megabyte request. Nothing errors; the number is just quietly 30-60× too small,
- * which is the whole failure mode this file's sibling comments keep warning about.
- *
- * Absent or malformed stays absent: inventing a zero would drag every average and
- * total in the console down, which is worse than an empty column.
+ * Absent or malformed stays absent: inventing a zero would drag every average
+ * and total in the console down, which is worse than an empty column.
  */
-function usageOf(reply: JsonRecord): JsonRecord | undefined {
-  const info = reply.info;
-  const tokens = info && typeof info === "object" ? (info as JsonRecord).tokens : undefined;
-  if (!tokens || typeof tokens !== "object") return undefined;
-  const t = tokens as JsonRecord;
+function usageOf(data: JsonRecord): JsonRecord | undefined {
+  const t = data.tokens;
+  if (!t || typeof t !== "object" || Array.isArray(t)) return undefined;
+  const tokens = t as JsonRecord;
   const num = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
-  const cache = t.cache && typeof t.cache === "object" ? (t.cache as JsonRecord) : {};
+  const cache = tokens.cache && typeof tokens.cache === "object" ? (tokens.cache as JsonRecord) : {};
 
-  const input = num(t.input);
-  const output = num(t.output);
+  const input = num(tokens.input);
+  const output = num(tokens.output);
   if (input === undefined && output === undefined) return undefined;
 
   const cachedRead = num(cache.read) ?? 0;
   const cachedWrite = num(cache.write) ?? 0;
-  const reasoning = num(t.reasoning) ?? 0;
+  const reasoning = num(tokens.reasoning) ?? 0;
   const promptTokens = (input ?? 0) + cachedRead + cachedWrite;
   // OpenAI counts reasoning inside completion_tokens, not beside it.
   const completionTokens = (output ?? 0) + reasoning;
@@ -362,53 +380,14 @@ function usageOf(reply: JsonRecord): JsonRecord | undefined {
   return {
     prompt_tokens: promptTokens,
     completion_tokens: completionTokens,
-    // Summed rather than taken from `total`: if opencode ever leaves reasoning
-    // out of its own total, a self-consistent sum is the one that still adds up.
+    // Summed rather than taken from a server total: a self-consistent sum is
+    // the one that still adds up.
     total_tokens: promptTokens + completionTokens,
     ...(cachedRead > 0 ? { prompt_tokens_details: { cached_tokens: cachedRead } } : {}),
     ...(reasoning > 0 ? { completion_tokens_details: { reasoning_tokens: reasoning } } : {}),
   };
 }
 
-/**
- * `tools` — the one request field where the obvious value is the wrong one.
- *
- * OpenCode Zen gates its free tier on the request carrying a NON-EMPTY tool
- * set. Empty the set and the upstream answers, whatever the key:
- *
- *   403 {"type":"error","error":{"type":"FreeTierError",
- *        "message":"Error from provider (Console): OpenCode's free tier can
- *                   only be used from within OpenCode"}}
- *
- * Measured against the managed server (2026-09-20, opencode 1.18.31), one
- * request per row, same prompt, only `tools` varying:
- *
- *   absent                          -> 200
- *   {"*": true}                     -> 200
- *   {"todoread": true}              -> 200
- *   {"*": false}                    -> 403 FreeTierError
- *   {"read": false, "glob": false}  -> 403 FreeTierError
- *
- * The last two rows are the same fact twice: this field is a WHITELIST whose
- * KEYS are the tool set and whose booleans only switch them on and off, so
- * `{"*": false}` and `{"read": false}` both leave the set empty. That is why
- * the old `{"*": false}` — the natural way to write "hand the model no tools" —
- * made every single call fail, and why the error named the wrong thing: it looks
- * like an auth/region problem when it is really "your tool set is empty".
- *
- * The agent definition in opencode-sandbox/opencode.json empties the set too,
- * and the two are combined rather than chosen between, so BOTH have to hold a
- * non-empty set — a request-level `{"todoread": true}` under an agent-level
- * `{"*": false}` is still a 403. What does override it is a request-level
- * `{"*": true}`, which is why that is not the fix: it hands the model bash and
- * write, and opencode EXECUTES what the model calls, in this workdir, in a loop.
- *
- * Hence `{ todoread: true }`: one tool, read-only, over an in-memory list this
- * channel never populates — a tool set that is non-empty for the gate and
- * useless to the model. If a future opencode drops `todoread` the set goes
- * empty again and the 403 returns; the symptom is unmistakable now that it is
- * written down.
- */
 export function createOpenCodeAdapter(call: ServerCall = serverCall): DirectAdapter {
   return {
     name: "opencode",
@@ -421,12 +400,8 @@ export function createOpenCodeAdapter(call: ServerCall = serverCall): DirectAdap
       { key: "systemPreamble", type: "string" },
     ],
 
-    // A real endpoint now, so liveness is a real question with a real answer.
-    // session.list is used because it is the cheapest call we have CONFIRMED
-    // exists; our session table stays near-empty because invoke() deletes what
-    // it creates.
     async probe(channel: ChannelConfig, signal: AbortSignal) {
-      await call("GET", `${serverUrl(channel)}/session`, undefined, signal);
+      await call("GET", `${serverUrl(channel)}/api/session`, undefined, signal, resolveServerPassword());
     },
 
     async invoke(req: ChatRequest, channel: ChannelConfig, signal: AbortSignal) {
@@ -437,62 +412,76 @@ export function createOpenCodeAdapter(call: ServerCall = serverCall): DirectAdap
         "systemPreamble",
         readFileSync(join(preambleDir, "system.md"), "utf8"),
       );
+      const instruction = composeSystem(preamble, system);
       const root = serverUrl(channel);
+      const password = resolveServerPassword();
+
+      const { providerID, modelID } = splitModel(channel.model);
+      const variant = optString(channel, "variant", "");
+      const model: JsonRecord = {
+        id: modelID,
+        providerID,
+        ...(variant ? { variant } : {}),
+      };
 
       // A FRESH session per request, deleted when done. The OpenAI protocol is
       // stateless — the caller re-sends the whole conversation every time — so
       // reusing a session would mean the same request answers differently
       // depending on hidden history, and two callers sharing this channel would
       // contaminate each other. The session is an envelope, not a memory.
-      const created = await call("POST", `${root}/session`, {}, signal);
-      const sessionID = typeof created.id === "string" ? created.id : "";
+      const created = await call(
+        "POST",
+        `${root}/api/session`,
+        { agent: optString(channel, "agent", "llm"), model },
+        signal,
+        password,
+      );
+      const sessionID = typeof dataOf(created).id === "string" ? (dataOf(created).id as string) : "";
       if (!sessionID) {
         throw new Error(`opencode server did not return a session id (got ${JSON.stringify(created).slice(0, 200)})`);
       }
 
+      const sessionPath = `${root}/api/session/${encodeURIComponent(sessionID)}`;
       let reply: JsonRecord;
       try {
+        // Preamble + caller system travel as a session instruction entry. The
+        // agent's own system prompt stays tiny/neutral so per-channel
+        // preamble options still work and so the coding-agent base prompt is
+        // replaced rather than appended to.
+        await call(
+          "PUT",
+          `${root}/api/experimental/session/${encodeURIComponent(sessionID)}/instructions/entries/${SYSTEM_INSTRUCTION_KEY}`,
+          { value: instruction },
+          signal,
+          password,
+        );
+        const files = images.map((img) => ({ uri: img.url, name: img.filename }));
         reply = await call(
           "POST",
-          `${root}/session/${encodeURIComponent(sessionID)}/message`,
+          `${sessionPath}/generate`,
           {
-            model: splitModel(channel.model),
-            system: composeSystem(preamble, system),
-            // Layer 1. NEVER empty, and sent on EVERY request rather than
-            // relying on the agent definition — see the comment above the
-            // options list for why `{"*": false}` (the obvious way to say
-            // "give the model no tools") is the one value that breaks.
-            tools: { todoread: true },
-            // The agent definition (opencode.json in the server's working dir)
-            // is what REPLACES opencode's own agent framing. `system` alone does
-            // not: measured on a 252KB prompt with no agent, the answer came
-            // back "我是 opencode，专注于帮助软件工程工作". Not optional.
-            agent: optString(channel, "agent", "llm"),
-            ...(optString(channel, "variant", "") ? { variant: optString(channel, "variant", "") } : {}),
-            parts: [
-              { type: "text", text: prompt },
-              ...images.map((img) => ({ type: "file", mime: img.mime, url: img.url, filename: img.filename })),
-            ],
+            prompt,
+            ...(files.length ? { files } : {}),
           },
           signal,
+          password,
         );
       } finally {
         // Best-effort: a failed cleanup must not turn a good answer into an
-        // error. It leaks a row into a database that is ours and isolated.
-        await call("DELETE", `${root}/session/${encodeURIComponent(sessionID)}`, undefined, signal).catch(
-          () => undefined,
-        );
+        // error. Fresh timeout so an aborted caller still gets its session
+        // reaped; a leak here would accumulate rows in our isolated DB.
+        await call("DELETE", sessionPath, undefined, AbortSignal.timeout(5000), password).catch(() => undefined);
       }
 
-      const content = textOf(reply);
+      const data = dataOf(reply);
+      const content = typeof data.text === "string" ? data.text.trim() : "";
       if (!content) {
-        const reason = errorOf(reply);
         throw new Error(
           `opencode returned no output (channel=${channel.id}, model=${channel.model})` +
-            (reason ? ` —— ${reason}` : "，且服务端没有给出 info.error"),
+            "，且 HTTP 响应里没有可用的 text",
         );
       }
-      const usage = usageOf(reply);
+      const usage = usageOf(data);
       return openAiCompletion({ model: channel.id, content, ...(usage ? { usage } : {}) });
     },
   };

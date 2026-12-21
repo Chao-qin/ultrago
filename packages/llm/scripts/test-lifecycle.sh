@@ -12,6 +12,7 @@
 set -u
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
 OLLAMA="$SCRIPT_DIR/ollama.sh"
 LMSTUDIO="$SCRIPT_DIR/lmstudio.sh"
 GATEWAY="$SCRIPT_DIR/gateway.sh"
@@ -34,6 +35,10 @@ trap 'reap_all; rm -rf "$TMP"' EXIT
 FAKE_BIN="$TMP/bin"
 STATE="$TMP/state"
 mkdir -p "$FAKE_BIN" "$STATE"
+# Keep the managed opencode workdir out of the real OS temp dir and out of the
+# repo: opencode.sh derives it from TMPDIR + uid.
+export TMPDIR="$TMP/os-tmp"
+mkdir -p "$TMPDIR"
 
 FAILURES=0
 check() {
@@ -44,6 +49,13 @@ check() {
     echo "  FAIL  $name"
     FAILURES=$((FAILURES + 1))
   fi
+}
+
+opencode_workdir_outside_repo() {
+  case "$(cat "$STATE/opencode-cwd" 2>/dev/null)/" in
+    "$REPO_ROOT"/*) return 1 ;;
+    *) return 0 ;;
+  esac
 }
 
 reset() {
@@ -242,6 +254,10 @@ done
 [ -n "$port" ] || port="${BCP_LLM_OPENCODE_PORT:-11438}"
 echo $$ >"$STATE/port-$port"
 : >"$STATE/opencode-started"
+printf '%s' "${OPENCODE_SERVER_PASSWORD:-}" >"$STATE/opencode-password-env"
+printf '%s' "${OPENCODE_DISABLE_CLAUDE_CODE:-}" >"$STATE/opencode-disable-claude-env"
+pwd >"$STATE/opencode-cwd"
+[ -f opencode.json ] && cp opencode.json "$STATE/opencode-config-seen.json"
 cleanup() { rm -f "$STATE/port-$port"; exit 0; }
 trap cleanup TERM INT
 while :; do sleep 10 & wait $!; done
@@ -375,9 +391,15 @@ check "remote provider start succeeds" [ "$rc" -eq 0 ]
 check "gateway started" [ -f "$STATE/gateway-started" ]
 check "opencode peer started" [ -e "$STATE/port-11438" ]
 check "no local ollama started" [ ! -e "$STATE/port-11437" ]
+check "opencode password file written" [ -s "$STATE/.opencode-password" ]
+check "opencode got the same password via env" [ "$(cat "$STATE/opencode-password-env" 2>/dev/null)" = "$(cat "$STATE/.opencode-password" 2>/dev/null)" ]
+check "opencode disables claude discovery" [ "$(cat "$STATE/opencode-disable-claude-env" 2>/dev/null)" = "1" ]
+check "opencode workdir is outside repo" opencode_workdir_outside_repo
+check "v2 agent config copied to workdir" [ -f "$TMPDIR/bcp-llm-opencode-workdir-$(id -u)/opencode.json" ]
 BCP_LLM_PROVIDER=remote run "$LOCAL" stop
 check "remote provider stop stops gateway" [ ! -e "$STATE/port-11435" ]
 check "remote provider stop stops opencode" [ ! -e "$STATE/port-11438" ]
+check "opencode password file removed on stop" [ ! -f "$STATE/.opencode-password" ]
 
 echo "== Local gateway: missing local model still starts the gateway for remote channels =="
 reset

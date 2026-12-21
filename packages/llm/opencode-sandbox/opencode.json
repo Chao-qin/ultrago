@@ -1,26 +1,33 @@
 {
   "$schema": "https://opencode.ai/config.json",
 
-  // 把 opencode 当纯 LLM 用的沙盒。@bcp/llm 的 opencode 适配器会 `--dir` 到这里。
+  // 把 opencode 当纯 LLM 用的沙盒（opencode v2 配置）。
   //
-  // tools —— 只留 todoread，一个纯内存、零副作用的只读工具。这个"非空"是硬要求：
-  // 2026-09-18 起 OpenCode Zen 的免费层（mimo-v2.5-free 等）只在请求携带**非空
-  // 工具集**时才放行，否则上游回 403 FreeTierError「free tier can only be used
-  // from within OpenCode」。原来这里的 `{"*": false}` 会把工具集清空 —— 于是每
-  // 一次网关调用都被上游当成"裸 API 调用"拒掉。见 src/adapters/opencode.ts 的
-  // layer 1 注释：那一层仍然由请求体显式承担，这里只是兜底。
+  // 必须用 v2 字段：agents / system / permissions。旧版 agent / prompt / tools 已被
+  // 标记 deprecated，并且旧 tools 只会在默认 allow * 的基础上追加一条 allow，
+  // 结果 12 个工具与整套 Code Mode / skill 指南全进了 prompt（实测 23k tokens）。
   //
-  // 之所以不放开 bash/read/write：opencode 会真的执行它们，模型一旦调用就会在
-  // 这个 workdir 里跑命令、读文件，并进入多轮循环 —— 我们要的是一个纯文本模型。
+  // permissions —— 全 deny，只留一个匹配不到任何文件的 read 权限：
+  //   * 免费层（2026-12-21 / opencode 2.6.4 实测）仍要求请求里至少有一个工具定义。
+  //     只留 glob / grep / question / todowrite 单一工具都被上游以
+  //     「Free usage limit reached … gateway」拒绝，而留 read 工具定义能通过；
+  //     资源通配符 `*.bcp-no-such-file` 保证模型真调用 read 也读不到任何东西
+  //     （工作目录本身也是空的）。
+  //   * execute deny 让 Code Mode 彻底退出：否则它的 8KB 指南与工具表会混进 prompt。
+  //   * 不要在下面加回 read resource "*" 或其他 allow：那等于把真实文件系统交给模型。
   //
-  // 不要加 steps:1 —— 它会往对话里插一条 750 字符的 assistant 消息，命令模型输出
-  // 「最大步数已达 / 工作总结 / 建议下一步」，把输出格式搞脏。
-  "agent": {
+  // agent 的 system 故意只留一句中性的话：非空的 system 会替换掉 opencode 自带的
+  // 编码 agent 提示词；沙盒前言 system.md 与调用方的 system 消息由适配器按每次请求
+  // 写进 session 的 instruction entry（这样按渠道覆盖 systemPreamble 仍然有效）。
+  "agents": {
     "llm": {
       "mode": "primary",
-      "temperature": 0.2,
-      "prompt": "{file:./system.md}",
-      "tools": { "todoread": true }
+      "system": "You are a plain text model. Follow the session instructions.",
+      "permissions": [
+        { "action": "*", "resource": "*", "effect": "deny" },
+        { "action": "execute", "resource": "*", "effect": "deny" },
+        { "action": "read", "resource": "*.bcp-no-such-file", "effect": "allow" }
+      ]
     }
   }
 }

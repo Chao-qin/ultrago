@@ -31,11 +31,21 @@
 #
 # Setting only HOME is NOT enough to rely on: opencode resolves some paths from
 # HOME and some from XDG, and which wins is not ours to depend on. Setting all
-# three makes the answer the same either way.
+# three makes the answer the same either way. We also set
+# OPENCODE_DISABLE_CLAUDE_CODE=1 so no ~/.claude/CLAUDE.md or .claude skills are
+# discovered inside the sandbox.
 #
-# The working directory is a bare directory for the same class of reason:
-# opencode reads AGENTS.md and project files relative to its cwd, so starting it
-# anywhere near a real repo leaks that repo into the prompt.
+# The working directory is a bare directory OUTSIDE the repo. opencode v2 walks
+# ancestor directories for project config and AGENTS.md/CLAUDE.md; keeping the
+# workdir under packages/llm/scripts made every prompt include this repo's
+# 14KB CLAUDE.md (3656 tokens per call). The default is now under the OS temp
+# dir, overridable with BCP_LLM_OPENCODE_WORKDIR.
+#
+# AUTH must agree with src/adapters/opencode.ts: opencode serve v2 requires HTTP
+# Basic auth. We generate a password (or take BCP_LLM_OPENCODE_PASSWORD), pass
+# it as OPENCODE_SERVER_PASSWORD to the server, and write it to
+# $STATE_DIR/.opencode-password (mode 0600) for the gateway/adapter to read.
+# The adapter also falls back to the `server password` line in $LOG_FILE.
 #
 # Ownership rule (mirrors ollama.sh): we only ever signal a process we started.
 # On stop we refuse to touch anything unless our PID is alive AND still listening
@@ -49,9 +59,17 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 STATE_DIR="${BCP_LLM_STATE_DIR:-$SCRIPT_DIR}"
 PID_FILE="$STATE_DIR/.opencode.pid"
+PASSWORD_FILE="$STATE_DIR/.opencode-password"
 LOG_FILE="$STATE_DIR/.opencode.log"
 FAKE_HOME="$STATE_DIR/.opencode-home"
-WORK_DIR="$STATE_DIR/.opencode-workdir"
+# Outside any git checkout, so v2 project/instruction discovery cannot walk up
+# into this repository. Override when you need a persistent path.
+if [ -n "${BCP_LLM_OPENCODE_WORKDIR:-}" ]; then
+  WORK_DIR="$BCP_LLM_OPENCODE_WORKDIR"
+else
+  WORK_DIR="${TMPDIR:-/tmp}"
+  WORK_DIR="${WORK_DIR%/}/bcp-llm-opencode-workdir-$(id -u)"
+fi
 # Source of the agent definition + preamble that make opencode behave as a plain
 # LLM. Always read from the package (never $STATE_DIR): the lifecycle tests
 # redirect state to a temp dir, but these are shipped files, not state.
@@ -125,25 +143,32 @@ start() {
 
   mkdir -p "$FAKE_HOME" "$WORK_DIR"
   # The agent definition is what REPLACES opencode's own framing. Without it the
-  # request's `system` field is merely added alongside opencode's built-in agent
-  # prompt rather than instead of it, and the built-in wins: measured on a 252KB
-  # prompt, the answer came back "我是 opencode，专注于帮助软件工程工作" — the
-  # exact failure the preamble exists to prevent. The same request with this
-  # config answers normally.
-  #
-  # Copied on every start (not linked) so edits to the bundled files take effect
-  # on restart, and so the server's cwd stays a directory we fully own.
+  # coding-agent prompt stays in charge: measured on a 252KB prompt, the answer
+  # came back "我是 opencode，专注于帮助软件工程工作". The v2 agent config also
+  # trims tools/permissions down to one harmless sentinel read; see the JSON's
+  # comments for why. Copied on every start (not linked) so edits take effect on
+  # restart, and so the server's cwd stays a directory we fully own.
   cp "$BUNDLED_DIR/opencode.json" "$WORK_DIR/opencode.json"
-  cp "$BUNDLED_DIR/system.md" "$WORK_DIR/system.md"
+
+  local password
+  password="$(env_val BCP_LLM_OPENCODE_PASSWORD)"
+  if [ -z "$password" ]; then
+    password="$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')"
+  fi
+  ( umask 077; printf '%s' "$password" >"$PASSWORD_FILE" )
+
   report_llm "starting managed opencode serve on 127.0.0.1:$BCP_LLM_OPENCODE_PORT — logs -> $LOG_FILE"
-  # `cd` and the three isolation vars together are what keep this server from
-  # being the developer's own. See the header for why each one matters.
+  report_llm "  workdir: $WORK_DIR (outside repo)"
+  # `cd` and the isolation vars together are what keep this server from being
+  # the developer's own. See the header for why each one matters.
   (
     cd "$WORK_DIR"
     HOME="$FAKE_HOME" \
     XDG_CONFIG_HOME="$FAKE_HOME/.config" \
     XDG_DATA_HOME="$FAKE_HOME/.local/share" \
     XDG_CACHE_HOME="$FAKE_HOME/.cache" \
+    OPENCODE_DISABLE_CLAUDE_CODE=1 \
+    OPENCODE_SERVER_PASSWORD="$password" \
       nohup "$OPENCODE_BIN" serve \
         --hostname 127.0.0.1 \
         --port "$BCP_LLM_OPENCODE_PORT" >"$LOG_FILE" 2>&1 &
@@ -152,7 +177,7 @@ start() {
   for _ in $(seq 1 300); do port_busy "$BCP_LLM_OPENCODE_PORT" && break; sleep 0.1; done
   if ! port_busy "$BCP_LLM_OPENCODE_PORT"; then
     report_llm "opencode failed to start on port $BCP_LLM_OPENCODE_PORT — see $LOG_FILE"
-    rm -f "$PID_FILE"
+    rm -f "$PID_FILE" "$PASSWORD_FILE"
     return 1
   fi
   report_llm "opencode listening on 127.0.0.1:$BCP_LLM_OPENCODE_PORT (pid $(cat "$PID_FILE"))"
@@ -182,7 +207,7 @@ stop() {
   else
     report_llm "opencode stopped"
   fi
-  rm -f "$PID_FILE"
+  rm -f "$PID_FILE" "$PASSWORD_FILE"
 }
 
 status() {
@@ -193,7 +218,8 @@ status() {
   fi
   echo "  bin:     $OPENCODE_BIN"
   echo "  HOME:    $FAKE_HOME"
-  echo "  workdir: $WORK_DIR"
+  echo "  workdir: $WORK_DIR (outside repo)"
+  echo "  auth:    $PASSWORD_FILE (HTTP Basic, mode 600)"
 }
 
 case "${1:-}" in

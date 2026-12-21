@@ -1,109 +1,156 @@
 /**
- * opencode adapter tests — a fake server, no subprocess and no network.
+ * opencode adapter tests — a fake server plus local HTTP servers, no
+ * subprocess and no external network.
  *
- * Two groups of assertions matter here:
+ * Three groups of assertions matter here:
  *
- *   - the isolation layers this file still owns (`tools`, `system`). The other
- *     two (working directory, HOME) are properties of the server PROCESS and
- *     belong to scripts/opencode.sh; asserting them here would only test a
- *     constant.
+ *   - the isolation layers this file still owns: the v2 agent config leaves
+ *     one non-matching `read` tool definition (the free-tier gate requires a
+ *     non-empty tool set), and the preamble + caller system ride in a session
+ *     instruction entry. HOME/workdir/password belong to scripts/opencode.sh.
  *   - statelessness. A fresh session per request, deleted afterwards, is what
  *     keeps this channel a plain model rather than a box with hidden memory.
+ *   - the v2 wire contract: Basic auth, `/api/session`, instructions entry,
+ *     `/generate`, `{data:{text,tokens}}` and structured HTTP errors.
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { composeSystem, createOpenCodeAdapter, splitMessages, splitModel } from "./opencode.js";
+import {
+  composeSystem,
+  createOpenCodeAdapter,
+  resolveServerPassword,
+  splitMessages,
+  splitModel,
+} from "./opencode.js";
 import { type ChannelConfig, type JsonRecord } from "./types.js";
 
 const CHANNEL: ChannelConfig = {
   id: "oc",
   adapter: "opencode",
-  model: "opencode/mimo-v2.5-free",
+  model: "opencode/deepseek-v4.1-flash-free",
 };
 
-type Call = { method: string; url: string; body: JsonRecord | undefined };
+type Call = { method: string; url: string; body: JsonRecord | undefined; password?: string };
 
-/** A server that answers `text`, recording every call it received. */
+/** A server that answers `text` or a full envelope, recording every call. */
 function withFakeServer(reply: string | JsonRecord | (() => never)) {
   const calls: Call[] = [];
-  const adapter = createOpenCodeAdapter(async (method, url, body) => {
-    calls.push({ method, url, body });
-    if (method === "POST" && url.endsWith("/session")) return { id: "ses_test" };
+  const adapter = createOpenCodeAdapter(async (method, url, body, _signal, password) => {
+    calls.push({ method, url, body, password });
+    if (method === "POST" && url.endsWith("/api/session")) return { data: { id: "ses_test" } };
+    if (method === "PUT" && url.includes("/instructions/entries/")) return {};
     if (method === "DELETE") return {};
-    if (typeof reply === "function") return reply();
-    if (typeof reply === "object") return reply;
-    return { parts: [{ type: "text", text: reply }] };
+    if (method === "POST" && url.endsWith("/generate")) {
+      if (typeof reply === "function") return reply();
+      if (typeof reply === "object") return reply;
+      return { data: { text: reply } };
+    }
+    return {};
   });
   return { adapter, calls };
 }
 
 const HI = { model: "oc", messages: [{ role: "user", content: "你好" }] };
-const prompted = (calls: Call[]): Call => calls.find((c) => c.url.includes("/message"))!;
+const generated = (calls: Call[]): Call => calls.find((c) => c.url.endsWith("/generate"))!;
+const instructed = (calls: Call[]): Call => calls.find((c) => c.url.includes("/instructions/entries/"))!;
 
-test("the isolation layers this adapter owns ride in the request body", async () => {
-  const { adapter, calls } = withFakeServer("答案");
-  await adapter.invoke(HI, CHANNEL, AbortSignal.timeout(5000));
-
-  const body = prompted(calls).body!;
-  // 1. tools are pinned per REQUEST, not delegated to the agent definition — a
-  //    change there could go silent and the model starts emitting tool calls
-  //    into what we treat as prose.
-  //
-  //    The set must be NON-EMPTY: `{"*": false}` is a whitelist with no keys,
-  //    and Zen's free tier answers an empty tool set with 403 FreeTierError
-  //    ("free tier can only be used from within OpenCode"). `todoread` is the
-  //    one harmless key — read-only, over a list this channel never fills.
-  //    Full matrix in the adapter's `tools` comment; this assertion is what
-  //    stops someone "tidying" it back into `{"*": false}`.
-  assert.deepEqual(body.tools, { todoread: true });
-  assert.ok(Object.keys(body.tools as JsonRecord).length > 0, "non-empty tool set is load-bearing");
-  // 4. the preamble is always present, whether or not the caller sent a system
-  //    message. Without it the model falls back to opencode's agent framing.
-  assert.match(String(body.system), /没有文件读写/);
-});
-
-test("沙盒 agent 定义里的工具集同样必须非空 —— 两侧是合并不是二选一", () => {
-  // A request-level `{"todoread": true}` under an agent-level `{"*": false}` is
-  // STILL a 403 (measured). The two are merged, so an empty set on either side
-  // empties the result — assert the shipped agent config keeps a key in it.
-  const config = readFileSync(
-    fileURLToPath(new URL("../../opencode-sandbox/opencode.json", import.meta.url)),
-    "utf8",
-  );
-  const agent = JSON.parse(config.replace(/^\s*\/\/.*$/gm, "")) as JsonRecord;
-  const tools = ((agent.agent as JsonRecord).llm as JsonRecord).tools as JsonRecord;
-  assert.deepEqual(tools, { todoread: true });
-});
-
-test("agent 必须带上 —— 少了它 opencode 会用自己的框架回答", async () => {
-  // 这条钉的是一次真实回归：把 agent 默认值去掉之后，短提示词的回答看着完全
-  // 正常（"北京"），只有 252KB 的长提示词才暴露 —— 模型回了「我是 opencode，
-  // 专注于帮助软件工程工作」。prompt_tokens 也从 5817 涨到 9870，因为 opencode
-  // 自带的 agent 提示词还在。`system` 字段是【追加】在它旁边，不是取代它；
-  // 取代它的是工作目录里 opencode.json 定义的这个 agent。
-  const { adapter, calls } = withFakeServer("答案");
-  await adapter.invoke(HI, CHANNEL, AbortSignal.timeout(5000));
-  assert.equal(prompted(calls).body!.agent, "llm");
-
-  const custom = withFakeServer("答案");
-  await custom.adapter.invoke(HI, { ...CHANNEL, options: { agent: "other" } }, AbortSignal.timeout(5000));
-  assert.equal(prompted(custom.calls).body!.agent, "other");
-});
-
-test("每次调用都是全新 session，用完即删 —— 渠道必须是纯函数", async () => {
+test("v2 调用序列：建 session → 写 system instruction → generate → 删 session", async () => {
   const { adapter, calls } = withFakeServer("答案");
   await adapter.invoke(HI, CHANNEL, AbortSignal.timeout(5000));
 
   assert.deepEqual(
     calls.map((c) => `${c.method} ${c.url.replace(/^https?:\/\/[^/]+/, "")}`),
-    ["POST /session", "POST /session/ses_test/message", "DELETE /session/ses_test"],
+    [
+      "POST /api/session",
+      "PUT /api/experimental/session/ses_test/instructions/entries/bcp-system",
+      "POST /api/session/ses_test/generate",
+      "DELETE /api/session/ses_test",
+    ],
   );
-  // 复用 session 会让同一个请求因为看不见的历史给出不同答案，两个调用方共用
-  // 这条渠道还会互相污染。session 是一次性信封，不是记忆。
-  assert.equal(prompted(calls).body!.sessionID, undefined);
+  assert.deepEqual(calls[0].body, {
+    agent: "llm",
+    model: { id: "deepseek-v4.1-flash-free", providerID: "opencode" },
+  });
+  // A fresh session every time: reusing one would add hidden memory to a
+  // stateless OpenAI protocol and let two callers contaminate each other.
+  assert.equal(generated(calls).body!.sessionID, undefined);
+});
+
+test("system instruction 永远带沙盒前言；调用方的 system 追加在后", async () => {
+  const bare = withFakeServer("答案");
+  await bare.adapter.invoke(HI, CHANNEL, AbortSignal.timeout(5000));
+  const preamble = instructed(bare.calls).body!.value as string;
+  assert.match(preamble, /没有文件读写/);
+  assert.match(preamble, /不要去调用它/);
+
+  const withCaller = withFakeServer("啊哈！");
+  await withCaller.adapter.invoke(
+    {
+      model: "oc",
+      messages: [
+        { role: "system", content: "你是海盗船长。任何回答都必须以「啊哈！」开头。" },
+        { role: "user", content: "什么是 service worker" },
+      ],
+    },
+    CHANNEL,
+    AbortSignal.timeout(5000),
+  );
+  const value = instructed(withCaller.calls).body!.value as string;
+  assert.match(value, /没有文件读写/);
+  assert.match(value, /海盗船长/);
+  assert.ok(value.indexOf("没有文件读写") < value.indexOf("海盗船长"), "preamble 必须在前");
+});
+
+test("按渠道覆盖 systemPreamble 仍然有效 —— 前言由适配器按请求携带", async () => {
+  const { adapter, calls } = withFakeServer("答案");
+  await adapter.invoke(
+    HI,
+    { ...CHANNEL, options: { systemPreamble: "CUSTOM PREAMBLE" } },
+    AbortSignal.timeout(5000),
+  );
+  assert.match(String(instructed(calls).body!.value), /^CUSTOM PREAMBLE/);
+});
+
+test("沙盒 agent 配置是 v2 形状：只留一个匹配不到文件的 read 权限", () => {
+  // Free tier gate in opencode 2.6.4 refuses a zero-tool request ("Free usage
+  // limit reached … gateway") and also refused single glob/grep/question/
+  // todowrite tools; the non-matching read definition passes. Everything else
+  // must stay denied so the coding agent's 12 tools and Code Mode guidance do
+  // not leak into every prompt (measured 23k tokens when using v1 fields).
+  const config = readFileSync(
+    fileURLToPath(new URL("../../opencode-sandbox/opencode.json", import.meta.url)),
+    "utf8",
+  );
+  const parsed = JSON.parse(config.replace(/^\s*\/\/.*$/gm, "")) as JsonRecord;
+  assert.equal(parsed.agent, undefined, "v1 agent field must not come back");
+  assert.equal(parsed.tools, undefined, "v1 tools field must not come back");
+  const llm = (parsed.agents as JsonRecord).llm as JsonRecord;
+  assert.equal(llm.mode, "primary");
+  assert.equal(typeof llm.system, "string");
+  assert.ok(String(llm.system).trim().length > 0, "non-empty system must replace opencode's base prompt");
+  assert.deepEqual(llm.permissions, [
+    { action: "*", resource: "*", effect: "deny" },
+    { action: "execute", resource: "*", effect: "deny" },
+    { action: "read", resource: "*.bcp-no-such-file", effect: "allow" },
+  ]);
+  assert.equal(llm.tools, undefined);
+});
+
+test("agent 必须带上 —— 少了它 opencode 会用自己的框架回答", async () => {
+  const { adapter, calls } = withFakeServer("答案");
+  await adapter.invoke(HI, CHANNEL, AbortSignal.timeout(5000));
+  assert.equal(calls[0].body!.agent, "llm");
+
+  const custom = withFakeServer("答案");
+  await custom.adapter.invoke(HI, { ...CHANNEL, options: { agent: "other" } }, AbortSignal.timeout(5000));
+  assert.equal(custom.calls[0].body!.agent, "other");
 });
 
 test("session 在调用失败时同样被删掉，不留垃圾", async () => {
@@ -119,7 +166,7 @@ test("session 在调用失败时同样被删掉，不留垃圾", async () => {
 
 test("提示词不再有长度上限 —— 这是整次改造的目的", async () => {
   // argv 时代这里会抛 `caps at 131072`：Linux 单个 argv 字符串卡在 32 页。
-  // 走 HTTP body 之后没有这个天花板，实测 252082 字节可以往返。
+  // 走 HTTP body 之后没有这个天花板。
   const { adapter, calls } = withFakeServer("ok");
   const huge = "把这段话重复很多遍。".repeat(30_000);
   assert.ok(Buffer.byteLength(huge) > 131_072, "这条测试的输入必须真的超过 argv 上限才有意义");
@@ -128,28 +175,31 @@ test("提示词不再有长度上限 —— 这是整次改造的目的", async 
     CHANNEL,
     AbortSignal.timeout(5000),
   );
-  const parts = prompted(calls).body!.parts as JsonRecord[];
-  assert.equal(parts[0].text, huge, "提示词必须原样送达，不能被截断");
+  assert.equal(generated(calls).body!.prompt, huge, "提示词必须原样送达，不能被截断");
 });
 
-test("模型按 provider/model 拆成两个字段；variant 只在配置了才带", async () => {
+test("模型按 provider/model 拆成 model Ref；variant 放 model.variant", async () => {
   const plain = withFakeServer("ok");
   await plain.adapter.invoke(HI, CHANNEL, AbortSignal.timeout(5000));
-  assert.deepEqual(prompted(plain.calls).body!.model, {
+  assert.deepEqual(plain.calls[0].body!.model, {
     providerID: "opencode",
-    modelID: "mimo-v2.5-free",
+    id: "deepseek-v4.1-flash-free",
   });
-  assert.equal(prompted(plain.calls).body!.variant, undefined);
+  assert.equal((plain.calls[0].body!.model as JsonRecord).variant, undefined);
 
   const variant = withFakeServer("ok");
   await variant.adapter.invoke(HI, { ...CHANNEL, options: { variant: "high" } }, AbortSignal.timeout(5000));
-  assert.equal(prompted(variant.calls).body!.variant, "high");
+  assert.deepEqual(variant.calls[0].body!.model, {
+    providerID: "opencode",
+    id: "deepseek-v4.1-flash-free",
+    variant: "high",
+  });
 });
 
 test("splitModel 只切第一个斜杠 —— 吃掉后面的会静默打到别的模型", () => {
-  assert.deepEqual(splitModel("opencode/mimo-v2.5-free"), {
+  assert.deepEqual(splitModel("opencode/deepseek-v4.1-flash-free"), {
     providerID: "opencode",
-    modelID: "mimo-v2.5-free",
+    modelID: "deepseek-v4.1-flash-free",
   });
   // 三段式的 id 是真实存在的，modelID 必须保留剩下的全部。
   assert.deepEqual(splitModel("openrouter/anthropic/claude-sonnet-4"), {
@@ -165,59 +215,45 @@ test("默认打本机受管端口；channels.json 不必写 baseUrl", async () =
   const { adapter, calls } = withFakeServer("ok");
   await adapter.invoke(HI, CHANNEL, AbortSignal.timeout(5000));
   // 端口归 scripts/opencode.sh 管，两边读同一个环境变量。
-  assert.match(calls[0].url, /^http:\/\/127\.0\.0\.1:\d+\/session$/);
+  assert.match(calls[0].url, /^http:\/\/127\.0\.0\.1:\d+\/api\/session$/);
 
   const custom = withFakeServer("ok");
   await custom.adapter.invoke(HI, { ...CHANNEL, baseUrl: "http://oc.local:9999/" }, AbortSignal.timeout(5000));
-  // 末尾斜杠要吃掉，否则拼出 `//session`。
-  assert.equal(custom.calls[0].url, "http://oc.local:9999/session");
+  // 末尾斜杠要吃掉，否则拼出 `//api/session`。
+  assert.equal(custom.calls[0].url, "http://oc.local:9999/api/session");
 });
 
 test("the answer comes back as an OpenAI completion under the channel id", async () => {
   const { adapter } = withFakeServer("  Service worker 会被回收。  ");
   const out = (await adapter.invoke(HI, CHANNEL, AbortSignal.timeout(5000))) as JsonRecord;
   assert.equal(out.object, "chat.completion");
-  // Not "opencode/mimo-v2.5-free" — callers asked for `oc` and must see `oc`.
+  // Not "opencode/deepseek-v4.1-flash-free" — callers asked for `oc` and must see `oc`.
   assert.equal(out.model, "oc");
   const choice = (out.choices as JsonRecord[])[0];
   assert.equal((choice.message as JsonRecord).content, "Service worker 会被回收。");
   assert.equal(choice.finish_reason, "stop");
 });
 
-test("多个 text part 按顺序拼接 —— 只读第一个会丢掉后半段回答", async () => {
-  const { adapter } = withFakeServer({
-    parts: [
-      { type: "reasoning", text: "（思考过程，不该出现在答案里）" },
-      { type: "text", text: "前半段。" },
-      { type: "text", text: "后半段。" },
-    ],
-  });
-  const out = (await adapter.invoke(HI, CHANNEL, AbortSignal.timeout(5000))) as JsonRecord;
-  const choice = (out.choices as JsonRecord[])[0];
-  assert.equal((choice.message as JsonRecord).content, "前半段。后半段。");
-});
-
 test("服务端报了 token 就带上；没报就保持缺失，绝不补零", async () => {
   const reported = withFakeServer({
-    parts: [{ type: "text", text: "ok" }],
-    info: { tokens: { input: 120, output: 34 } },
+    data: { text: "ok", tokens: { input: 120, output: 34, reasoning: 0, cache: { read: 0, write: 0 } } },
   });
   const out = (await reported.adapter.invoke(HI, CHANNEL, AbortSignal.timeout(5000))) as JsonRecord;
   assert.deepEqual(out.usage, { prompt_tokens: 120, completion_tokens: 34, total_tokens: 154 });
 
   // 补 0 不会报错，只会把控制台里所有均值和总量悄悄拽低。
-  const silent = withFakeServer("ok");
+  const silent = withFakeServer({ data: { text: "ok" } });
   const bare = (await silent.adapter.invoke(HI, CHANNEL, AbortSignal.timeout(5000))) as JsonRecord;
   assert.equal(bare.usage, undefined);
 });
 
 test("缓存命中的部分必须算进 prompt_tokens —— 只取 input 会少算几十倍", async () => {
   // opencode 的 `input` 不含缓存服务的那部分，OpenAI 的 prompt_tokens 含。
-  // 实测：同一个 25 万字节的提示词第二次发，input 掉到 1、cache.read 顶上去；
-  // 直接搬 input 会让控制台给一个 250KB 请求记上 `prompt_tokens: 1`。
   const { adapter } = withFakeServer({
-    parts: [{ type: "text", text: "ok" }],
-    info: { tokens: { total: 62134, input: 29055, output: 311, reasoning: 12, cache: { read: 32768, write: 0 } } },
+    data: {
+      text: "ok",
+      tokens: { input: 29055, output: 311, reasoning: 12, cache: { read: 32768, write: 0 } },
+    },
   });
   const out = (await adapter.invoke(HI, CHANNEL, AbortSignal.timeout(5000))) as JsonRecord;
   assert.deepEqual(out.usage, {
@@ -231,71 +267,13 @@ test("缓存命中的部分必须算进 prompt_tokens —— 只取 input 会少
 });
 
 test("an empty answer is an error, not an empty completion", async () => {
-  const { adapter } = withFakeServer("   ");
+  const { adapter } = withFakeServer({ data: { text: "   " } });
   await assert.rejects(adapter.invoke(HI, CHANNEL, AbortSignal.timeout(5000)), /no output/);
-});
-
-test("空回答带着 info.error 时，错因原样浮上来 —— 八种失败不能长成同一句话", async () => {
-  // 服务端在这条路径上返回的是 200：失败写在 info.error 里，不在 HTTP 状态码上。
-  // 这八个 name 抄自运行中 opencode 的 /doc，不是推测的；少一个就意味着那类故障
-  // 会退回成"no output"这句什么都没说的话。真实代价见 errorOf 上面那段。
-  const cases: Array<[Record<string, unknown>, RegExp]> = [
-    [{ name: "ProviderAuthError", data: { providerID: "opencode", message: "invalid api key" } }, /ProviderAuthError.*invalid api key/],
-    [{ name: "UnknownError", data: { message: "socket hang up" } }, /UnknownError.*socket hang up/],
-    [{ name: "MessageAbortedError", data: { message: "aborted" } }, /MessageAbortedError.*aborted/],
-    [{ name: "StructuredOutputError", data: { message: "schema mismatch", retries: 3 } }, /StructuredOutputError.*schema mismatch/],
-    [{ name: "ContextOverflowError", data: { message: "prompt too long" } }, /ContextOverflowError.*prompt too long/],
-    [{ name: "ContentFilterError", data: { message: "blocked" } }, /ContentFilterError.*blocked/],
-    // data 为空是这一种的设计，不是缺字段 —— 至少要把 name 说出来。
-    [{ name: "MessageOutputLengthError", data: {} }, /MessageOutputLengthError/],
-  ];
-  for (const [error, expected] of cases) {
-    const { adapter } = withFakeServer({ info: { error }, parts: [] });
-    await assert.rejects(adapter.invoke(HI, CHANNEL, AbortSignal.timeout(5000)), expected, JSON.stringify(error));
-  }
-});
-
-test("APIError 的状态码和可重试标记要带上 —— 它们决定下一步是重试还是去修配置", async () => {
-  const { adapter } = withFakeServer({
-    info: { error: { name: "APIError", data: { message: "rate limited", statusCode: 429, isRetryable: true } } },
-    parts: [],
-  });
-  await assert.rejects(
-    adapter.invoke(HI, CHANNEL, AbortSignal.timeout(5000)),
-    /APIError.*rate limited.*HTTP 429.*可重试/,
-  );
-  const dead = withFakeServer({
-    info: { error: { name: "APIError", data: { message: "model gone", statusCode: 404, isRetryable: false } } },
-    parts: [],
-  });
-  await assert.rejects(dead.adapter.invoke(HI, CHANNEL, AbortSignal.timeout(5000)), /HTTP 404.*重试无用/);
-});
-
-test("info.error 不是文档里那八种对象形状时，原样渲染而不是当作没有错因", async () => {
-  // 八种形状都是对象，所以字符串 / 数字都属于服务端跑出自己的契约。这时候说
-  // 「服务端没有给出 info.error」是睁眼说瞎话 —— 它给了，只是形状没见过。
-  for (const [error, expected] of [["boom", /boom/], [500, /500/]] as Array<[unknown, RegExp]>) {
-    const { adapter } = withFakeServer({ info: { error }, parts: [] });
-    await assert.rejects(adapter.invoke(HI, CHANNEL, AbortSignal.timeout(5000)), expected);
-  }
-  // name 缺失同理：形状对但没名字，也得说点什么。
-  const { adapter } = withFakeServer({ info: { error: { data: { message: "无名氏" } } }, parts: [] });
-  await assert.rejects(adapter.invoke(HI, CHANNEL, AbortSignal.timeout(5000)), /未具名错误.*无名氏/);
-});
-
-test("真的没有 info.error 时要明说，别让人以为错因被吞了", async () => {
-  // 区分「服务端没给理由」和「给了但我们扔掉了」—— 后者是这次修的 bug，前者
-  // 得留一句话说清楚，否则下一个人会来这里再找一遍同一个不存在的错因。
-  const { adapter } = withFakeServer({ info: { tokens: {} }, parts: [] });
-  await assert.rejects(
-    adapter.invoke(HI, CHANNEL, AbortSignal.timeout(5000)),
-    /没有给出 info\.error/,
-  );
 });
 
 test("拿不到 session id 要立刻报错，而不是继续往一个空 id 上发消息", async () => {
   const adapter = createOpenCodeAdapter(async (_method, url) =>
-    url.endsWith("/session") ? {} : { parts: [{ type: "text", text: "ok" }] },
+    url.endsWith("/api/session") ? {} : { data: { text: "ok" } },
   );
   await assert.rejects(adapter.invoke(HI, CHANNEL, AbortSignal.timeout(5000)), /did not return a session id/);
 });
@@ -311,12 +289,130 @@ test("probe 打真实端点 —— 服务没起要报下线，不能乐观地报
   const { adapter, calls } = withFakeServer("ok");
   await adapter.probe!(CHANNEL, AbortSignal.timeout(5000));
   assert.equal(calls[0].method, "GET");
-  assert.match(calls[0].url, /\/session$/);
+  assert.match(calls[0].url, /\/api\/session$/);
 
   const down = createOpenCodeAdapter(async () => {
-    throw new Error("opencode server unreachable at http://127.0.0.1:11438/session");
+    throw new Error("opencode server unreachable at http://127.0.0.1:11438/api/session");
   });
   await assert.rejects(down.probe!(CHANNEL, AbortSignal.timeout(5000)), /unreachable/);
+});
+
+test("resolveServerPassword: 显式 env > 密码文件 > 日志里的 server password", () => {
+  const dir = mkdtempSync(join(tmpdir(), "bcp-oc-pw-"));
+  try {
+    assert.equal(resolveServerPassword({ BCP_LLM_STATE_DIR: dir }), undefined);
+
+    writeFileSync(join(dir, ".opencode.log"), "server listening\nserver password fromlog123\n");
+    assert.equal(resolveServerPassword({ BCP_LLM_STATE_DIR: dir }), "fromlog123");
+
+    writeFileSync(join(dir, ".opencode-password"), "fromfile456\n");
+    assert.equal(resolveServerPassword({ BCP_LLM_STATE_DIR: dir }), "fromfile456");
+
+    assert.equal(
+      resolveServerPassword({ BCP_LLM_STATE_DIR: dir, BCP_LLM_OPENCODE_PASSWORD: "fromenv789" }),
+      "fromenv789",
+    );
+    assert.equal(
+      resolveServerPassword({ BCP_LLM_STATE_DIR: dir, OPENCODE_SERVER_PASSWORD: "opencodeenv" }),
+      "opencodeenv",
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("真实 HTTP：带 Basic 认证头发请求，结构化错误形如 Tag: message", async () => {
+  let seenAuth = "";
+  let failGenerate = false;
+  const server = createServer((req, res) => {
+    seenAuth = String(req.headers.authorization ?? "");
+    let raw = "";
+    req.on("data", (chunk) => (raw += chunk));
+    req.on("end", () => {
+      res.setHeader("Content-Type", "application/json");
+      if (req.url === "/api/session" && req.method === "POST") {
+        res.end(JSON.stringify({ data: { id: "ses_http" } }));
+      } else if (req.url?.includes("/instructions/entries/")) {
+        res.statusCode = 204;
+        res.end();
+      } else if (req.url?.endsWith("/generate")) {
+        if (failGenerate) {
+          res.statusCode = 503;
+          res.end(
+            JSON.stringify({
+              _tag: "ServiceUnavailableError",
+              message: "Model unavailable: opencode/nope",
+              service: "session generation",
+            }),
+          );
+        } else {
+          res.end(JSON.stringify({ data: { text: "pong" } }));
+        }
+      } else if (req.method === "DELETE") {
+        res.statusCode = 204;
+        res.end();
+      } else {
+        res.statusCode = 404;
+        res.end("{}");
+      }
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  const port = typeof address === "object" && address ? address.port : 0;
+  const saved = process.env.BCP_LLM_OPENCODE_PASSWORD;
+  process.env.BCP_LLM_OPENCODE_PASSWORD = "s3cret";
+  try {
+    const adapter = createOpenCodeAdapter();
+    const channel: ChannelConfig = { ...CHANNEL, baseUrl: `http://127.0.0.1:${port}` };
+    const out = (await adapter.invoke(HI, channel, AbortSignal.timeout(5000))) as JsonRecord;
+    assert.equal(((out.choices as JsonRecord[])[0].message as JsonRecord).content, "pong");
+    assert.equal(seenAuth, `Basic ${Buffer.from("opencode:s3cret").toString("base64")}`);
+
+    failGenerate = true;
+    await assert.rejects(
+      adapter.invoke(HI, channel, AbortSignal.timeout(5000)),
+      /HTTP 503: ServiceUnavailableError: Model unavailable: opencode\/nope/,
+    );
+  } finally {
+    if (saved === undefined) delete process.env.BCP_LLM_OPENCODE_PASSWORD;
+    else process.env.BCP_LLM_OPENCODE_PASSWORD = saved;
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test("缺少密码的 401 要指出密码来自哪里，而不是只回一句 HTTP 401", async () => {
+  const server = createServer((_req, res) => {
+    res.statusCode = 401;
+    res.setHeader("Content-Type", "application/json");
+    res.end(JSON.stringify({ _tag: "UnauthorizedError", message: "Authentication required" }));
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  const port = typeof address === "object" && address ? address.port : 0;
+  const savedState = process.env.BCP_LLM_STATE_DIR;
+  const savedPw = process.env.BCP_LLM_OPENCODE_PASSWORD;
+  const savedServerPw = process.env.OPENCODE_SERVER_PASSWORD;
+  const dir = mkdtempSync(join(tmpdir(), "bcp-oc-empty-"));
+  process.env.BCP_LLM_STATE_DIR = dir;
+  delete process.env.BCP_LLM_OPENCODE_PASSWORD;
+  delete process.env.OPENCODE_SERVER_PASSWORD;
+  try {
+    const adapter = createOpenCodeAdapter();
+    await assert.rejects(
+      adapter.probe!({ ...CHANNEL, baseUrl: `http://127.0.0.1:${port}` }, AbortSignal.timeout(5000)),
+      /HTTP 401.*no server password found.*BCP_LLM_OPENCODE_PASSWORD/,
+    );
+  } finally {
+    if (savedState === undefined) delete process.env.BCP_LLM_STATE_DIR;
+    else process.env.BCP_LLM_STATE_DIR = savedState;
+    if (savedPw === undefined) delete process.env.BCP_LLM_OPENCODE_PASSWORD;
+    else process.env.BCP_LLM_OPENCODE_PASSWORD = savedPw;
+    if (savedServerPw === undefined) delete process.env.OPENCODE_SERVER_PASSWORD;
+    else process.env.OPENCODE_SERVER_PASSWORD = savedServerPw;
+    rmSync(dir, { recursive: true, force: true });
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
 });
 
 test("splitMessages keeps system turns OUT of the user prompt", () => {
@@ -328,12 +424,12 @@ test("splitMessages keeps system turns OUT of the user prompt", () => {
       { role: "assistant", content: "你好" },
       { role: "user", content: "再来" },
     ]),
-    // Instructions belong in the `system` field, not folded into what the user said.
+    // Instructions belong in the system instruction entry, not folded into what the user said.
     { prompt: "hi\n\n[assistant]\n你好\n\n再来", system: "只用中文", images: [] },
   );
 });
 
-test("多模态：文本进提示词，图片作为 file part 原样带上 data: URI", () => {
+test("多模态：文本进提示词，图片作为 data: URI file attachment", () => {
   const split = splitMessages([
     {
       role: "user",
@@ -352,7 +448,7 @@ test("多模态：文本进提示词，图片作为 file part 原样带上 data:
   assert.equal(split.images[0].url, "data:image/png;base64,iVBORw0KGgo=");
 });
 
-test("图片以 file part 进请求体，和文本并列", async () => {
+test("图片以 files 进 generate 请求体，和文本并列", async () => {
   const { adapter, calls } = withFakeServer("一只猫");
   await adapter.invoke(
     {
@@ -365,10 +461,8 @@ test("图片以 file part 进请求体，和文本并列", async () => {
     CHANNEL,
     AbortSignal.timeout(5000),
   );
-  const parts = prompted(calls).body!.parts as JsonRecord[];
-  assert.deepEqual(parts, [
-    { type: "text", text: "看图" },
-    { type: "file", mime: "image/png", url: "data:image/png;base64,iVBORw0KGgo=", filename: "image-0.png" },
+  assert.deepEqual(generated(calls).body!.files, [
+    { uri: "data:image/png;base64,iVBORw0KGgo=", name: "image-0.png" },
   ]);
 });
 
@@ -412,9 +506,6 @@ test("the preamble is infrastructure only — the gateway imposes no style", () 
     fileURLToPath(new URL("../../opencode-sandbox/system.md", import.meta.url)),
     "utf8",
   );
-  // 措辞在 2026-09-20 改过一次：原文说「没有任何可用工具」，而请求体里现在挂着
-  // todoread（见上面那条 tools 断言）—— 沙盒里有一句与事实不符的话，比没有这句
-  // 更坏。约束本身没变，且必须留着：它拦的是模型把工具调用写进散文。
   assert.match(preamble, /没有文件读写/, "the no-tools framing is load-bearing");
   assert.match(preamble, /不要去调用它/, "the one tool that exists must be told not to be used");
   for (const opinion of ["不复述问题", "不解释推理过程", "不输出计划"]) {
@@ -428,23 +519,4 @@ test("composeSystem keeps the preamble AND the caller's system prompt", () => {
   assert.equal(composeSystem("PREAMBLE", "海盗船长"), "PREAMBLE\n\n海盗船长\n");
   assert.equal(composeSystem("PREAMBLE", undefined), "PREAMBLE\n");
   assert.equal(composeSystem("  PREAMBLE  ", "  X  "), "PREAMBLE\n\nX\n");
-});
-
-test("调用方的 system 追加在 preamble 之后，两者都在", async () => {
-  const { adapter, calls } = withFakeServer("啊哈！");
-  await adapter.invoke(
-    {
-      model: "oc",
-      messages: [
-        { role: "system", content: "你是海盗船长。任何回答都必须以「啊哈！」开头。" },
-        { role: "user", content: "什么是 service worker" },
-      ],
-    },
-    CHANNEL,
-    AbortSignal.timeout(5000),
-  );
-  const system = String(prompted(calls).body!.system);
-  assert.match(system, /没有文件读写/);
-  assert.match(system, /海盗船长/);
-  assert.ok(system.indexOf("没有文件读写") < system.indexOf("海盗船长"), "preamble 必须在前");
 });

@@ -431,7 +431,7 @@ test("a direct channel needs no baseUrl, but an HTTP one is refused without it",
   );
   // The opencode adapter is CLI-backed, so the same channel shape is fine.
   await createGateway({
-    channels: [{ id: "oc", adapter: "opencode", model: "opencode/mimo-v2.5-free" }],
+    channels: [{ id: "oc", adapter: "opencode", model: "opencode/deepseek-v4.1-flash-free" }],
     registry,
   });
 });
