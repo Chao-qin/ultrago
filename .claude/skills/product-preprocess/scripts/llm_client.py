@@ -85,7 +85,11 @@ LOCAL_HOST = f"http://127.0.0.1:{os.environ.get('BCP_LLM_PORT', '11435')}"
 # 别名。渠道 id 后来改成模型名本身，"local" 随之消失，而这行没跟着改，于是每一发
 # 都是 404 unknown model —— 整条流水线的 LLM 调用静静地全废了。教训是别再引入
 # "稳定别名"这种间接层：它坏掉时不会报错在定义处，只会报错在调用处。
-DEFAULT_MODEL = os.environ.get("BCP_PREPROCESS_LLM_MODEL", "qwen3.5:4b")
+# 默认用远端免费档：仓库默认 BCP_LLM_PROVIDER=remote，网关不会派生本机
+# qwen3.5:4b 渠道；继续写 qwen3.5:4b 会让 console flow 每次都在第一步 404
+# （flow run 348acf0a 的真实事故）。本机 Ollama 用户用
+# BCP_PREPROCESS_LLM_MODEL=qwen3.5:4b 覆盖即可。
+DEFAULT_MODEL = os.environ.get("BCP_PREPROCESS_LLM_MODEL", "opencode/deepseek-v4.1-flash-free")
 
 # 单次调用超时。实测 2026-08-29(opencode/mimo-v2.5-free 免费档):单次稳态 18-24s,
 # 且**几乎不随 prompt 大小变化** —— 空 prompt 17-19s、20 条候选 20.6s、77 条 17.9s、

@@ -71,7 +71,7 @@ LOCAL_HOST = f"http://127.0.0.1:{os.environ.get('BCP_LLM_PORT', '11435')}"
 # 网关 /v1/models 里的 id。与 llm_client.DEFAULT_MODEL 读同一个环境变量，
 # 免得同一条流水线上文案和图片跑在两个模型上还没人知道。默认值必须跟着它一起改
 # （test_detect_retry 有一条断言把两者钉在一起）。
-MODEL = os.environ.get("BCP_PREPROCESS_LLM_MODEL", "qwen3.5:4b")
+MODEL = os.environ.get("BCP_PREPROCESS_LLM_MODEL", "opencode/deepseek-v4.1-flash-free")
 # 延迟基本由图的大小决定。2026-09-12 实测（本机 qwen3.5:4b）：512×512 合成图 10.6 秒，
 # 2800×1704 / 136KB 的真实主图 86.4 秒（同图 opencode 档 6.9 秒）。
 # 现在送出去之前会先过 vision_image.prepare（长边默认 1024 / q85），所以 86 秒那一档

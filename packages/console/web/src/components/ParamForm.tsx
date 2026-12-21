@@ -384,7 +384,14 @@ function SchemaRecordPicker({
             }}
             options={options}
             notFoundContent={
-              loadError ?? (loading ? <Spin size="small" /> : "还没有任何 SchemaRecord 存档")
+              loadError ??
+              (loading ? (
+                <Spin size="small" />
+              ) : citationLabel ? (
+                `还没有 ${citationLabel} 的 SchemaRecord 存档（这里只列出与字段 schema 相同的记录）`
+              ) : (
+                "还没有任何 SchemaRecord 存档"
+              ))
             }
           />
           {loadError ? (

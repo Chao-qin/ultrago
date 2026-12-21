@@ -2,7 +2,7 @@
   "name": "doudian-freight-templates",
   "goal": "采集抖店当前店铺的全部运费模板关键字段(templateId / 名称 / 发货地区 / 运费类型 / 绑定商品数 / 最后修改时间 / 是否系统模板):从抖店商家后台进入「物流工具 → 运费模板」页,扫描所有 li.index_item 卡片,解析每张的字段,校验非空后写入 reports/。",
   "paramSchemaRef": "book-input-doudian-freight-templates@1",
-  "outputSchemaRef": "book-output-nonempty-string@1",
+  "outputSchemaRef": "doudian-freight-templates@1",
   "schemaVersion": 2,
   "params": [
     {
@@ -60,8 +60,110 @@
     }
   ],
   "outputSchema": {
-    "type": "string",
-    "minLength": 1
+    "type": "object",
+    "required": [
+      "source",
+      "capturedAt",
+      "stats",
+      "templates"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "source": {
+        "type": "string",
+        "minLength": 1,
+        "description": "采集来源说明。"
+      },
+      "capturedAt": {
+        "type": "string",
+        "minLength": 1,
+        "description": "ISO-8601 采集时间。"
+      },
+      "stats": {
+        "type": "object",
+        "required": [
+          "totalCards",
+          "userTemplates",
+          "systemTemplates"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "totalCards": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "userTemplates": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "systemTemplates": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "templates": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "templateId",
+            "name",
+            "shipFrom",
+            "freightType",
+            "boundProductCount",
+            "lastModified",
+            "isSystemTemplate",
+            "isReadOnly"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "templateId": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "抖店运费模板 ID；系统模板为 null，用户模板必须是字符串数字。"
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "shipFrom": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "freightType": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "boundProductCount": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "lastModified": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "isSystemTemplate": {
+              "type": "boolean"
+            },
+            "isReadOnly": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    }
   },
   "steps": [
     {
@@ -189,7 +291,7 @@
       }
     },
     {
-      "goal": "把卡片数组包装成 JSON,校验每张有 name 且用户模板必有 templateId;若有失败直接抛错,不让半张卡片落到报告里",
+      "goal": "把卡片数组整理成结构化对象并返回（每张有 name 且用户模板必有 templateId；失败直接抛错，不让半张卡片落到报告里）",
       "verify": {
         "actionSucceeded": true
       },
@@ -219,8 +321,7 @@
             "    throw new Error('user freight template missing templateId: ' + JSON.stringify(card));",
             "  }",
             "}",
-            "return JSON.stringify(",
-            "  {",
+            "return {",
             "    source: data.source,",
             "    capturedAt: data.capturedAt,",
             "    stats: {",
@@ -238,10 +339,7 @@
             "      isSystemTemplate: !!c.isSystemTemplate,",
             "      isReadOnly: !!c.isReadOnly",
             "    }))",
-            "  },",
-            "  null,",
-            "  2",
-            ");"
+            "};"
           ]
         }
       },
