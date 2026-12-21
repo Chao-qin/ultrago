@@ -134,6 +134,54 @@
       "onFail": "escalate"
     },
     {
+      "goal": "组装并校验可写入 SchemaRecord 的店铺 profile 产出",
+      "page": "shop",
+      "gate": {
+        "all": [
+          "contactReady"
+        ]
+      },
+      "action": {
+        "method": "local.eval",
+        "params": {
+          "code": [
+            "const unwrap = (r) => {",
+            "  const v = r ? r.value : null;",
+            "  return v && typeof v === 'object' && Object.prototype.hasOwnProperty.call(v, 'value') ? v.value : v;",
+            "};",
+            "const byGoal = (prefix) => {",
+            "  const hit = [...results].reverse().find((r) => r && typeof r.goal === 'string' && r.goal.startsWith(prefix));",
+            "  if (!hit) throw new Error('missing upstream step: ' + prefix);",
+            "  return unwrap(hit);",
+            "};",
+            "const identity = byGoal('采集店铺身份资料');",
+            "if (!identity || typeof identity !== 'object') throw new Error('invalid shop identity result');",
+            "const contact = byGoal('返回合并后的店铺 profile 结果');",
+            "if (!contact || typeof contact !== 'object') throw new Error('invalid shop contact result');",
+            "const profile = {",
+            "  shopId: identity.shopId,",
+            "  shopName: identity.shopName,",
+            "  status: identity.status,",
+            "  sourceUrl: identity.sourceUrl,",
+            "  capturedAt: identity.capturedAt,",
+            "};",
+            "for (const key of ['shopType', 'openedAt']) {",
+            "  if (typeof identity[key] === 'string' && identity[key]) profile[key] = identity[key];",
+            "}",
+            "if (typeof contact.serviceMobile === 'string' && contact.serviceMobile) profile.serviceMobile = contact.serviceMobile;",
+            "if (!profile.shopId || !profile.shopName || !profile.status || !profile.sourceUrl || !profile.capturedAt) {",
+            "  throw new Error('incomplete shop profile: missing required field');",
+            "}",
+            "return profile;"
+          ]
+        }
+      },
+      "verify": {
+        "actionSucceeded": true
+      },
+      "onFail": "escalate"
+    },
+    {
       "goal": "关闭本次采集创建的工作 tab，窗口随最后一个 tab 一并关闭",
       "page": "shop",
       "gate": {
