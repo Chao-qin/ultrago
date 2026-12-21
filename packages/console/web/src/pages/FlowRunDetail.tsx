@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useParams, Link, useSearchParams } from "react-router-dom";
+import { useParams, Link, useSearchParams, useLocation } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Drawer, Space, Spin, Tag, Tooltip, Typography, message } from "antd";
 import {
-  ArrowLeftOutlined,
   CalendarOutlined,
   ClockCircleOutlined,
   CloseOutlined,
@@ -24,6 +23,8 @@ import { ErrorState } from '../components/EmptyState';
 import { ContentView } from '../components/content-view';
 import { BranchConditions, FlowRunDiagnosisPanel, PhaseTimings, RunErrorNote } from '../components/flow-run-summary';
 import { deriveFlowDiagnostics, diagnosticRun } from '../lib/flow-diagnostics';
+import { DetailHeader, DetailId } from '../components/detail-header';
+import { useBackTo } from '../lib/use-back-to';
 
 const NODE_STATUS_COLOR: Record<string, string> = {
   pending: "default",
@@ -74,15 +75,19 @@ const LIVE_STATUSES = ["running", "ready", "pending"];
 /** List of runs for a flow (or all flows), used from the editor's toolbar. */
 export function FlowRuns() {
   const [search] = useSearchParams();
+  const location = useLocation();
   const flowId = search.get("flowId") ?? undefined;
   const runs = useQuery({ queryKey: ["flow-runs", flowId], queryFn: () => api.listFlowRuns(flowId), refetchInterval: 3000 });
+  // 详情页的返回能带着这里的筛选回来；「流程」这一维在 URL 上，不是组件状态。
+  const backTo = `${location.pathname}${location.search}`;
+  const flowName = (runs.data ?? []).find((run) => run.flow?.name)?.flow?.name;
 
   const columns = [
     {
       title: "运行",
       dataIndex: "id",
       render: (id: string, run: FlowRunRow) => (
-        <Link to={`/flow-runs/${id}`}>
+        <Link to={`/flow-runs/${id}`} state={{ backTo }}>
           <Typography.Text code>{id.slice(0, 8)}</Typography.Text> {run.flow?.name}
         </Link>
       ),
@@ -94,9 +99,18 @@ export function FlowRuns() {
   ];
 
   return (
-    <PageShell title="流程运行" subtitle="查看流程执行状态、耗时与诊断详情">
+    <PageShell
+      title="流程运行"
+      subtitle="查看流程执行状态、耗时与诊断详情"
+      filters={flowId ? (
+        <>
+          <span className="console-filter-note">仅显示流程 <strong>{flowName ?? flowId.slice(0, 8)}</strong> 的运行</span>
+          <Link className="console-filter-link" to="/flow-runs">查看全部运行</Link>
+        </>
+      ) : undefined}
+    >
       <PageTable rowKey="id" size="middle" query={runs} dataSource={runs.data ?? []} columns={columns} pagination={false}
-        empty={{ title: '还没有运行记录', description: '执行流程后，可以在这里查看运行进度和诊断结果。' }} />
+        empty={{ title: flowId ? '这个流程还没有运行记录' : '还没有运行记录', description: '执行流程后，可以在这里查看运行进度和诊断结果。' }} />
     </PageShell>
   );
 }
@@ -161,6 +175,11 @@ export function FlowRunDetail() {
   // 下面那个「把选中项滚进可视区」的 effect 要用它，而 hook 不能排在 return 之后。
   const effectiveSelectedId = selectedNodeId ?? (safeRun ? pickDefaultNode(nodes, safeRun.failedNodeId)?.id ?? null : null);
 
+  // 返回永远是一个真实页面，不是 history 里往前退一格：直接打开链接时 nav(-1)
+  // 会退出应用，而这条运行的父级是流程运行列表。列表带过来的 `state.backTo`
+  // （保留了它自己的筛选）优先。
+  const backTo = useBackTo(safeRun?.flowId ? `/flow-runs?flowId=${safeRun.flowId}` : '/flow-runs');
+
   const listRef = useRef<HTMLDivElement>(null);
   /**
    * 时间线现在是内部滚动的：12 个节点时，默认选中的那个失败节点很可能不在可视
@@ -188,16 +207,33 @@ export function FlowRunDetail() {
 
   return (
     <div className="frd-page">
-      {/* ── Hero 状态横幅 ──────────────────────────────────────── */}
-      {/* 这里原本还有一层 radial-gradient 的「光晕」，但它是个固定尺寸的椭圆，
-          压在 87px 高的横幅上会露出可见的边缘 —— 读起来像渲染坏了，而不是装饰。
-          顶栏里唯一该有颜色的东西是状态徽章。 */}
-      <header className="frd-hero" style={{ ['--tone' as string]: tone.color }}>
-        <div className="frd-hero-row frd-hero-top">
-          <Link to={`/flows/${safeRun.flowId}`} className="frd-back">
-            <ArrowLeftOutlined /> {safeRun.flow?.name ?? "流程"}
-          </Link>
-          <Space size={8}>
+      {/* ── 详情页头 ─────────────────────────────────────────────
+          原来这里是一张自己手搓的 Hero：第一行「← 流程名」的链接指向流程编辑器
+          （于是从运行列表进来再点返回，回到的是编辑器，永远回不到列表），标题
+          与 id 叠在第二行，事实与状态挤在第三行最右侧。现在交给统一的
+          DetailHeader：返回写明目的地，身份区只放标题 + 状态 + id，事实单独一行。
+          标题不再重复面包屑里的名字——面包屑给位置，这里给身份。 */}
+      <DetailHeader
+        back={{ label: '流程运行', to: backTo }}
+        eyebrow="FLOW RUN"
+        title={safeRun.flow?.name ?? '流程运行'}
+        subtitle={<DetailId id={id} />}
+        status={(
+          <span className="detail-hero-status" style={{ ['--tone' as string]: tone.color }}>
+            <span className={`frd-status-pulse${LIVE_STATUSES.includes(safeRun.status) ? ' is-live' : ''}`} />
+            <span className="frd-status-text">{tone.label}</span>
+          </span>
+        )}
+        meta={[
+          { icon: <PlayCircleOutlined />, label: '触发', value: safeRun.trigger },
+          { icon: <CalendarOutlined />, label: '开始', value: dayjs(safeRun.queuedAt).format('MM-DD HH:mm:ss') },
+          { icon: <ClockCircleOutlined />, label: '耗时', value: formatDuration(safeRun.durationMs) },
+        ]}
+        actions={(
+          <>
+            <Link to={`/flows/${safeRun.flowId}`}>
+              <Button size="small">打开流程</Button>
+            </Link>
             {safeRun.failedNodeId && (
               <Link to={`/flows/${safeRun.flowId}?node=${encodeURIComponent(safeRun.failedNodeId)}&tab=io`}>
                 <Button size="small" icon={<EditOutlined />}>编辑失败节点</Button>
@@ -208,33 +244,9 @@ export function FlowRunDetail() {
                 {safeRun.status === 'cancelled' ? '重试终止节点' : '取消运行'}
               </Button>
             )}
-          </Space>
-        </div>
-
-        <div className="frd-hero-row frd-hero-main">
-          <div className="frd-hero-title-block">
-            <h1 className="frd-hero-title">{safeRun.flow?.name ?? "流程运行"}</h1>
-            <Typography.Text className="frd-hero-id" code>{id}</Typography.Text>
-          </div>
-          <div className="frd-hero-stats-inline">
-            <span className="frd-stat-inline">
-              <PlayCircleOutlined /> <b>{safeRun.trigger}</b>
-            </span>
-            <span className="frd-stat-sep" />
-            <span className="frd-stat-inline">
-              <CalendarOutlined /> <b>{dayjs(safeRun.queuedAt).format("MM-DD HH:mm:ss")}</b>
-            </span>
-            <span className="frd-stat-sep" />
-            <span className="frd-stat-inline">
-              <ClockCircleOutlined /> <b>{formatDuration(safeRun.durationMs)}</b>
-            </span>
-          </div>
-          <div className="frd-hero-status">
-            <span className={`frd-status-pulse${LIVE_STATUSES.includes(safeRun.status) ? ' is-live' : ''}`} />
-            <span className="frd-status-text">{tone.label}</span>
-          </div>
-        </div>
-      </header>
+          </>
+        )}
+      />
 
       {/* ── 流程产出 ───────────────────────────────────────────────
           它从页面最底部搬到了这里。理由很实在：实测 3 种状态 × 3 种视口共 6 次，
@@ -323,7 +335,7 @@ export function FlowRunDetail() {
                         <div className="frd-tl-card-actions">
                           {node.runId && (
                             <Tooltip title="每个 book 节点都是一条真实的 Run，步骤历史与投递都在那里">
-                              <Link to={`/runs/${node.runId}`} onClick={(e) => e.stopPropagation()}>
+                              <Link to={`/runs/${node.runId}`} state={{ backTo: `/flow-runs/${id}` }} onClick={(e) => e.stopPropagation()}>
                                 <Button size="small" type="link" style={{ padding: 0 }}>查看 Run →</Button>
                               </Link>
                             </Tooltip>

@@ -14,8 +14,6 @@
 .run-state-metrics strong { grid-column: 1 / -1; color: var(--c-ink-1); font-size: 27px; line-height: 1.2; letter-spacing: -.5px; font-variant-numeric: tabular-nums; }
 .run-state-metrics small { color: var(--c-ink-3); font-size: 14px; font-weight: 400; }
 .run-detail-workspace { max-width: 1600px; }
-.run-detail-workspace .console-detail-intro { padding: 6px 0 0; border: 0; background: transparent; }
-.run-detail-workspace .console-detail-path { margin-bottom: 2px; }
 .run-context-rail { min-width: 0; border: 1px solid var(--c-line); border-radius: 12px; background: var(--c-surface); overflow: hidden; }
 .run-context-rail > summary { display: flex; align-items: center; gap: 18px; padding: 16px 20px; list-style: none; cursor: pointer; color: var(--c-ink-2); font-size: 11px; }
 .run-context-rail > summary::-webkit-details-marker { display: none; }
