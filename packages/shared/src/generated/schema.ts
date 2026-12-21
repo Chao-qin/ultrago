@@ -585,8 +585,110 @@ export const BOOK_OUTPUT_SCHEMAS = {
   } as ParamSchemaFragment | null,
   "doudian-category-schema": null as ParamSchemaFragment | null,
   "doudian-freight-templates": {
-    "type": "string",
-    "minLength": 1
+    "type": "object",
+    "required": [
+      "source",
+      "capturedAt",
+      "stats",
+      "templates"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "source": {
+        "type": "string",
+        "minLength": 1,
+        "description": "采集来源说明。"
+      },
+      "capturedAt": {
+        "type": "string",
+        "minLength": 1,
+        "description": "ISO-8601 采集时间。"
+      },
+      "stats": {
+        "type": "object",
+        "required": [
+          "totalCards",
+          "userTemplates",
+          "systemTemplates"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "totalCards": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "userTemplates": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "systemTemplates": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "templates": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "templateId",
+            "name",
+            "shipFrom",
+            "freightType",
+            "boundProductCount",
+            "lastModified",
+            "isSystemTemplate",
+            "isReadOnly"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "templateId": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "抖店运费模板 ID；系统模板为 null，用户模板必须是字符串数字。"
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "shipFrom": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "freightType": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "boundProductCount": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "lastModified": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "isSystemTemplate": {
+              "type": "boolean"
+            },
+            "isReadOnly": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    }
   } as ParamSchemaFragment | null,
   "doudian-image-text-publish": {
     "type": "object",

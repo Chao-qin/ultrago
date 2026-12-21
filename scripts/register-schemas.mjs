@@ -103,6 +103,14 @@ const SCHEMAS = [
     description: "抖店店铺资料快照；不含完整证件号和证件照片",
   },
   {
+    file: ".claude/skills/product-preprocess/doudian-freight-templates.schema.json",
+    name: "doudian-freight-templates",
+    version: 1,
+    kind: "entity",
+    entity: "shop",
+    description: "抖店运费模板快照；系统模板 templateId 为 null，用户模板带真实 ID",
+  },
+  {
     file: ".claude/skills/product-preprocess/doudian-category-tree.schema.json",
     name: "doudian-category-tree",
     // @2：dd48965 把形状从「顶层就是 cid 字典」改为包了 {source,endpoint,capturedAt,

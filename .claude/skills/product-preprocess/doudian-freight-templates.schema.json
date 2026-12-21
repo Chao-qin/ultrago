@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://bcp.local/schemas/doudian-freight-templates.schema.json",
+  "title": "Doudian freight templates",
+  "description": "抖店商家后台「订单发货 / 物流工具 / 运费模板」页面快照。系统模板允许 templateId 为 null；用户模板必须有 templateId。",
+  "type": "object",
+  "required": ["source", "capturedAt", "stats", "templates"],
+  "additionalProperties": false,
+  "properties": {
+    "source": {
+      "type": "string",
+      "minLength": 1,
+      "description": "采集来源说明。"
+    },
+    "capturedAt": {
+      "type": "string",
+      "minLength": 1,
+      "description": "ISO-8601 采集时间。"
+    },
+    "stats": {
+      "type": "object",
+      "required": ["totalCards", "userTemplates", "systemTemplates"],
+      "additionalProperties": false,
+      "properties": {
+        "totalCards": { "type": "integer", "minimum": 0 },
+        "userTemplates": { "type": "integer", "minimum": 0 },
+        "systemTemplates": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "templates": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "templateId",
+          "name",
+          "shipFrom",
+          "freightType",
+          "boundProductCount",
+          "lastModified",
+          "isSystemTemplate",
+          "isReadOnly"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "templateId": {
+            "type": ["string", "null"],
+            "description": "抖店运费模板 ID；系统模板为 null，用户模板必须是字符串数字。"
+          },
+          "name": { "type": "string", "minLength": 1 },
+          "shipFrom": { "type": ["string", "null"] },
+          "freightType": { "type": ["string", "null"] },
+          "boundProductCount": { "type": ["integer", "null"], "minimum": 0 },
+          "lastModified": { "type": ["string", "null"] },
+          "isSystemTemplate": { "type": "boolean" },
+          "isReadOnly": { "type": "boolean" }
+        }
+      }
+    }
+  }
+}
