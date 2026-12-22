@@ -1604,6 +1604,24 @@ class LLM预算装饰器归属Tests(unittest.TestCase):
         self.assertNotIn("llm_budget_seconds", captured,
                          "装饰器要把它吃掉，不能透传给内层函数")
 
+    def test_llm_model关键字覆盖两档且在调用后恢复(self):
+        """flow 的 model 入参要能同时管住 default 与 strong（含带图链路）。
+
+        它也必须是本次运行的作用域：泄漏到下一次调用，等于把用户明示的模型
+        静默带到了别的运行上。
+        """
+        seen = {}
+
+        def fake_inner(*args, **kwargs):
+            seen["during"] = (product_builder._model_for("default"), product_builder._model_for("strong"))
+            return {"ok": True}
+
+        wrapped = product_builder._with_llm_budget(fake_inner)
+        previous = product_builder._LLM_MODEL_OVERRIDE
+        wrapped(raw={}, llm_model="gpt-5.6-terra", no_llm=True, llm_budget_seconds=None)
+        self.assertEqual(seen["during"], ("gpt-5.6-terra", "gpt-5.6-terra"))
+        self.assertEqual(product_builder._LLM_MODEL_OVERRIDE, previous, "调用结束后必须恢复")
+
 
 class 候选名匹配放宽空白Tests(unittest.TestCase):
     """模型回的名字要能对回候选集，否则「选对了」会被当成「没选出来」。

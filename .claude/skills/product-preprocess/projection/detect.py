@@ -52,9 +52,10 @@ _SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 if _SCRIPTS.is_dir():
     sys.path.insert(0, str(_SCRIPTS))
 try:
-    from llm_client import ask_llm  # type: ignore[import-not-found]
+    from llm_client import ask_llm, resolve_model  # type: ignore[import-not-found]
 except ImportError:  # pragma: no cover — scripts/ 不在时退回本文件的实现
     ask_llm = None  # type: ignore[assignment]
+    resolve_model = None  # type: ignore[assignment]
 try:
     # 送模型前的压缩。放在 scripts/ 而不是本模块，因为类目那条路（走 llm_client）
     # 要共用同一套策略 —— 两份实现迟早分叉，而分叉的症状是"文案那条图更小、图片
@@ -200,7 +201,12 @@ def _run_detector(prompt: str, image: ImageInput | None = None) -> str:
         content = [{"type": "text", "text": prompt},
                    {"type": "image_url",
                     "image_url": {"url": f"data:{mime};base64,{b64}"}}]
-    body = json.dumps({"model": MODEL, "stream": False,
+    # 图片检测走自己的请求路径，但模型选择要和文案/类目同一条规则：首选值
+    # 不在网关模型表里时按回退链挑一个可用档，而不是每一发都 404。
+    model = MODEL
+    if resolve_model is not None:
+        model, _reason = resolve_model(MODEL)
+    body = json.dumps({"model": model, "stream": False,
                        "temperature": 0, "reasoning_effort": "none",
                        "messages": [{"role": "user", "content": content}]},
                       ensure_ascii=False).encode()
@@ -230,7 +236,7 @@ def _run_detector(prompt: str, image: ImageInput | None = None) -> str:
             except Exception:  # noqa: BLE001 — 读不到就算了，不能因此换个错误抛出去
                 pass
             raise DetectorUnavailable(
-                f"LLM 网关拒绝了请求 (HTTP {exc.code}, model={MODEL})：{detail}") from exc
+                f"LLM 网关拒绝了请求 (HTTP {exc.code}, model={model})：{detail}") from exc
         except urllib.error.URLError as exc:
             raise DetectorUnavailable(
                 f"LLM 网关不可达 ({LOCAL_HOST})：{exc}。它由 pnpm start 拉起。") from exc
@@ -244,7 +250,7 @@ def _run_detector(prompt: str, image: ImageInput | None = None) -> str:
     choices = (payload or {}).get("choices") or [{}]
     text = (choices[0].get("message") or {}).get("content") or ""
     if not text.strip():
-        raise DetectorUnavailable(f"LLM 网关没产出内容, model={MODEL}")
+        raise DetectorUnavailable(f"LLM 网关没产出内容, model={model}")
     return text
 
 

@@ -92,6 +92,10 @@ CATEGORY_VOTES = int(os.environ.get("BCP_CATEGORY_VOTES", "1"))
 DEFAULT_LLM_BUDGET_S = int(os.environ['BCP_LLM_BUDGET']) if os.environ.get('BCP_LLM_BUDGET') else None
 DEFAULT_LLM_CALL_TIMEOUT_S = int(os.environ.get("BCP_LLM_TIMEOUT", "240"))
 _LLM_DEADLINE: float | None = None
+# 本次运行显式指定的模型（flow 的 `model` 入参）。与 _LLM_DEADLINE 同一个
+# 思路：调用点太多，逐层透传只会多出十几次同样的形参；装饰器在入口设置、
+# finally 恢复，_ask_llm 读一次即可。
+_LLM_MODEL_OVERRIDE: str | None = None
 
 
 @contextmanager
@@ -121,8 +125,8 @@ def _model_for(tier: str) -> str | None:
     `BCP_LLM_MODEL_STRONG` 指定强档,再用 eval/eval_category.py 实测再定。
     """
     if tier == "strong":
-        return os.environ.get("BCP_LLM_MODEL_STRONG") or None
-    return None
+        return _LLM_MODEL_OVERRIDE or os.environ.get("BCP_LLM_MODEL_STRONG") or None
+    return _LLM_MODEL_OVERRIDE or None
 
 
 def _ask_llm(prompt: str, *, context=None, tier: str = "default",
@@ -158,6 +162,9 @@ def _with_llm_budget(function):
     @functools.wraps(function)
     def wrapped(*args, **kwargs):
         seconds = kwargs.pop("llm_budget_seconds", DEFAULT_LLM_BUDGET_S)
+        global _LLM_MODEL_OVERRIDE
+        previous_model = _LLM_MODEL_OVERRIDE
+        _LLM_MODEL_OVERRIDE = (kwargs.pop("llm_model", None) or "").strip() or None
         timings = PhaseTimings(clock=kwargs.pop('_phase_clock', None))
         kwargs['_phase_timings'] = timings
         if seconds is None:
@@ -175,6 +182,8 @@ def _with_llm_budget(function):
             except Exception:
                 pass
             raise
+        finally:
+            _LLM_MODEL_OVERRIDE = previous_model
         timings.finish_stage()
         result['phase_timings'] = timings.snapshot()
         return result
@@ -1813,6 +1822,9 @@ def build_doudian_product(
       console_url:       console base URL(默认 CONSOLE_URL 环境变量)
       no_project:        True 跳过 projection；图片仍会作为内存资产上传。
       llm_budget_seconds: 可选的显式总时限；默认按实际工作分配，BCP_LLM_BUDGET 可设置总时限。
+      llm_model:         本次运行显式指定的网关模型 id（flow 的 `model` 入参）。
+                           覆盖两档（含类目/带图），且优先于 BCP_LLM_MODEL_STRONG；
+                           空/None 时沿用各档原有的环境变量与默认值。
        download_images:   True 时把图片下载、裁剪、检测和上传全部留在内存；False 时
                            跳过图片资产链路。
         crop_main_images:   True 时为每张主图生成中心 1:1 内存裁剪副本。

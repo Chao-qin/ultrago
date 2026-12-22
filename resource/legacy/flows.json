@@ -521,6 +521,15 @@
                       }
                     }
                   }
+                },
+                {
+                  "name": "model",
+                  "portId": "p-model",
+                  "required": false,
+                  "description": "可选：本次运行使用的网关模型 id（网关 /v1/models 里的，例如 gpt-5.6-terra）。留空则由脚本按网关模型表自动选择。",
+                  "schema": {
+                    "type": "string"
+                  }
                 }
               ]
             }
@@ -569,6 +578,9 @@
                         "minimum": 1
                       }
                     }
+                  },
+                  "model": {
+                    "type": "string"
                   }
                 }
               },
@@ -764,6 +776,14 @@
             "target": "flowOutput-result",
             "targetHandle": "value",
             "kind": "data"
+          },
+          {
+            "id": "edge-model-script-preprocess",
+            "source": "flowInput-gms8k1",
+            "sourceHandle": "p-model",
+            "target": "script-preprocess",
+            "targetHandle": "model",
+            "kind": "data"
           }
         ]
       }
@@ -861,6 +881,15 @@
                         "minimum": 1
                       }
                     }
+                  }
+                },
+                {
+                  "name": "model",
+                  "portId": "p-model",
+                  "required": false,
+                  "description": "可选：本次运行使用的网关模型 id（网关 /v1/models 里的，例如 gpt-5.6-terra）。留空则由脚本按网关模型表自动选择。",
+                  "schema": {
+                    "type": "string"
                   }
                 }
               ]
@@ -1114,6 +1143,9 @@
                         "minimum": 1
                       }
                     }
+                  },
+                  "model": {
+                    "type": "string"
                   }
                 }
               },
@@ -3081,6 +3113,14 @@
             "target": "flow-output",
             "targetHandle": "value",
             "kind": "data"
+          },
+          {
+            "id": "edge-model-script-preprocess",
+            "source": "flow-input",
+            "sourceHandle": "p-model",
+            "target": "script-preprocess",
+            "targetHandle": "model",
+            "kind": "data"
           }
         ]
       }
@@ -3335,6 +3375,15 @@
                     "name": "product-preprocess-config",
                     "version": 2
                   }
+                },
+                {
+                  "name": "model",
+                  "portId": "p-model",
+                  "required": false,
+                  "description": "可选：本次运行使用的网关模型 id（网关 /v1/models 里的，例如 gpt-5.6-terra）。留空则由脚本按网关模型表自动选择。",
+                  "schema": {
+                    "type": "string"
+                  }
                 }
               ]
             },
@@ -3468,6 +3517,9 @@
                       "name": "product-preprocess-config",
                       "version": 2
                     }
+                  },
+                  "model": {
+                    "type": "string"
                   }
                 }
               },
@@ -3823,6 +3875,14 @@
             "target": "flow-output",
             "targetHandle": "value",
             "kind": "data"
+          },
+          {
+            "id": "edge-model-script-preprocess",
+            "source": "flow-input",
+            "sourceHandle": "p-model",
+            "target": "script-preprocess",
+            "targetHandle": "model",
+            "kind": "data"
           }
         ]
       }
@@ -3943,6 +4003,15 @@
                     "name": "product-preprocess-config",
                     "version": 2
                   }
+                },
+                {
+                  "name": "model",
+                  "portId": "p-model",
+                  "required": false,
+                  "description": "可选：本次运行使用的网关模型 id（网关 /v1/models 里的，例如 gpt-5.6-terra）。留空则由脚本按网关模型表自动选择。",
+                  "schema": {
+                    "type": "string"
+                  }
                 }
               ]
             },
@@ -4030,6 +4099,9 @@
                       "name": "product-preprocess-config",
                       "version": 2
                     }
+                  },
+                  "model": {
+                    "type": "string"
                   }
                 }
               },
@@ -4403,6 +4475,14 @@
             "sourceHandle": "output",
             "target": "flow-business-outcome",
             "targetHandle": "value",
+            "kind": "data"
+          },
+          {
+            "id": "edge-model-script-preprocess",
+            "source": "flow-input",
+            "sourceHandle": "p-model",
+            "target": "script-preprocess",
+            "targetHandle": "model",
             "kind": "data"
           }
         ]

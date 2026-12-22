@@ -38,7 +38,7 @@ def decode_request(raw_input):
     if not isinstance(request, dict):
         raise ValueError("stdin 顶层必须是 JSON object")
 
-    unknown_fields = set(request) - {"raw", "profile", "mode", "category", "persist", "preprocessConfig"}
+    unknown_fields = set(request) - {"raw", "profile", "mode", "category", "persist", "preprocessConfig", "model"}
     if unknown_fields:
         raise ValueError(f"入参含未知字段: {', '.join(sorted(unknown_fields))}")
 
@@ -63,8 +63,23 @@ def decode_request(raw_input):
         "mode": mode,
         "category_leaf_id": category_leaf_id,
         "preprocess_config": preprocess_config,
+        "model": decode_model(request.get("model")),
         "persist_path": resolve_persist_path(request.get("persist")),
     }
+
+
+def decode_model(value):
+    """可选的网关模型 id。留空 = 用脚本默认档（并允许按网关模型表回退）。"""
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ValueError("model 必须是网关 /v1/models 里的 id 字符串")
+    model = value.strip()
+    if not model:
+        return None
+    if len(model) > 160:
+        raise ValueError("model 过长（最多 160 字符）")
+    return model
 
 
 def decode_preprocess_config(value, profile=None):
@@ -170,6 +185,7 @@ def process_product(request):
         console_url=CONSOLE_URL,
         download_images=True,
         config=decoded.get("preprocess_config"),
+        llm_model=decoded.get("model"),
     )
     return build_output(result, decoded["mode"])
 
