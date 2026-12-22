@@ -2669,3 +2669,236 @@ html[data-theme="light"] .status-pill {
   .frd-tl-scroll, .frd-detail-body { overflow: visible !important; }
   .frd-timeline, .frd-detail, .frd-overview-result, .frd-overview-facts { box-shadow: none !important; }
 }
+
+/* ── FlowRunDetail 可读性收口 ─────────────────────────────────────
+   1) 头部状态同时交代「执行结果」与需要留意的「业务结果」，避免绿色成功
+      徽章盖过待补资料；2) 时间线节点不再默认展开阶段耗时/分支明细，
+      选中节点后右侧面板已有完整明细；3) 产出卡片收紧，契约提示留在标签
+      tooltip 里，不再在每个运行上铺一条黄色横幅。 */
+.frd-tl-item { padding: 10px 0; }
+.frd-tl-card-actions { margin-top: 4px; }
+.frd-tl-desc { margin-top: 2px; }
+.frd-timeline-card { padding: 4px 18px 6px; }
+.frd-output-head { padding: 10px 16px; }
+.frd-output-body { padding: 10px 16px 12px; }
+.frd-output-file { padding: 8px 10px; }
+.detail-hero-status { flex-wrap: wrap; max-width: 100%; }
+.frd-hero-business {
+  margin-left: 2px;
+  padding: 1px 7px;
+  font-size: 10px;
+  line-height: 1.5;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.frd-tl-extra-details {
+  margin-top: 4px;
+}
+.frd-tl-extra-details > summary {
+  cursor: pointer;
+  font-size: 11px;
+  color: var(--c-ink-3);
+  padding: 3px 0;
+  user-select: none;
+}
+.frd-tl-extra-details > summary:hover { color: var(--c-accent); }
+.frd-tl-extra-details[open] > summary { margin-bottom: 2px; }
+
+/* 「查看待补项」在诊断面板已显示时也要有可见反馈：滚动到右侧面板并
+   给待补卡片一圈短暂的高亮，否则按钮看起来毫无效果。 */
+.frd-diag-card.is-flash {
+  outline: 2px solid transparent;
+  outline-offset: 6px;
+  border-radius: 10px;
+  animation: frd-attention-flash 1.6s ease;
+}
+@keyframes frd-attention-flash {
+  0% { outline-color: transparent; }
+  18%, 55% { outline-color: color-mix(in srgb, var(--c-warn) 55%, transparent); }
+  100% { outline-color: transparent; }
+}
+
+/* ── FlowRunDetail 去冗余、收回空白 ─────────────────────────────
+   概览合并成一张横条卡（业务结论 + 执行事实，去掉装饰圆和双卡嵌套）；
+   产出从整行大卡收进头部元信息 + 抽屉；时间线把操作并入标题行、
+   不再内联展开耗时/分支明细；右栏只留结论或待办，不重复同一段话。 */
+.frd-page { gap: 8px; }
+.frd-page .detail-hero { padding: 10px 16px 10px; gap: 6px; }
+.frd-page .detail-hero-heading { gap: 2px; }
+.frd-page .detail-hero-title-row { gap: 10px; }
+.frd-page .detail-hero-subtitle { font-size: 11px; }
+.frd-page .detail-hero-meta { padding-top: 6px; }
+.frd-meta-link {
+  border: 0;
+  padding: 0;
+  background: none;
+  font: inherit;
+  font-weight: 600;
+  color: var(--c-accent);
+  cursor: pointer;
+}
+.frd-meta-link:hover { text-decoration: underline; }
+
+.frd-overview {
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  gap: 0;
+  background: var(--c-surface);
+  border: 1px solid var(--c-line);
+  border-radius: 12px;
+  box-shadow: 0 5px 18px rgba(32, 58, 94, .045);
+  overflow: hidden;
+}
+.frd-overview-result,
+.frd-overview-facts {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+}
+.frd-overview-result { padding: 12px 16px; align-items: center; }
+.frd-overview-result::after { display: none; }
+.frd-overview-result.is-warning { background: color-mix(in srgb, var(--c-warn) 5%, transparent); }
+.frd-overview-result.is-attention { background: color-mix(in srgb, var(--c-bad) 5%, transparent); }
+.frd-overview-icon { width: 30px; height: 30px; border-radius: 9px; font-size: 15px; }
+.frd-overview-copy { gap: 1px; }
+.frd-overview-copy strong { font-size: 14px; line-height: 1.35; }
+.frd-overview-desc { font-size: 11.5px; }
+.frd-overview-facts { border-left: 1px solid var(--c-line); padding: 8px 2px; }
+.frd-overview-facts::before { display: none; }
+.frd-overview-facts > div { padding: 0 12px; }
+.frd-overview-facts span { font-size: 10.5px; }
+.frd-overview-facts strong { font-size: 12.5px; margin-top: 2px; }
+.frd-overview-status { padding: 2px 8px; font-size: 10.5px; }
+
+.frd-timeline-head { padding: 0 2px 8px; }
+.frd-timeline-title { font-size: 15px; }
+.frd-timeline-card { padding: 2px 12px 4px; border-radius: 12px; }
+.frd-tl-list::before { top: 18px; bottom: 18px; }
+.frd-tl-item { padding: 6px 0; }
+.frd-tl-item + .frd-tl-item { border-top-color: color-mix(in srgb, var(--c-line) 70%, transparent); }
+.frd-tl-rail { padding-top: 8px; width: 26px; }
+.frd-tl-dot { width: 20px; height: 20px; font-size: 10px; }
+.frd-tl-card { margin: -6px -10px; padding: 6px 10px; }
+.frd-tl-card-head { gap: 8px; }
+.frd-tl-name { font-size: 12.5px; }
+.frd-tl-card-meta { gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.frd-tl-card-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 0;
+}
+.frd-tl-card-actions a,
+.frd-tl-link {
+  border: 0;
+  padding: 0;
+  background: none;
+  font: inherit;
+  font-size: 11px;
+  color: var(--c-accent);
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.frd-tl-card-actions a:hover,
+.frd-tl-link:hover { text-decoration: underline; }
+.frd-tl-desc { margin-top: 1px; font-size: 11px; line-height: 1.4; }
+.frd-tl-card-note { margin-top: 4px; }
+
+.frd-detail-shell .frd-detail-head { padding: 0 2px 8px; }
+.frd-detail-title { font-size: 15px; }
+.frd-detail-body { padding: 12px 14px; gap: 10px; }
+.frd-issue { padding: 10px 0; }
+.frd-diag-intro { margin-top: -2px; }
+.frd-output-drawer-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+@media (max-width: 800px) {
+  .frd-overview { grid-template-columns: 1fr; }
+  .frd-overview-facts { border-left: 0; border-top: 1px solid var(--c-line); }
+}
+
+/* 内容不撑满视口：卡片跟内容走，避免短流程时时间线/诊断面板内部出现大片空白。 */
+.frd-page { height: auto; min-height: 0; }
+.frd-main-grid { flex: none; align-items: start; }
+.frd-timeline-card { flex: none; }
+.frd-tl-scroll { overflow: visible; }
+.frd-detail-shell { min-height: 0; }
+.frd-detail-shell > .frd-detail { flex: none; }
+.frd-detail-body { overflow: visible; }
+
+/* ── FlowRunDetail 最终信息架构：业务结论只在顶部出现一次 ───────── */
+.frd-business-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  border: 1px solid var(--c-line);
+  border-radius: 12px;
+  background: var(--c-surface);
+  box-shadow: 0 5px 18px rgba(32, 58, 94, .045);
+  flex-shrink: 0;
+}
+.frd-business-bar.is-warning { background: color-mix(in srgb, var(--c-warn) 5%, var(--c-surface)); }
+.frd-business-bar.is-attention { background: color-mix(in srgb, var(--c-bad) 5%, var(--c-surface)); }
+.frd-business-icon {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  color: var(--c-accent);
+  background: color-mix(in srgb, var(--c-accent) 10%, transparent);
+  font-weight: 700;
+  font-size: 15px;
+}
+.frd-business-bar.is-warning .frd-business-icon { color: var(--c-warn); background: color-mix(in srgb, var(--c-warn) 12%, transparent); }
+.frd-business-bar.is-attention .frd-business-icon { color: var(--c-bad); background: color-mix(in srgb, var(--c-bad) 10%, transparent); }
+.frd-business-copy { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.frd-business-label { display: flex; align-items: center; gap: 8px; color: var(--c-ink-3); font-size: 11px; }
+.frd-business-copy strong { color: var(--c-ink-1); font-size: 14px; line-height: 1.35; overflow-wrap: anywhere; }
+.frd-business-desc { color: var(--c-ink-3); font-size: 11.5px; line-height: 1.5; overflow-wrap: anywhere; }
+
+.frd-tl-card { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.frd-tl-select {
+  flex: 1 1 220px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border: 0;
+  padding: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.frd-tl-select:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 2px; border-radius: 4px; }
+.frd-tl-card-state { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.frd-tl-card-actions { flex-shrink: 0; }
+.frd-tl-card-note { flex-basis: 100%; }
+
+.frd-diag-panel { flex: 0 0 auto; gap: 10px; }
+.frd-diag-clear {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--c-line);
+  border-radius: 10px;
+  background: var(--c-subtle);
+}
+.frd-diag-clear-icon { color: var(--c-ok); font-size: 16px; margin-top: 1px; }
+.frd-diag-clear strong { display: block; font-size: 13px; color: var(--c-ink-1); }
+.frd-diag-clear span { display: block; margin-top: 2px; font-size: 11.5px; color: var(--c-ink-3); line-height: 1.5; }
+.frd-diag-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--c-line);
+}
+.frd-detail-body { padding-bottom: 10px; }

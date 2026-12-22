@@ -45,10 +45,6 @@
   ],
   "channels": [
     {
-      "adapter": "opencode",
-      "model": "opencode/deepseek-v4.1-flash-free"
-    },
-    {
       "adapter": "openai",
       "baseUrl": "https://aihub.top",
       "apiKey": "env.AIHUB_API_KEY",

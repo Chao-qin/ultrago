@@ -1,5 +1,5 @@
 import { Space, Tag, Tooltip, Typography } from "antd";
-import { ExportOutlined, FileOutlined, WarningOutlined } from "@ant-design/icons";
+import { ExportOutlined, FileOutlined } from "@ant-design/icons";
 import dayjs from "dayjs";
 import { splitOutputProblems } from "@bcp/shared";
 import type { SchemaRecordRow } from "../lib/types";
@@ -58,20 +58,12 @@ export function PayloadView({ record, chrome = 'stacked' }: {
   chrome?: 'stacked' | 'artifact';
 }) {
   if (chrome === 'artifact') {
-    const notices = splitProblems(record.schemaErrors)?.notices ?? [];
-    return (
-      <>
-        {record.data !== null
-          ? <ContentView value={record.data} contentType={record.contentType} maxHeight={360} />
-          : <ArtifactFileRow record={record} />}
-        {notices.length > 0 && (
-          <p className='frd-output-notice'>
-            <WarningOutlined />
-            <span>有 {notices.length} 条契约约束未被校验器实现，这部分没有校验过 —— 既不代表通过，也不代表违反。</span>
-          </p>
-        )}
-      </>
-    );
+    // The contract verdict (including the unchecked-constraint notice details)
+    // lives in the header's `ContractTag` tooltip; repeating it as a full-width
+    // banner made every flow run's output card read as a warning.
+    return record.data !== null
+      ? <ContentView value={record.data} contentType={record.contentType} maxHeight={360} />
+      : <ArtifactFileRow record={record} />;
   }
   return (
     <>

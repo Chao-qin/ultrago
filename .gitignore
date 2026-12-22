@@ -90,6 +90,8 @@ packages/comfyui/ComfyUI/
 /resource/db/*-journal
 /resource/db/*-wal
 /resource/db/*-shm
+# Local SQLite database backups are machine-specific data too.
+/resource/db/console.db.bak-*
 
 # Local WeClaw recipient configuration
 packages/weclaw/config/user.json

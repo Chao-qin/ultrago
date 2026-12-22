@@ -10,7 +10,6 @@ import {
 } from '@ant-design/icons';
 import type { FlowRunRow } from '../lib/types';
 import { deriveFlowDiagnostics, exportFlowDiagnostics } from '../lib/flow-diagnostics';
-import { FLOW_STATUS_LABELS } from '../lib/flow-execution';
 import { ContentView } from './content-view';
 
 const PHASE_LABELS: Record<string, string> = {
@@ -221,68 +220,64 @@ function splitMissingIssue(item: string): { title: string; note: string | null; 
  *
  *  运行级错误不在这里渲染 —— 它挂在面板外层（见 FlowRunDetail 的 aside），
  *  否则失败的运行一旦把面板切到出错节点，错误就跟着消失了。 */
-export function FlowRunDiagnosisPanel({ model }: { model: DiagnosticsModel }) {
+export function FlowRunDiagnosisPanel({ model, highlight = false }: { model: DiagnosticsModel; highlight?: boolean }) {
   const { business, businessRunId, run, resumeNotice, snapshotAvailable } = model;
-  const businessTone = business ? (BUSINESS_TONE[business.level ?? 'info'] ?? BUSINESS_TONE.info) : null;
-  const BusinessIcon = businessTone?.icon ?? InfoCircleOutlined;
   const missing = business?.missingRequired ?? [];
+  const terminal = ['success', 'failed', 'escalated', 'cancelled'].includes(run.status);
+  const running = ['pending', 'running'].includes(run.status);
 
   return (
-    <div className='frd-diag-panel' role='region' aria-label='运行结果与诊断'>
-      {/* 业务结论横幅：整合标签 + 原因 */}
-      <div className='frd-diag-banner' style={{ ['--tone' as string]: businessTone?.color ?? 'var(--c-ink-3)' }}>
-        <BusinessIcon className='frd-diag-banner-icon' style={{ color: businessTone?.color }} />
-        <div className='frd-diag-banner-main'>
-          <div className='frd-diag-banner-row'>
-            <span className='frd-diag-banner-label'>业务结果</span>
-            <span className='frd-diag-banner-value'>
-              {business ? business.label ?? business.status : '业务结果尚未确定'}
-            </span>
+    <div className='frd-diag-panel' role='region' aria-label='运行诊断'>
+      {missing.length > 0 ? (
+        <div className={`frd-diag-card${highlight ? ' is-flash' : ''}`}>
+          <div className='frd-diag-top'>
+            <h3>待补充或确认</h3>
+            <span className='frd-badge frd-badge--warning'>影响发布</span>
           </div>
-          {business?.reason && <p className='frd-diag-banner-reason'>{business.reason}</p>}
+          <p className='frd-diag-intro'>
+            {terminal ? '以下问题解决后重新运行，流程才能继续。' : '以下条件满足后，流程才能继续。'}
+          </p>
+          <ol className='frd-issues'>
+            {missing.map((item, index) => {
+              const issue = splitMissingIssue(item);
+              return (
+                <li className='frd-issue' key={item}>
+                  <span className='frd-issue-num' aria-hidden='true'>{String(index + 1).padStart(2, '0')}</span>
+                  <div className='frd-issue-copy'>
+                    <strong>{issue.title}</strong>
+                    {issue.note && <p>{issue.note}</p>}
+                    {issue.code && <p><code>{issue.code}</code></p>}
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
         </div>
-      </div>
-
-      {business && <>
-        {missing.length > 0 && (
-          <div className='frd-diag-card'>
-            <div className='frd-diag-top'>
-              <h3>待补充或确认</h3>
-              <span className='frd-badge frd-badge--warning'>影响发布</span>
-            </div>
-            <p className='frd-diag-intro'>以下条件满足后，流程才能继续。</p>
-            <ol className='frd-issues'>
-              {missing.map((item, index) => {
-                const issue = splitMissingIssue(item);
-                return (
-                  <li className='frd-issue' key={item}>
-                    <span className='frd-issue-num' aria-hidden='true'>{String(index + 1).padStart(2, '0')}</span>
-                    <div className='frd-issue-copy'>
-                      <strong>{issue.title}</strong>
-                      {issue.note && <p>{issue.note}</p>}
-                      {issue.code && <p><code>{issue.code}</code></p>}
-                    </div>
-                  </li>
-                );
-              })}
-            </ol>
-            <p className='frd-hint'>ⓘ 技术状态表示流程是否正常结束；业务结果表示当前数据是否满足继续条件。</p>
+      ) : (
+        <div className='frd-diag-clear'>
+          <CheckCircleOutlined className='frd-diag-clear-icon' />
+          <div>
+            <strong>{running ? '流程仍在执行' : '没有需要补充或确认的事项'}</strong>
+            <span>{running ? '结果产生后，需要处理的内容会显示在这里。' : '业务结论已显示在页面顶部，可以继续查看执行过程或产出。'}</span>
           </div>
-        )}
+        </div>
+      )}
+
+      {business && (business.resourceId || business.resourceUrl || business.receiptUrl || businessRunId) && (
         <div className='frd-diag-links'>
           {business.resourceId && <span>关联资源：<code>{business.resourceId}</code></span>}
           {business.resourceUrl && <a href={business.resourceUrl} target='_blank' rel='noreferrer'>资源页面</a>}
           {business.receiptUrl && <a href={business.receiptUrl} target='_blank' rel='noreferrer'>业务回执</a>}
           {businessRunId && <Link to={`/runs/${encodeURIComponent(businessRunId)}`}>关联 Book 运行</Link>}
         </div>
-      </>}
+      )}
 
       {resumeNotice && <Alert type='warning' showIcon message={resumeNotice} />}
 
       {!snapshotAvailable && <p className='frd-muted'>运行快照不可用，无法还原分支判断。</p>}
 
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 'auto', paddingTop: 8, borderTop: '1px solid var(--c-line)' }}>
-        <span style={{ fontSize: 11, color: 'var(--c-ink-3)' }}>技术状态 {FLOW_STATUS_LABELS[run.status] ?? run.status}</span>
+      <div className='frd-diag-footer'>
+        <Button size='small' onClick={() => window.print()}>打印页面</Button>
         <Button size='small' icon={<DownloadOutlined />} onClick={() => {
           const archive = exportFlowDiagnostics(run);
           const url = URL.createObjectURL(new Blob([archive], { type: 'application/json;charset=utf-8' }));
