@@ -26,7 +26,7 @@ import type { ScriptLanguage } from "./script-skeleton.js";
 import { jsonSchemaToParamSpecs } from "./param-schema-bridge.js";
 import type { SchemaCitationInput } from "./schema-citation.js";
 
-export const FLOW_NODE_TYPES = ["flowInput", "book", "script", "transform", "branch", "merge", "map", "collect", "flow", "manual", "flowOutput"] as const;
+export const FLOW_NODE_TYPES = ["flowInput", "book", "script", "transform", "branch", "merge", "map", "collect", "flow", "flowOutput"] as const;
 export type FlowNodeType = (typeof FLOW_NODE_TYPES)[number];
 
 export const FLOW_NODE_TYPE_LABELS: Record<FlowNodeType, string> = {
@@ -39,7 +39,6 @@ export const FLOW_NODE_TYPE_LABELS: Record<FlowNodeType, string> = {
   map: "逐项处理",
   collect: "收集结果",
   flow: "子流程",
-  manual: "人工填写",
   flowOutput: "流程出参",
 };
 
@@ -67,7 +66,7 @@ export function isInstantNode(type: FlowNodeType): boolean {
  * ("a new type is acting until someone declares it instant, the safe default").
  * For a waiting node, acting is not the safe default — it is the deadlock.
  */
-export const WAITING_NODE_TYPES: readonly FlowNodeType[] = ["flow", "manual"];
+export const WAITING_NODE_TYPES: readonly FlowNodeType[] = ["flow"];
 
 export function isWaitingNode(type: FlowNodeType): boolean {
   return WAITING_NODE_TYPES.includes(type);
@@ -319,42 +318,6 @@ export interface SubflowNodeConfig {
 export const MAP_ITEM_PORT = "item";
 export const COLLECT_RESULT_PORT = "result";
 
-/** One field a `manual` node asks the operator to fill. For a dynamic form
- *  (read from upstream via `fieldsFrom`) the fields carry whatever metadata the
- *  producer put on them — the product-preprocess flow, for instance, emits
- *  `propertyId` / `hint` alongside the required name/options. */
-export interface ManualField {
-  name: string;
-  label?: string;
-  description?: string;
-  hint?: string;
-  type?: "string" | "text" | "number" | "boolean" | "json";
-  required?: boolean;
-  /** Non-empty turns the input into a select with exactly these values. */
-  options?: string[];
-  defaultValue?: unknown;
-  [key: string]: unknown;
-}
-
-/**
- * A node that pauses the run and waits for a person to fill a form in the
- * console, then continues with the submitted values.
- *
- * The field list is either declared statically on the node (`fields`) or read
- * from the node's input at run time (`fieldsFrom`, a `$`-path evaluated the
- * same way a branch operand is). Dynamic fields are what make one node usable
- * for products that each need different information: the upstream step says
- * what is missing for THIS item, and the form shows exactly that.
- */
-export interface ManualNodeConfig {
-  title?: string;
-  description?: string;
-  fields?: ManualField[];
-  /** e.g. `$.publication.missingFields`. Wins over `fields` when set. */
-  fieldsFrom?: string;
-  constants?: Record<string, unknown>;
-}
-
 export interface FlowInputNodeConfig {
   /** Declare the flow's parameters here, or cite the registry with
    *  `schemaRef`. A non-empty `params` wins when both are present, mirroring
@@ -404,7 +367,6 @@ export type FlowNodeConfig =
   | MapNodeConfig
   | CollectNodeConfig
   | SubflowNodeConfig
-  | ManualNodeConfig
   | FlowInputNodeConfig
   | FlowOutputNodeConfig
   | Record<string, never>;
@@ -451,7 +413,7 @@ export interface FlowGraph {
 export const EMPTY_GRAPH: FlowGraph = { nodes: [], edges: [] };
 
 export type FlowRunStatus = "pending" | "running" | "success" | "failed" | "cancelled" | "paused";
-export type FlowNodeRunStatus = "pending" | "ready" | "running" | "waiting" | "success" | "failed" | "skipped";
+export type FlowNodeRunStatus = "pending" | "ready" | "running" | "success" | "failed" | "skipped";
 
 export interface FlowProblem {
   /**
@@ -725,7 +687,7 @@ export const FLOW_NODE_GROUPS = [
     id: "control",
     label: "控制流",
     hint: "决定哪些节点跑、跑几次",
-    types: ["branch", "merge", "map", "collect", "flow", "manual"],
+    types: ["branch", "merge", "map", "collect", "flow"],
   },
   {
     id: "data",
@@ -755,5 +717,4 @@ export const FLOW_NODE_TYPE_HINTS: Record<FlowNodeType, string> = {
   map: "手上是一个数组，每一项都要跑一遍时用（配「收集结果」）",
   collect: "把「逐项处理」每一项的结果合成一个数组（必须配对）",
   flow: "把另一条流程整个当成一个节点用，出入参就是它的契约",
-  manual: "流程暂停，等人工填完表单再继续",
 };

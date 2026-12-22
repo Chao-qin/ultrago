@@ -5,12 +5,12 @@
  * Split out of FlowEditor.tsx — each one edits a different node's `config`,
  * and none of them is used anywhere but the inspector.
  */
-import { Button, Checkbox, Input, InputNumber, Modal, Space, Tag, Tooltip, Typography, theme } from "antd";
+import { Button, Input, InputNumber, Modal, Space, Tag, Tooltip, Typography, theme } from "antd";
 import { DeleteOutlined, PlusOutlined } from "@ant-design/icons";
 import { portTypeLabel } from "@bcp/shared";
 import type { ParamSchemaFragment, TransformOutput } from "@bcp/shared";
 import { BRANCH_OPERATORS, BRANCH_OPERATOR_LABELS, isUnaryBranchOperator, transformOutputKey } from "../lib/types";
-import type { BranchCase, BranchNodeConfig, FlowPort, ManualField, ManualNodeConfig, MergeNodeConfig, SchemaRow } from "../lib/types";
+import type { BranchCase, BranchNodeConfig, FlowPort, MergeNodeConfig, SchemaRow } from "../lib/types";
 import { mintPortId } from "../lib/flow-ports-client";
 import { ArrayItemTypeSelect, FieldTypeSelect, SchemaFieldMeta, isArrayField } from "./SchemaSelect";
 import { BcpSelect } from "./BcpSelect";
@@ -23,120 +23,6 @@ import { EnumValueInput, JsonValueInput } from './typed-value-input';
  *  arrives every binding looks unresolvable, and reporting that as a deleted
  *  book would put a false accusation on the card for the first second of every
  *  page load. Not knowing yet and knowing it is gone are different answers. */
-/**
- * A manual node's form definition: a title/instructions, optional dynamic field
- * source, and a static field list for the fixed case.
- *
- * "Fields from a path" is the mode products use: one flow serves every product,
- * and each product's upstream step names the fields THAT product is missing.
- * Those fields never exist at design time, so the form is defined by data.
- */
-export function ManualFieldsEditor({
-  config,
-  onChange,
-}: {
-  config: ManualNodeConfig;
-  onChange: (config: ManualNodeConfig) => void;
-}): JSX.Element {
-  const fields = config.fields ?? [];
-  const patchField = (index: number, next: Partial<ManualField>): void =>
-    onChange({ ...config, fields: fields.map((field, i) => (i === index ? { ...field, ...next } : field)) });
-  return (
-    <Space direction="vertical" size={10} style={{ width: "100%" }}>
-      <div>
-        <Typography.Text type="secondary">标题（运行详情里显示）</Typography.Text>
-        <Input
-          value={config.title ?? ""}
-          placeholder="例如：补齐缺失的必填信息"
-          onChange={(event) => onChange({ ...config, title: event.target.value || undefined })}
-        />
-      </div>
-      <div>
-        <Typography.Text type="secondary">说明</Typography.Text>
-        <Input.TextArea
-          autoSize={{ minRows: 1, maxRows: 4 }}
-          value={config.description ?? ""}
-          placeholder="告诉填写的人这些值会用到哪里"
-          onChange={(event) => onChange({ ...config, description: event.target.value || undefined })}
-        />
-      </div>
-      <div>
-        <Typography.Text type="secondary">字段来源路径（可选）</Typography.Text>
-        <Input
-          value={config.fieldsFrom ?? ""}
-          placeholder="$.publication.missingFields"
-          onChange={(event) => onChange({ ...config, fieldsFrom: event.target.value || undefined })}
-        />
-        <Typography.Text type="secondary" style={{ fontSize: 11 }}>
-          填了就从上游输入的这个路径（数组）读取本次要填的字段；留空用下面的固定字段。数组项形如 <code>{"{ name, label?, required?, options?, hint? }"}</code>。
-        </Typography.Text>
-      </div>
-      <div>
-        <Typography.Text type="secondary">固定字段</Typography.Text>
-        <Space direction="vertical" size={6} style={{ width: "100%", marginTop: 4 }}>
-          {fields.map((field, index) => (
-            <div key={`${field.name}-${index}`} style={{ display: "flex", flexDirection: "column", gap: 4, border: "1px solid var(--c-line, #e5e5e5)", borderRadius: 6, padding: 6 }}>
-              <Space size={4} wrap>
-                <Input
-                  size="small"
-                  style={{ width: 120 }}
-                  placeholder="字段名"
-                  value={field.name}
-                  status={field.name.trim() ? undefined : "error"}
-                  onChange={(event) => patchField(index, { name: event.target.value })}
-                />
-                <Input
-                  size="small"
-                  style={{ width: 110 }}
-                  placeholder="显示名"
-                  value={field.label ?? ""}
-                  onChange={(event) => patchField(index, { label: event.target.value || undefined })}
-                />
-                <Checkbox
-                  checked={!!field.required}
-                  onChange={(event) => patchField(index, { required: event.target.checked || undefined })}
-                >
-                  必填
-                </Checkbox>
-                <Button
-                  size="small"
-                  type="text"
-                  danger
-                  icon={<DeleteOutlined />}
-                  onClick={() => onChange({ ...config, fields: fields.filter((_, i) => i !== index) })}
-                />
-              </Space>
-              <Input
-                size="small"
-                placeholder="候选值，用逗号分隔（留空 = 自由文本）"
-                value={(field.options ?? []).join("，")}
-                onChange={(event) => {
-                  const options = event.target.value.split(/[,，]/).map((item) => item.trim()).filter(Boolean);
-                  patchField(index, { options: options.length ? options : undefined });
-                }}
-              />
-              <Input
-                size="small"
-                placeholder="提示（可选）"
-                value={field.hint ?? field.description ?? ""}
-                onChange={(event) => patchField(index, { hint: event.target.value || undefined })}
-              />
-            </div>
-          ))}
-          <Button
-            block
-            size="small"
-            icon={<PlusOutlined />}
-            onClick={() => onChange({ ...config, fields: [...fields, { name: `field${fields.length + 1}`, required: false }] })}
-          >
-            加一个字段
-          </Button>
-        </Space>
-      </div>
-    </Space>
-  );
-}
-
 /**
  * The cases of a branch, each one an output port.
  *

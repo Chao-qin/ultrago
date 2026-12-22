@@ -1,5 +1,5 @@
-import { bookOutputPorts, branchPorts, checkOutputConsumption, collectPorts, isAssignable, manualPorts, mapPorts, flowInputParams, flowInputPortId, mergePorts, paramsToInputPorts, parseParamSpecs, propagateRouterSchemas, resolveParamSchema, scriptInputPorts, subflowPorts, transformOutputKey } from "@bcp/shared";
-import type { BranchNodeConfig, ManualNodeConfig, MergeNodeConfig, ParamSchemaFragment, ParamSpec, ScriptNodeConfig } from "@bcp/shared";
+import { bookOutputPorts, branchPorts, checkOutputConsumption, collectPorts, isAssignable, mapPorts, flowInputParams, flowInputPortId, mergePorts, paramsToInputPorts, parseParamSpecs, propagateRouterSchemas, resolveParamSchema, scriptInputPorts, subflowPorts, transformOutputKey } from "@bcp/shared";
+import type { BranchNodeConfig, MergeNodeConfig, ParamSchemaFragment, ParamSpec, ScriptNodeConfig } from "@bcp/shared";
 import type { Connection } from "@xyflow/react";
 import type { FlowGraph, FlowNode, FlowPort, SchemaRow, BookWithSchedules } from "./types";
 
@@ -90,7 +90,6 @@ export function newNodeConfig(type: FlowNode["type"]): FlowNode["config"] {
   // connected to anything" shape this function exists to avoid.
   if (type === "branch") return { cases: [{ id: mintPortId(), left: "$", op: "isNotEmpty" }], otherwise: true } as FlowNode["config"];
   if (type === "merge") return { inputs: [{ id: mintPortId() }, { id: mintPortId() }] } as FlowNode["config"];
-  if (type === "manual") return { fields: [] } as FlowNode["config"];
   return {} as FlowNode["config"];
 }
 
@@ -260,8 +259,6 @@ function portsFor(
       return mapPorts(null);
     case "collect":
       return collectPorts(null);
-    case "manual":
-      return manualPorts(node.config as ManualNodeConfig);
     case "flow": {
       // The child flow's own contract, off the list the page already fetched —
       // same rule the server applies, different lookup, which is the whole
