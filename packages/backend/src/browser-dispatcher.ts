@@ -45,9 +45,19 @@ export class BrowserDispatcher {
     // 1688 采集 book failed at step 0 from a flow while the same book ran fine
     // when driven from an MCP session, because that session had called
     // use_browser).
-    const ready = this.ws.listInstances().filter((instance) => instance.ready);
+    const instances = this.ws.listInstances();
+    const ready = instances.filter((instance) => instance.ready);
     if (ready.length === 1) return ready[0].target;
-    throw browserError("target_required", "no browser target — call launch_browser / use_browser first (or wait for one to connect)", { retryable: false });
+    // A session that exists but has not finished its handshake is still the
+    // only candidate; ensureReady() below completes the handshake. Without
+    // this, a run started while the extension was re-registering got
+    // target_required even though the browser was connected a second later.
+    if (instances.length === 1) return instances[0].target;
+    throw browserError(
+      "target_required",
+      `no browser target (connected=${instances.length}, ready=${ready.length}) — call launch_browser / use_browser first (or wait for one to connect)`,
+      { retryable: false },
+    );
   }
 
   /** The ONLY path for ordinary browser RPCs. Ensures the target is ready
