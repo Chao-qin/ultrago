@@ -15,6 +15,7 @@
  * (also loopback).
  */
 import { randomUUID } from "node:crypto";
+import { errorText } from './error-text.js';
 import express, { type Request, type Response, type Router } from "express";
 import {
   isParamMap,
@@ -351,7 +352,7 @@ export class InternalRunner {
           if (run.status !== "cancelled") {
             run.status = "failed";
           }
-          run.error = e instanceof Error ? e.message : String(e);
+          run.error = errorText(e);
           run.finishedAt = Date.now();
           throw e;
         } finally {
@@ -560,7 +561,7 @@ export class InternalRunner {
       if (!isCleanup) {
         stepEntry.status = "failed";
         stepEntry.finishedAt = Date.now();
-        stepEntry.error = e instanceof Error ? e.message : String(e);
+        stepEntry.error = errorText(e);
       }
       throw e;
     }
