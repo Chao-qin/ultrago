@@ -2394,3 +2394,278 @@ html[data-theme="light"] .status-pill {
 
 .frd-overview-result.is-warning { background: linear-gradient(115deg, var(--c-surface, #fff) 55%, rgba(245, 166, 35, .08)); }
 .is-warning .frd-overview-icon { color: var(--c-warn); background: rgba(245, 166, 35, .12); }
+
+/* ── 运行详情对齐设计稿（flow-run-redesign）的细化样式 ───────────── */
+.frd-page .detail-hero-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  letter-spacing: .16em;
+}
+.frd-page .detail-hero-eyebrow::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--c-accent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--c-accent) 14%, transparent), 0 0 14px color-mix(in srgb, var(--c-accent) 35%, transparent);
+}
+.frd-run-id-label { color: var(--c-ink-3); font-size: 12px; }
+.frd-page .detail-hero-title { font-size: clamp(24px, 2vw, 30px); }
+.frd-overview-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--tone) 32%, transparent);
+  background: color-mix(in srgb, var(--tone) 10%, transparent);
+  color: var(--tone);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.frd-primary-action.ant-btn-primary {
+  border-color: var(--c-accent);
+  background: linear-gradient(135deg, var(--c-accent), color-mix(in srgb, var(--c-accent) 78%, #000));
+  box-shadow: 0 5px 14px color-mix(in srgb, var(--c-accent) 28%, transparent);
+  transition: transform .2s ease, box-shadow .2s ease, background .2s ease;
+}
+.frd-primary-action.ant-btn-primary:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 7px 18px color-mix(in srgb, var(--c-accent) 35%, transparent);
+}
+
+.frd-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 20px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+  background: color-mix(in srgb, var(--c-ok) 12%, transparent);
+  color: var(--c-ok);
+}
+.frd-badge-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  display: inline-block;
+}
+.frd-badge--warning { background: color-mix(in srgb, var(--c-warn) 12%, transparent); color: var(--c-warn); }
+.frd-badge--error { background: color-mix(in srgb, var(--c-bad) 12%, transparent); color: var(--c-bad); }
+.frd-badge--info { background: color-mix(in srgb, var(--c-info) 12%, transparent); color: var(--c-info); }
+
+.frd-overview-label { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.frd-overview-copy strong { font-size: 16px; line-height: 1.4; }
+.frd-overview-desc {
+  color: var(--c-ink-3);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+/* 时间线整体收进一张卡，与设计稿的 card.timeline 一致；节点仍保留独立卡片
+   便于点击选中与嵌入阶段耗时/分支明细。 */
+.frd-timeline {
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  overflow: visible;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.frd-timeline-head { padding: 0 2px 12px; }
+.frd-timeline-title { font-size: 17px; display: flex; align-items: center; gap: 9px; }
+.frd-timeline-title::before { vertical-align: 0; margin-right: 0; }
+.frd-timeline-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  padding: 4px 22px 8px;
+  background: var(--c-surface);
+  border: 1px solid var(--c-line);
+  border-radius: 15px;
+  box-shadow: 0 8px 25px rgba(38, 58, 97, .045);
+  overflow: hidden;
+}
+.frd-timeline-card::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 3px;
+  background: linear-gradient(90deg, var(--c-accent), color-mix(in srgb, var(--c-accent) 55%, transparent) 55%, transparent);
+  pointer-events: none;
+  z-index: 1;
+}
+.frd-tl-list::before { top: 25px; bottom: 25px; }
+.frd-tl-item { padding: 14px 0; }
+.frd-tl-item + .frd-tl-item { border-top: 1px solid var(--c-line); }
+.frd-tl-rail { padding-top: 11px; }
+.frd-tl-dot {
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  transition: transform .15s ease, box-shadow .15s ease;
+}
+.frd-tl-item.is-done .frd-tl-dot {
+  background: color-mix(in srgb, var(--c-ok) 15%, transparent);
+  color: var(--c-ok);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--c-ok) 10%, transparent);
+}
+.frd-tl-item.is-failed .frd-tl-dot,
+.frd-tl-item.is-running .frd-tl-dot,
+.frd-tl-item.is-active .frd-tl-dot { color: var(--c-surface); }
+.frd-tl-item.is-skipped .frd-tl-dot { color: var(--c-warn); }
+.frd-tl-card {
+  padding: 10px 12px;
+  margin: -10px -12px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: transparent;
+  box-shadow: none;
+}
+.frd-tl-card:hover {
+  border-color: color-mix(in srgb, var(--c-accent) 30%, transparent);
+  background: color-mix(in srgb, var(--c-accent) 4%, transparent);
+  box-shadow: none;
+  transform: none;
+}
+.frd-tl-item.is-failed .frd-tl-card {
+  border-color: color-mix(in srgb, var(--c-bad) 28%, var(--c-line));
+  background: color-mix(in srgb, var(--c-bad) 4%, transparent);
+}
+.frd-tl-item.is-running .frd-tl-card {
+  border-color: color-mix(in srgb, var(--c-info) 30%, var(--c-line));
+  background: color-mix(in srgb, var(--c-info) 4%, transparent);
+}
+.frd-tl-item.is-selected .frd-tl-card {
+  border-left: 0;
+  padding-left: 12px;
+  box-shadow: inset 3px 0 0 var(--c-accent);
+  background: color-mix(in srgb, var(--c-accent) 5%, transparent);
+}
+.frd-tl-desc {
+  margin-top: 4px;
+  color: var(--c-ink-3);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.frd-footer-note {
+  margin: 10px 0 0;
+  color: var(--c-ink-3);
+  font-size: 11px;
+  padding-left: 2px;
+}
+
+.frd-detail-shell {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.frd-detail-shell > .frd-detail { flex: 1; }
+.frd-detail-shell .frd-detail-head {
+  background: transparent;
+  border-bottom: 0;
+  padding: 0 2px 12px;
+}
+.frd-detail {
+  position: relative;
+  border-radius: 15px;
+  box-shadow: 0 8px 25px rgba(38, 58, 97, .045);
+}
+.frd-detail.is-diagnosis::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 3px;
+  background: linear-gradient(90deg, var(--c-bad), color-mix(in srgb, var(--c-warn) 60%, transparent) 58%, transparent);
+  z-index: 1;
+  pointer-events: none;
+}
+.frd-detail-title { font-size: 16px; }
+.frd-detail-title::before {
+  content: '';
+  width: 3px;
+  height: 14px;
+  border-radius: 4px;
+  background: linear-gradient(var(--c-accent), color-mix(in srgb, var(--c-accent) 55%, #4899ee));
+  box-shadow: 0 3px 8px color-mix(in srgb, var(--c-accent) 25%, transparent);
+  flex-shrink: 0;
+}
+.frd-detail-count { color: var(--c-ink-3); font-size: 11px; white-space: nowrap; }
+
+/* 业务诊断：编号问题卡 */
+.frd-diag-card { display: flex; flex-direction: column; gap: 12px; }
+.frd-diag-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.frd-diag-top h3 { margin: 0; font-size: 15px; color: var(--c-ink-1); }
+.frd-diag-intro { margin: 0; font-size: 12px; color: var(--c-ink-3); line-height: 1.6; }
+.frd-issues { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.frd-issue { display: flex; gap: 12px; padding: 14px 0; border-top: 1px solid var(--c-line); }
+.frd-issue:first-child { border-top: 0; }
+.frd-issue-num {
+  flex: none;
+  width: 25px;
+  height: 25px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--c-warn) 13%, transparent);
+  color: var(--c-warn);
+  font-size: 11px;
+  font-weight: 700;
+  box-shadow: 0 3px 9px color-mix(in srgb, var(--c-warn) 12%, transparent);
+}
+.frd-issue-copy { min-width: 0; }
+.frd-issue-copy strong { display: block; font-size: 13px; color: var(--c-ink-1); }
+.frd-issue-copy p { margin: 4px 0 0; color: var(--c-ink-3); font-size: 12px; line-height: 1.65; overflow-wrap: anywhere; }
+.frd-issue-copy code { font-size: 11px; color: var(--c-ink-2); overflow-wrap: anywhere; }
+.frd-hint {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: linear-gradient(110deg, color-mix(in srgb, var(--c-accent) 7%, var(--c-bg)), color-mix(in srgb, var(--c-accent) 3%, var(--c-bg)));
+  border: 1px solid color-mix(in srgb, var(--c-accent) 18%, var(--c-line));
+  color: var(--c-ink-2);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+@media (max-width: 1120px) {
+  .frd-timeline-card { flex: none; }
+  .frd-detail-shell { min-height: 0; }
+  .frd-detail-shell > .frd-detail { flex: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .frd-page *, .frd-page *::before, .frd-page *::after {
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+@media print {
+  .console-sidebar, .console-toolbar, .frd-page .detail-hero-top > .ant-space { display: none !important; }
+  .console-layout, .console-main, .console-content { height: auto !important; overflow: visible !important; }
+  .frd-page { height: auto !important; min-height: 0 !important; }
+  .frd-tl-scroll, .frd-detail-body { overflow: visible !important; }
+  .frd-timeline, .frd-detail, .frd-overview-result, .frd-overview-facts { box-shadow: none !important; }
+}

@@ -322,6 +322,45 @@ test('background refresh failure retains last result and offers retry', async ()
   });
 });
 
+test('flow run detail follows redesign header, overview, numbered diagnosis and timeline', async () => {
+  const run = fixture();
+  const out = JSON.parse(run.nodes[0].outputJson);
+  out.output.outcome.missingRequired = [
+    '类目或类目必填定义未确定',
+    '没有叶子类目 id（canonical.category.doudianLeafId 本期恒为 null，final.json 无此字段）—— 未检查，不等于通过',
+    '图片或文案检测未完成',
+  ];
+  run.nodes[0].outputJson = JSON.stringify(out);
+  await withPage(run, async page => {
+    assert.equal(await page.locator('.detail-hero-eyebrow').innerText(), 'FLOW RUN DETAILS');
+    assert.equal(await page.locator('.frd-run-id-label').innerText(), '运行 ID');
+    assert.ok(await page.getByRole('button', { name: '导出页面' }).count());
+    assert.ok(await page.getByRole('button', { name: '查看执行过程 ↓' }).count());
+
+    const overview = page.getByRole('region', { name: '运行结果概览' });
+    assert.ok(await overview.getByText('待补资料', { exact: true }).count());
+    for (const label of ['技术状态', '开始时间', '总耗时']) {
+      assert.ok(await overview.getByText(label, { exact: true }).count(), label);
+    }
+
+    assert.ok(await page.getByText('执行过程', { exact: true }).count());
+    assert.ok(await page.getByText('共 2 个节点', { exact: true }).count());
+    assert.ok(await page.locator('.frd-tl-item.is-done .frd-tl-dot').first().getByText('✓', { exact: true }).count());
+    assert.ok(await page.getByText('节点执行完成', { exact: true }).count());
+    assert.ok(await page.getByText('节点状态表示执行情况，业务结果请以业务诊断为准。', { exact: true }).count());
+
+    const summary = page.getByRole('region', { name: '运行结果与诊断' });
+    await summary.getByText('影响发布', { exact: true }).waitFor();
+    assert.equal(await page.locator('.frd-detail-count').innerText(), '需要处理 3 项');
+    assert.equal(await summary.locator('.frd-issue').count(), 3);
+    assert.deepEqual(await summary.locator('.frd-issue-num').allInnerTexts(), ['01', '02', '03']);
+    assert.ok(await summary.getByText('类目或类目必填定义未确定', { exact: true }).count());
+    assert.ok(await summary.getByText('canonical.category.doudianLeafId', { exact: true }).count());
+    assert.ok(await summary.getByText('图片或文案检测未完成', { exact: true }).count());
+    assert.ok(await summary.getByText(/技术状态表示流程是否正常结束/).count());
+  });
+});
+
 test('switching runs resets a manually closed node selection', async () => {
   const first = fixture();
   first.status = 'failed';

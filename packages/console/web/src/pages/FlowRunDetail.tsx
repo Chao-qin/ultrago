@@ -188,6 +188,7 @@ export function FlowRunDetail() {
   });
 
   const listRef = useRef<HTMLDivElement>(null);
+  const timelineRef = useRef<HTMLDivElement>(null);
   /**
    * 时间线现在是内部滚动的：12 个节点时，默认选中的那个失败节点很可能不在可视
    * 区里 —— 右侧明明在讲它的详情，左边的列表却看不出选中了谁。
@@ -218,6 +219,26 @@ export function FlowRunDetail() {
 
   const selectedNode = nodes.find((n) => n.id === effectiveSelectedId) ?? null;
 
+  const business = model.business;
+  const businessLabel = business ? business.label ?? business.status : null;
+  const missingCount = business?.missingRequired.length ?? 0;
+  const businessHeadline = !business
+    ? '业务结果尚未确定'
+    : missingCount > 0
+      ? '当前结果暂不满足继续条件'
+      : business.level === 'error'
+        ? '流程已阻断，当前结果不满足继续条件'
+        : business.level === 'warning'
+          ? '需要补充或确认后继续'
+          : business.level === 'success'
+            ? '流程业务目标已完成'
+            : businessLabel ?? business.status;
+  const businessDescriptionLine = !business
+    ? businessDescription
+    : missingCount > 0
+      ? `流程已执行完成，但仍有 ${missingCount} 项信息需要补充或确认。`
+      : business.reason || '查看业务诊断了解详情';
+
   const showCancel =
     !['success', 'failed', 'cancelled'].includes(safeRun.status) ||
     (safeRun.status === 'cancelled' && nodes.some((node) => ['running', 'pending', 'ready'].includes(node.status)));
@@ -233,9 +254,9 @@ export function FlowRunDetail() {
           标题不再重复面包屑里的名字——面包屑给位置，这里给身份。 */}
       <DetailHeader
         back={back}
-        eyebrow="FLOW RUN"
+        eyebrow="FLOW RUN DETAILS"
         title={safeRun.flow?.name ?? '流程运行'}
-        subtitle={<DetailId id={id} />}
+        subtitle={<><span className="frd-run-id-label">运行 ID</span><DetailId id={id} /></>}
         status={(
           <span className="detail-hero-status" style={{ ['--tone' as string]: tone.color }}>
             <span className={`frd-status-pulse${LIVE_STATUSES.includes(safeRun.status) ? ' is-live' : ''}`} />
@@ -249,6 +270,15 @@ export function FlowRunDetail() {
         ]}
         actions={(
           <>
+            <Button size="small" onClick={() => window.print()}>导出页面</Button>
+            <Button
+              size="small"
+              type="primary"
+              className="frd-primary-action"
+              onClick={() => timelineRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+            >
+              查看执行过程 ↓
+            </Button>
             <Link to={`/flows/${safeRun.flowId}`} state={{ backTo: `/flow-runs/${id}`, backLabel: '流程运行' }}>
               <Button size="small">打开流程</Button>
             </Link>
@@ -267,17 +297,33 @@ export function FlowRunDetail() {
       />
 
       <section className="frd-overview" aria-label="运行结果概览">
-        <div className={`frd-overview-result ${model.business?.level === 'error' ? 'is-attention' : model.business?.level === 'warning' ? 'is-warning' : ''}`}>
-          <div className="frd-overview-icon" aria-hidden="true">{model.business?.level === 'error' || model.business?.level === 'warning' ? '!' : '◈'}</div>
+        <div className={`frd-overview-result ${business?.level === 'error' ? 'is-attention' : business?.level === 'warning' ? 'is-warning' : ''}`}>
+          <div className="frd-overview-icon" aria-hidden="true">{business?.level === 'error' || business?.level === 'warning' ? '!' : '◈'}</div>
           <div className="frd-overview-copy">
-            <span className="frd-overview-label">业务结果</span>
-            <strong>{model.business ? model.business.label ?? model.business.status : '业务结果尚未确定'}</strong>
-            <span>{model.business?.reason || (model.business ? '查看业务诊断了解详情' : businessDescription)}</span>
+            <div className="frd-overview-label">
+              <span>业务结果</span>
+              {businessLabel && (
+                <span className={`frd-badge frd-badge--${business?.level ?? 'info'}`}>
+                  <span className="frd-badge-dot" />
+                  {businessLabel}
+                </span>
+              )}
+            </div>
+            <strong>{businessHeadline}</strong>
+            <span className="frd-overview-desc">{businessDescriptionLine}</span>
           </div>
         </div>
         <div className="frd-overview-facts">
-          <div><span>技术状态</span><strong style={{ color: tone.color }}>{tone.label}</strong></div>
-          <div><span>节点数量</span><strong>{nodes.length} <small>个</small></strong></div>
+          <div>
+            <span>技术状态</span>
+            <strong>
+              <span className="frd-overview-status" style={{ ['--tone' as string]: tone.color }}>
+                <span className="frd-badge-dot" />
+                {tone.label}
+              </span>
+            </strong>
+          </div>
+          <div><span>开始时间</span><strong>{dayjs(safeRun.queuedAt).format('MM-DD HH:mm:ss')}</strong></div>
           <div><span>总耗时</span><strong>{formatDuration(safeRun.durationMs)}</strong></div>
         </div>
       </section>
@@ -315,90 +361,97 @@ export function FlowRunDetail() {
           话，重复三遍只会把真正的结论挤下去。它现在折叠在诊断面板里（RunErrorNote）。 */}
       <div className="frd-main-grid">
         {/* 左：执行时间线 */}
-        <div className="frd-timeline">
+        <div className="frd-timeline" ref={timelineRef} id="timeline">
           <div className="frd-timeline-head">
-            <span className="frd-timeline-title">执行时间线</span>
-            <span className="frd-timeline-count">{nodes.length} 个节点</span>
+            <span className="frd-timeline-title">执行过程</span>
+            <span className="frd-timeline-count">共 {nodes.length} 个节点</span>
           </div>
-          <div className="frd-tl-scroll" ref={listRef}>
-            <div className="frd-tl-list">
-              {nodes.map((node) => {
-                const dotColor = NODE_DOT_COLOR[node.status] ?? 'var(--c-ink-3)';
-                const isActive = node.status === 'running' || node.status === 'failed';
-                const isDone = node.status === 'success';
-                const isFailed = node.status === 'failed';
-                const isRunning = node.status === 'running';
-                const isSkipped = node.status === 'skipped';
-                const isSelected = node.id === effectiveSelectedId;
-                const timing = timingByRowId.get(node.id);
-                const branch = branchByRowId.get(node.id);
-                const hasExtra = !!timing || !!branch;
+          <div className="frd-timeline-card">
+            <div className="frd-tl-scroll" ref={listRef}>
+              <div className="frd-tl-list">
+                {nodes.map((node) => {
+                  const dotColor = NODE_DOT_COLOR[node.status] ?? 'var(--c-ink-3)';
+                  const isActive = node.status === 'running' || node.status === 'failed';
+                  const isDone = node.status === 'success';
+                  const isFailed = node.status === 'failed';
+                  const isRunning = node.status === 'running';
+                  const isSkipped = node.status === 'skipped';
+                  const isSelected = node.id === effectiveSelectedId;
+                  const timing = timingByRowId.get(node.id);
+                  const branch = branchByRowId.get(node.id);
+                  const hasExtra = !!timing || !!branch;
 
-                return (
-                  <div
-                    key={node.id}
-                    data-row-id={node.id}
-                    className={`frd-tl-item ${isActive ? 'is-active' : ''} ${isDone ? 'is-done' : ''} ${isFailed ? 'is-failed' : ''} ${isRunning ? 'is-running' : ''} ${isSkipped ? 'is-skipped' : ''} ${isSelected ? 'is-selected' : ''}`}
-                  >
-                    <div className="frd-tl-rail">
-                      <span className="frd-tl-dot" style={{ ['--dot-color' as string]: dotColor, borderColor: dotColor }} />
-                    </div>
-                    <div className="frd-tl-card" onClick={() => setSelectedNodeId(node.id)}>
-                      <div className="frd-tl-card-head">
-                        <div className="frd-tl-card-title">
-                          <span className="frd-tl-name">{labelOf(node.nodeId)}</span>
-                          <Tag bordered={false} className="node-type-tag">
-                            {FLOW_NODE_TYPE_LABELS[node.nodeType as FlowNodeType] ?? node.nodeType}
-                          </Tag>
-                        </div>
-                        <div className="frd-tl-card-meta">
-                          <Tag color={NODE_STATUS_COLOR[node.status] ?? 'default'} bordered={false}>
-                            {NODE_STATUS_LABEL[node.status] ?? node.status}
-                          </Tag>
-                          {node.durationMs != null && (
-                            <span className="frd-tl-duration">{formatDuration(node.durationMs)}</span>
-                          )}
-                        </div>
+                  return (
+                    <div
+                      key={node.id}
+                      data-row-id={node.id}
+                      className={`frd-tl-item ${isActive ? 'is-active' : ''} ${isDone ? 'is-done' : ''} ${isFailed ? 'is-failed' : ''} ${isRunning ? 'is-running' : ''} ${isSkipped ? 'is-skipped' : ''} ${isSelected ? 'is-selected' : ''}`}
+                    >
+                      <div className="frd-tl-rail">
+                        <span className="frd-tl-dot" style={{ ['--dot-color' as string]: dotColor, borderColor: dotColor }}>
+                          {isDone ? '✓' : isFailed ? '!' : isSkipped ? '–' : ''}
+                        </span>
                       </div>
-
-                      {node.errorMessage && (
-                        <div className={`frd-tl-card-note ${isFailed ? 'is-error' : ''}`}>{node.errorMessage}</div>
-                      )}
-
-                      {(node.inputJson || node.outputJson || node.runId) && (
-                        <div className="frd-tl-card-actions">
-                          {node.runId && (
-                            <Tooltip title="每个 book 节点都是一条真实的 Run，步骤历史与投递都在那里">
-                              <Link to={`/runs/${node.runId}`} state={{ backTo: `/flow-runs/${id}` }} onClick={(e) => e.stopPropagation()}>
-                                <Button size="small" type="link" style={{ padding: 0 }}>查看 Run →</Button>
-                              </Link>
-                            </Tooltip>
-                          )}
-                          {(node.inputJson || node.outputJson) && (
-                            <Button size="small" type="link" style={{ padding: 0 }} onClick={(e) => { e.stopPropagation(); setViewingNode(node); }}>
-                              查看数据
-                            </Button>
-                          )}
-                          {hasExtra && <span style={{ fontSize: 11, color: 'var(--c-ink-3)', marginLeft: 'auto' }}>含明细</span>}
+                      <div className="frd-tl-card" onClick={() => setSelectedNodeId(node.id)}>
+                        <div className="frd-tl-card-head">
+                          <div className="frd-tl-card-title">
+                            <span className="frd-tl-name">{labelOf(node.nodeId)}</span>
+                            <Tag bordered={false} className="node-type-tag">
+                              {FLOW_NODE_TYPE_LABELS[node.nodeType as FlowNodeType] ?? node.nodeType}
+                            </Tag>
+                          </div>
+                          <div className="frd-tl-card-meta">
+                            <Tag color={NODE_STATUS_COLOR[node.status] ?? 'default'} bordered={false}>
+                              {NODE_STATUS_LABEL[node.status] ?? node.status}
+                            </Tag>
+                            {node.durationMs != null && (
+                              <span className="frd-tl-duration">{formatDuration(node.durationMs)}</span>
+                            )}
+                          </div>
                         </div>
-                      )}
 
-                      {hasExtra && (
-                        <div className="frd-tl-extra" onClick={(e) => e.stopPropagation()}>
-                          {timing && <PhaseTimings timing={timing} />}
-                          {branch && <BranchConditions branch={branch} />}
-                        </div>
-                      )}
+                        <div className="frd-tl-desc">{nodeStatusDescription(node)}</div>
+
+                        {node.errorMessage && (
+                          <div className={`frd-tl-card-note ${isFailed ? 'is-error' : ''}`}>{node.errorMessage}</div>
+                        )}
+
+                        {(node.inputJson || node.outputJson || node.runId) && (
+                          <div className="frd-tl-card-actions">
+                            {node.runId && (
+                              <Tooltip title="每个 book 节点都是一条真实的 Run，步骤历史与投递都在那里">
+                                <Link to={`/runs/${node.runId}`} state={{ backTo: `/flow-runs/${id}` }} onClick={(e) => e.stopPropagation()}>
+                                  <Button size="small" type="link" style={{ padding: 0 }}>查看 Run →</Button>
+                                </Link>
+                              </Tooltip>
+                            )}
+                            {(node.inputJson || node.outputJson) && (
+                              <Button size="small" type="link" style={{ padding: 0 }} onClick={(e) => { e.stopPropagation(); setViewingNode(node); }}>
+                                查看数据
+                              </Button>
+                            )}
+                            {hasExtra && <span style={{ fontSize: 11, color: 'var(--c-ink-3)', marginLeft: 'auto' }}>含明细</span>}
+                          </div>
+                        )}
+
+                        {hasExtra && (
+                          <div className="frd-tl-extra" onClick={(e) => e.stopPropagation()}>
+                            {timing && <PhaseTimings timing={timing} />}
+                            {branch && <BranchConditions branch={branch} />}
+                          </div>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
             </div>
           </div>
+          <p className="frd-footer-note">节点状态表示执行情况，业务结果请以业务诊断为准。</p>
         </div>
 
         {/* 右：详情面板 */}
-        <aside className="frd-detail">
+        <aside className="frd-detail-shell">
           <div className="frd-detail-head">
             <span className="frd-detail-title">
               {selectedNode ? (
@@ -412,30 +465,34 @@ export function FlowRunDetail() {
                 '业务诊断'
               )}
             </span>
-            {selectedNode && (
-              <Button size="small" type="text" icon={<CloseOutlined />} onClick={() => setSelectedNodeId(null)} />
-            )}
-          </div>
-          <div className="frd-detail-body">
-            {/* 运行级错误挂在面板层而不是「业务诊断」视图里：失败的运行默认会把
-                面板切到出错节点，错误就跟着一起消失了 —— 那正是它最该在的时候。
-                放在这里，节点详情和业务诊断两个视图都盖得住。
-                但节点自己那条错误原样就是运行级错误（线上 30 条失败运行逐条比对，
-                30/30 完全相同），所以选中节点已经在报错时不再重复第二遍。 */}
-            {safeRun.errorMessage && !selectedNode?.errorMessage && (
-              <RunErrorNote message={safeRun.errorMessage} nodeLabel={model.failedNodeLabel} />
-            )}
             {selectedNode ? (
-              <NodeDetail
-                node={selectedNode}
-                label={labelOf(selectedNode.nodeId)}
-                timing={timingByRowId.get(selectedNode.id)}
-                branch={branchByRowId.get(selectedNode.id)}
-                onViewData={() => setViewingNode(selectedNode)}
-              />
-            ) : (
-              <FlowRunDiagnosisPanel model={model} />
-            )}
+              <Button size="small" type="text" icon={<CloseOutlined />} onClick={() => setSelectedNodeId(null)} />
+            ) : missingCount > 0 ? (
+              <span className="frd-detail-count">需要处理 {missingCount} 项</span>
+            ) : null}
+          </div>
+          <div className={`frd-detail${selectedNode ? '' : ' is-diagnosis'}`}>
+            <div className="frd-detail-body">
+              {/* 运行级错误挂在面板层而不是「业务诊断」视图里：失败的运行默认会把
+                  面板切到出错节点，错误就跟着一起消失了 —— 那正是它最该在的时候。
+                  放在这里，节点详情和业务诊断两个视图都盖得住。
+                  但节点自己那条错误原样就是运行级错误（线上 30 条失败运行逐条比对，
+                  30/30 完全相同），所以选中节点已经在报错时不再重复第二遍。 */}
+              {safeRun.errorMessage && !selectedNode?.errorMessage && (
+                <RunErrorNote message={safeRun.errorMessage} nodeLabel={model.failedNodeLabel} />
+              )}
+              {selectedNode ? (
+                <NodeDetail
+                  node={selectedNode}
+                  label={labelOf(selectedNode.nodeId)}
+                  timing={timingByRowId.get(selectedNode.id)}
+                  branch={branchByRowId.get(selectedNode.id)}
+                  onViewData={() => setViewingNode(selectedNode)}
+                />
+              ) : (
+                <FlowRunDiagnosisPanel model={model} />
+              )}
+            </div>
           </div>
         </aside>
       </div>
@@ -457,6 +514,20 @@ export function FlowRunDetail() {
       </Drawer>
     </div>
   );
+}
+
+function nodeStatusDescription(node: FlowNodeRunRow): string {
+  if (node.status === 'success') {
+    if (node.nodeType === 'flowInput') return '流程已接收输入数据';
+    if (node.nodeType === 'branch') return '条件分支已完成判断';
+    return '节点执行完成';
+  }
+  if (node.status === 'failed') return '节点执行失败';
+  if (node.status === 'running') return '节点正在执行';
+  if (node.status === 'skipped') return '节点已跳过';
+  if (node.status === 'cancelled') return '节点已取消';
+  if (node.status === 'pending' || node.status === 'ready') return '等待执行';
+  return '节点状态未知';
 }
 
 /** 节点详情（右侧面板） */
