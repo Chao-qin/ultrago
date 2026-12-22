@@ -740,6 +740,27 @@ def resolve_category(raw, leaves, no_llm: bool, leaf_paths: dict | None = None,
     backtracks = 0                       # 已回退轮数,到上限就收手接受当前选择
     reason_at: dict[str, str] = {}
     doubt = False
+    # 兜底叶子（名字以「其他」开头的末级）单独记账：
+    #   deferred          — 为它回退过一次、暂时没收下的候选（层路径 → 候选）
+    #   fallback_retreats — 已经为兜底叶子回退过几次（最多 1 次）
+    # 解决的是同一个冲突：兜底叶子既不能直接收下（垃圾桶案例靠回退才找到正解），
+    # 也不能因为它的回退把整个父分支排除 —— 「其他厨房电器」被否掉之后，唯一
+    # 可接受的类目就再也回不来，最后只能返回 None。
+    deferred: dict[str, dict] = {}
+    fallback_retreats = 0
+
+    def _deferred_result() -> dict | None:
+        """回退探索失败时的兜底产出：模型认可过、只是当时被要求再确认的类目。"""
+        if not deferred:
+            return None
+        entry = next(reversed(deferred.values()))
+        return {
+            "doudianLeafId": int(entry["leaf_id"]),
+            "_reason": (
+                f"⚠ 类目存疑（回退确认后没有更贴切的分支，接受兜底叶子「{entry['name']}」）: "
+                f"{entry['why']}"
+            ),
+        }
 
     def _reseat(depth: int):
         """把 trail 截到 depth 层并重新定位 node。"""
@@ -778,13 +799,36 @@ def resolve_category(raw, leaves, no_llm: bool, leaf_paths: dict | None = None,
         # 仍然不对」，没注意 trash-bin 本来就是靠它救回来的：垃圾桶那件商品会落进
         # 「居家日用/收纳整理工具/其他收纳整理工具」，④ 拒收并回退才找到正确的
         # 「家装建材/垃圾处理/垃圾桶」。3 轮实测：有 ④ 叶子 6/11，无 ④ 稳定 5/11。
-        if (name is not None and fits and backtracks < MAX_BACKTRACK_ROUNDS
-                and name.startswith("其他")
-                and not (node["children"].get(name) or {}).get("children")):
-            fits = False
-            why = f"{why}（落在兜底叶子「{name}」，先回退确认有没有更贴切的分支）"
-            if back_to is None:
-                back_to = max(0, len(trail) - 1)
+        fallback_leaf = (
+            name is not None and fits
+            and name.startswith("其他")
+            and not (node["children"].get(name) or {}).get("children")
+        )
+        if fallback_leaf and fallback_retreats == 0:
+            child = node["children"].get(name) or {}
+            leaf_id = child.get("leaf_id")
+            if leaf_id is not None:
+                fallback_retreats += 1
+                deferred[key] = {"name": name, "leaf_id": int(leaf_id), "why": why}
+                # 只排除这个叶子，**不**排除它所在的父分支：回退到父层后模型仍可
+                # 再走进这条分支（届时该层没有候选，会取回这里暂存的候选）。
+                # 原实现排除整条父分支，于是「先确认有没有更贴切」的代价是永久
+                # 丢掉这个候选，探索失败后只能返回 None。
+                excluded.setdefault(key, set()).add(name)
+                tried_paths.append("/".join(trail + [name]))
+                if trail:
+                    trail.pop()
+                    node = tree
+                    for seg in trail:
+                        node = node["children"][seg]
+                continue
+        if fallback_leaf and fallback_retreats >= 1:
+            # 已经为它回退过一次，模型仍然回到这里：接受，并标存疑。
+            doubt = True
+        if name is None and key in deferred:
+            # 该层唯一的候选就是刚被要求回退确认的兜底叶子；回到这里说明
+            # 没有更贴切的分支可走，取回暂存候选而不是继续空转。
+            return _deferred_result()
         if name is None or not fits:
             # 走不下去 / 模型说这层没有能容纳它的分支 —— 回退一层,并在父节点把
             # 刚才那条分支排掉,免得原地打转。退到顶层还不行就放弃(返回 None)。
@@ -804,11 +848,17 @@ def resolve_category(raw, leaves, no_llm: bool, leaf_paths: dict | None = None,
                 continue
             if not trail:
                 if name is None:
+                    result = _deferred_result()
+                    if result is not None:
+                        return result
                     # 带上 _pick_child 给的真实原因：写死一句「没有有效候选」会把
                     # 「预算耗尽」「通道挂了」都说成模型的问题，把人引去调提示词。
                     _category_giveup(f"顶层拿不到候选 —— {why}", trail, calls, excluded, reason_at)
                     return None
                 if not model_fits:
+                    result = _deferred_result()
+                    if result is not None:
+                        return result
                     _category_giveup(f'顶层候选均不适合 —— {why}', trail, calls, excluded, reason_at)
                     return None
                 # 顶层已无更好选择:接受它,但把存疑抬进 reason。
@@ -827,6 +877,9 @@ def resolve_category(raw, leaves, no_llm: bool, leaf_paths: dict | None = None,
             # KeyError（实测判据集第 4 例当场炸）。
             if name is not None and backtracks >= MAX_BACKTRACK_ROUNDS:
                 if not model_fits:
+                    result = _deferred_result()
+                    if result is not None:
+                        return result
                     _category_giveup(f'回退次数耗尽，候选被否定 —— {why}',
                                      trail, calls, excluded, reason_at)
                     return None
@@ -852,6 +905,9 @@ def resolve_category(raw, leaves, no_llm: bool, leaf_paths: dict | None = None,
 
     leaf_id = node.get("leaf_id")
     if leaf_id is None:
+        result = _deferred_result()
+        if result is not None:
+            return result
         _category_giveup(
             "调用预算用尽" if calls >= MAX_CATEGORY_CALLS else "停在了没有 leaf_id 的节点",
             trail, calls, excluded, reason_at)

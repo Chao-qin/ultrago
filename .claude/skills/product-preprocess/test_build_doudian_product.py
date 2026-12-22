@@ -1787,6 +1787,64 @@ class 逐级下钻回退Tests(unittest.TestCase):
         self.assertIsNotNone(cat)
         self.assertIn("存疑", cat["_reason"], f"最终接受兜底叶子时必须标存疑：{cat['_reason']}")
 
+    def test_兜底叶子回退后其他分支全失败时取回候选(self):
+        """2026-12-22 电热水龙头：兜底叶子「其他厨房电器」被判为可接受，回退去
+        确认其他分支后全部失败 —— 原实现把整条父分支排除，最后返回 None。
+        现在必须取回当时暂存的候选，并标存疑。
+
+        这条也钉住「兜底回退不占用 MAX_BACKTRACK_ROUNDS」：否则一次兜底确认就
+        吃掉三分之一配额，探索还没结束就被判定放弃。
+        """
+        state = {"retreated": False}
+
+        def script(trail):
+            if trail == ():
+                return ("电器", True, None)
+            if trail == ("电器",):
+                if not state["retreated"]:
+                    return ("厨房电器", True, None)
+                return ("大家电", False, None)
+            if trail == ("电器", "厨房电器"):
+                state["retreated"] = True
+                return ("其他厨房电器", True, None)     # 兜底叶子，模型认可
+            if trail == ("电器", "大家电"):
+                return ("冰箱", False, None)
+            if trail == ("家装建材",):
+                return ("水槽与龙头", True, None)
+            if trail == ("家装建材", "水槽与龙头"):
+                return ("厨房龙头", False, None)
+            raise AssertionError(f"意外的 trail: {trail}")
+
+        paths = {
+            "1000003201": "电器/厨房电器/其他厨房电器",
+            "2000000001": "电器/大家电/冰箱",
+            "3000000001": "家装建材/水槽与龙头/厨房龙头",
+        }
+
+        def fake_pick(product, trail, node, excluded, votes, tried_paths=None, **kw):
+            avail = [c for c in node["children"] if c not in excluded]
+            if not avail:
+                return None, "该层候选已全部排除", False, None
+            key = tuple(trail)
+            if not key:
+                pick = "电器" if "电器" in avail else ("家装建材" if "家装建材" in avail else avail[0])
+                return pick, "测试桩", True, None
+            name, fits, back = script(key)
+            if name not in avail:
+                return None, "模型选中的候选已被排除", False, None
+            return name, "测试桩", fits, back
+
+        with mock.patch.object(product_builder, "_pick_child", fake_pick), \
+             mock.patch.object(product_builder, "_exact_leaf_match", lambda *a, **k: None):
+            cat = product_builder.resolve_category(
+                {"BaseInfo": {"Title": "电热水龙头"}}, {}, no_llm=False,
+                leaf_paths=paths, tree_roots=None, leaf_names={})
+
+        self.assertIsNotNone(cat, "兜底候选被回退确认过，不应因此丢失")
+        self.assertEqual(cat["doudianLeafId"], 1000003201, f"实际 {cat}")
+        self.assertIn("存疑", cat["_reason"], cat["_reason"])
+        self.assertIn("其他厨房电器", cat["_reason"], cat["_reason"])
+
     def test_已试过的完整路径会喂给下一次判断(self):
         """否则模型会在几条错分支之间来回绕，每次都觉得没试过。"""
         def script(trail):
