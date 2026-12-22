@@ -37,10 +37,17 @@ export class BrowserDispatcher {
     if (explicit) return explicit;
     if (sessionTarget) return sessionTarget;
     const def = this.ws.current();
-    if (!def) {
-      throw browserError("target_required", "no browser target — call launch_browser / use_browser first (or wait for one to connect)", { retryable: false });
-    }
-    return def;
+    if (def) return def;
+    // One ready browser is not a guess — there is nothing to choose between.
+    // This is the path flow/book runs take: they never carry a session target,
+    // and without this fallback a machine with exactly one connected browser
+    // still failed every browser step with target_required (2026-12-22: the
+    // 1688 采集 book failed at step 0 from a flow while the same book ran fine
+    // when driven from an MCP session, because that session had called
+    // use_browser).
+    const ready = this.ws.listInstances().filter((instance) => instance.ready);
+    if (ready.length === 1) return ready[0].target;
+    throw browserError("target_required", "no browser target — call launch_browser / use_browser first (or wait for one to connect)", { retryable: false });
   }
 
   /** The ONLY path for ordinary browser RPCs. Ensures the target is ready

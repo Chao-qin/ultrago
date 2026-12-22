@@ -1,4 +1,5 @@
 import { appendFile } from "node:fs/promises";
+import { errorText } from './error-text.js';
 import { RpcMethod } from "@bcp/shared";
 import type { PlanStep, RpcErrorInfo } from "@bcp/shared";
 import type { AdvanceResult, PlanRunner, PlaybackStepResult } from "./orchestrator.js";
@@ -265,7 +266,7 @@ export async function runAutoPlayback(
         status: "failed",
         ranSteps,
         totalSteps: steps.length,
-        error: e instanceof Error ? e.message : String(e),
+        error: errorText(e),
         results,
       });
     } else {
