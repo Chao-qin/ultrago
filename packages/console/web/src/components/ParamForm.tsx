@@ -10,6 +10,7 @@ import { attachmentParamShape, resolveParamDefaults, resolveParamSchema, validat
 import { AttachmentField } from "./AttachmentField";
 import { BcpSelect } from "./BcpSelect";
 import { EnumValueInput, JsonValueInput } from './typed-value-input';
+import { LlmModelPicker } from './llm-model-picker';
 import { api } from "../lib/api";
 import { useSchemaResolver } from "../lib/use-schema-resolver";
 import type { SchemaRecordRow } from "../lib/types";
@@ -33,6 +34,8 @@ import {
 /** JSON Schema keywords we understand. Anything else is accepted but ignored. */
 interface JsSchema {
   type?: "string" | "number" | "integer" | "boolean" | "array" | "object";
+  /** 让参数从运行时的数据源取选项（目前只有网关模型表），而不是静态 enum。 */
+  "x-bcp-options-source"?: string;
   enum?: unknown[];
   minimum?: number;
   maximum?: number;
@@ -83,6 +86,10 @@ function controlFor(p: ParamSchema[number], attachment: AttachmentParamShape | n
     ? (typeof rawDefault === "string" ? rawDefault : JSON.stringify(rawDefault))
     : p.description;
 
+  if (s["x-bcp-options-source"] === "llm-models") {
+    // 选项来自网关渠道表（动态），不能用静态 enum：渠道一换，写死的列表就过期。
+    return <LlmModelPicker />;
+  }
   if (Array.isArray(s.enum) && s.enum.length > 0) {
     return <EnumValueInput options={s.enum} />;
   }

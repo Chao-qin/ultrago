@@ -100,11 +100,15 @@ DEFAULT_MODEL = os.environ.get("BCP_PREPROCESS_LLM_MODEL", "opencode/deepseek-v4
 # opencode/deepseek-v4.1-flash-free（flow run 8eaa1be3）都是这么废掉的。
 # 现在换成运行时校验：先问网关有哪些模型，再决定用哪个。
 #
-# 顺序的理由是**带图链路**：类目顶层决策与图片风险检测都要过模型看图，所以
-# 多模态档排在前面；deepseek 文本档放最后，只在多模态都不可用时兜底。
-# 这里写的是网关里的 id（channels.json 的 id 或 model），换部署时用
+# 顺序的理由是**先能跑通**：2026-12-22 逐条健康检查发现，只有
+# deepseek-v4.1-flash 的 key 有效，其余三条（gpt-5.6-luna / gpt-5.6-terra /
+# 群友福利）都是 HTTP 401。把多模态档排在前面听起来更"完整"，但那条链在
+# 当前部署上每次都在第一发被 401 打断 —— 排在后面的健康渠道永远轮不到。
+# 这里只看"存在"，不看"健康"：健康状态会变，换部署时用
 # BCP_PREPROCESS_LLM_MODEL_FALLBACKS 覆盖（逗号分隔，按优先级）。
-DEFAULT_FALLBACKS = "群友福利,gpt-5.6-luna,gpt-5.6-terra,deepseek-v4.1-flash"
+# 带图链路若因此选到不支持视觉的档，会在上游报错；那类错误信息里带模型名，
+# 可改传入参（flow 的 model 字段）指定多模态档。
+DEFAULT_FALLBACKS = "deepseek-v4.1-flash,gpt-5.6-luna,gpt-5.6-terra,群友福利"
 FALLBACK_MODELS: tuple[str, ...] = tuple(
     part.strip()
     for part in os.environ.get("BCP_PREPROCESS_LLM_MODEL_FALLBACKS", DEFAULT_FALLBACKS).split(",")
