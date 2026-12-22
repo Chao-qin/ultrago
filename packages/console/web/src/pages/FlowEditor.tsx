@@ -117,13 +117,13 @@ import {
   schemaForCitation,
   schemaSummary,
 } from "../components/SchemaSelect";
-import type { FlowInputNodeConfig, FlowOutputNodeConfig, ParamMap, ParamSchemaFragment, ParamSpec, SchemaKind, TransformOutput } from "@bcp/shared";
+import type { FlowInputNodeConfig, FlowOutputNodeConfig, ManualNodeConfig, ParamMap, ParamSchemaFragment, ParamSpec, SchemaKind, TransformOutput } from "@bcp/shared";
 import { constantProblems, constantsOf, paramsOfSchema, subtitleOf, toReactFlowEdge, withConfig, withConstant } from "../lib/flow-editor-model";
 import { getLevelColor, LegendDash, PortType, edgeTypes, nodeTypes } from '../components/FlowCanvasNodes';
 import type { EdgeData, NodeData } from "../components/FlowCanvasNodes";
 import { FlowInputContract, FlowOutputContract, InheritedContract, ScriptInputContract, ScriptOutputContract } from "../components/FlowContractEditors";
 import { ScriptBody } from "../components/FlowScriptPanel";
-import { BranchCasesEditor, ConstantField, MergeInputsEditor, TransformOutputEditor } from "../components/FlowNodeConfigEditors";
+import { BranchCasesEditor, ConstantField, ManualFieldsEditor, MergeInputsEditor, TransformOutputEditor } from "../components/FlowNodeConfigEditors";
 import { useTheme, getPalette } from "../theme";
 
 /** Node types whose failure is a real runtime event worth a recovery policy —
@@ -131,7 +131,7 @@ import { useTheme, getPalette } from "../theme";
  *  are synchronous computation that cannot fail for external reasons. */
 const FAILABLE_NODE_TYPES: FlowNodeType[] = ["book", "script", "map"];
 
-const PALETTE: FlowNodeType[] = ["flowInput", "book", "script", "transform", "branch", "merge", "map", "collect", "flowOutput"];
+const PALETTE: FlowNodeType[] = ["flowInput", "book", "script", "transform", "branch", "merge", "map", "collect", "flow", "manual", "flowOutput"];
 
 export function FlowEditor() {
   const { mode } = useTheme();
@@ -1111,6 +1111,13 @@ export function FlowEditor() {
                   onChange={(patch) => patchNode(selectedNode.flowNode.id, { config: patch })}
                 />
               </>
+            )}
+
+            {selectedNode.flowNode.type === "manual" && (
+              <ManualFieldsEditor
+                config={selectedNode.flowNode.config as ManualNodeConfig}
+                onChange={(config) => patchNodeConfig(selectedNode.flowNode, config as FlowNode["config"])}
+              />
             )}
 
             </>}

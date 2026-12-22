@@ -38,7 +38,7 @@ Console 的 flow 只继承 PATH/HOME 等系统变量，不继承 `.env`，所以
 | 输出 | 内容 |
 |---|---|
 | `canonical` | 清洗后的商品；处理异常时可能为空对象 |
-| `publication` | `canPublish`、`canDraft`、`missingRequired` |
+| `publication` | `canPublish`、`canDraft`、`missingRequired`、`missingFields`（缺的必填属性表单定义）、`detectionComplete` |
 | `outcome` | `status`、`label`、`level`、`reason`、`missingRequired` |
 | `phaseTimings` | 可选：总耗时及实际执行的阶段耗时 |
 
@@ -61,6 +61,7 @@ Schema 真相源是 Console 注册表。运行时通过 GET 获取 canonical 契
 - `canPublish` 还要求必填字段齐全且发布校验通过。只看进程退出码无法判断是否已发布。
 - `outcome` 是预处理结果；最终发布或草稿结果由发布 book 根据实际回执生成。
 - 发布 book 的 `mode: auto` 根据 `publication` 选择发布或草稿。页面填写检查未通过时退回草稿；回执不完整或不一致时返回待核验。人工确认和重试前核验继续生效。
+- 组合上架 Flow 的「补齐缺失的必填属性」是 `manual` 节点：`fieldsFrom: $.publication.missingFields` 按当前商品动态列出缺的必填属性，流程暂停在运行详情里由人填写；提交后 `scripts/manual_apply_wrapper.py` 把值写回 canonical，重新投影并重算发布条件，再继续发布或草稿。
 
 ## 数据处理约束
 
@@ -93,9 +94,10 @@ Schema 真相源是 Console 注册表。运行时通过 GET 获取 canonical 契
 
 - `scripts/build_doudian_product.py`：图片、类目、属性、价格和检测编排。
 - `scripts/preprocess_wrapper.py`：Flow 入出参、异常与业务结果转换。
+- `scripts/manual_apply_wrapper.py`：应用人工填写的必填属性并重新判定发布条件。
 - `build_canonical.py`、`canonical_overlay.py`：商品结构及属性覆盖合并。
 - `validate_doudian_rules.py`：发布硬约束；`unknown` 不等于通过。
 - `projection/project.py`：检测发现、缺失属性、发布条件。
-- `projection/edit.py`：人工修改工具，独立于自动上架流程。
+- `projection/edit.py`：人工修改工具；写入 `doudianPropertyId/doudianValues`，由 `manual_apply_wrapper.py` 在人工填写节点后调用。
 
 数据库中的契约和 Flow 变更须由用户执行同步；此 skill 不授予数据库写权限。

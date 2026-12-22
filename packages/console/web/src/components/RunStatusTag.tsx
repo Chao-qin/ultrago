@@ -23,6 +23,11 @@ const STATUS_OVERRIDE: Record<string, string> = {
   escalated: "#A78BFA",
 };
 
+/** Flow runs reuse `paused` for "waiting for a manual node's form". */
+const LABEL_OVERRIDE: Record<string, string> = {
+  paused: "待填写",
+};
+
 function isPulsing(status: string): boolean {
   return ["queued", "starting", "running"].includes(status);
 }
@@ -41,10 +46,10 @@ export function RunStatusTag({ status }: { status: RunStatus | string }) {
     <span
       className="status-pill"
       style={{ color, borderColor: rgba(0.32), background: rgba(0.10) }}
-      title={meta.label}
+      title={LABEL_OVERRIDE[status] ?? meta.label}
     >
       <span className={`status-pill-dot${isPulsing(status) ? " live" : ""}`} />
-      {meta.label}
+      {LABEL_OVERRIDE[status] ?? meta.label}
     </span>
   );
 }

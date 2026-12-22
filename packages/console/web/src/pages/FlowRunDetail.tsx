@@ -21,6 +21,7 @@ import { PageTable } from "../components/PageTable";
 import { PageShell } from '../components/PageShell';
 import { ErrorState } from '../components/EmptyState';
 import { ContentView } from '../components/content-view';
+import { ManualInputForm } from '../components/ManualInputForm';
 import { BranchConditions, FlowRunDiagnosisPanel, PhaseTimings, RunErrorNote } from '../components/flow-run-summary';
 import { deriveFlowDiagnostics, diagnosticRun } from '../lib/flow-diagnostics';
 import { DetailHeader, DetailId } from '../components/detail-header';
@@ -30,6 +31,7 @@ const NODE_STATUS_COLOR: Record<string, string> = {
   pending: "default",
   ready: "blue",
   running: "processing",
+  waiting: "warning",
   success: "success",
   failed: "error",
   skipped: "warning",
@@ -40,6 +42,7 @@ const NODE_STATUS_LABEL: Record<string, string> = {
   pending: "待运行",
   ready: "就绪",
   running: "运行中",
+  waiting: "待填写",
   success: "成功",
   failed: "失败",
   skipped: "已跳过",
@@ -51,6 +54,7 @@ const STATUS_TONE: Record<string, { color: string; label: string }> = {
   success: { color: "var(--c-ok)", label: "成功" },
   failed: { color: "var(--c-bad)", label: "失败" },
   running: { color: "var(--c-info)", label: "运行中" },
+  paused: { color: "var(--c-warn)", label: "待填写" },
   pending: { color: "var(--c-ink-3)", label: "排队中" },
   ready: { color: "var(--c-info)", label: "就绪" },
   cancelled: { color: "var(--c-ink-3)", label: "已取消" },
@@ -62,6 +66,7 @@ const NODE_DOT_COLOR: Record<string, string> = {
   success: "var(--c-ok)",
   failed: "var(--c-bad)",
   running: "var(--c-info)",
+  waiting: "var(--c-warn)",
   skipped: "var(--c-warn)",
   pending: "var(--c-ink-3)",
   ready: "var(--c-info)",
@@ -119,6 +124,8 @@ export function FlowRuns() {
 function pickDefaultNode(nodes: FlowNodeRunRow[], failedNodeId: string | null): FlowNodeRunRow | null {
   const running = nodes.find((n) => n.status === "running");
   if (running) return running;
+  const waiting = nodes.find((n) => n.status === "waiting");
+  if (waiting) return waiting;
   const failed = nodes.find((n) => n.status === "failed");
   if (failed) return failed;
   if (failedNodeId) {
@@ -211,13 +218,16 @@ export function FlowRunDetail() {
   const businessPending = ['running', 'pending', 'ready'].includes(safeRun.status);
   const businessDescription = businessPending
     ? '流程仍在执行，业务结果将在产生后显示。'
-    : safeRun.status === 'cancelled'
-      ? '流程已取消，未获得可确认的业务结果。'
-      : safeRun.status === 'failed'
-        ? '流程执行失败，未获得可确认的业务结果。'
-        : '该流程未提供业务结果，请查看执行过程。';
+    : safeRun.status === 'paused'
+      ? '流程已暂停，等待人工填写后继续。'
+      : safeRun.status === 'cancelled'
+        ? '流程已取消，未获得可确认的业务结果。'
+        : safeRun.status === 'failed'
+          ? '流程执行失败，未获得可确认的业务结果。'
+          : '该流程未提供业务结果，请查看执行过程。';
 
   const selectedNode = nodes.find((n) => n.id === effectiveSelectedId) ?? null;
+  const waitingManualNode = nodes.find((n) => n.status === 'waiting' && n.nodeType === 'manual') ?? null;
 
   const business = model.business;
   const businessLabel = business ? business.label ?? business.status : null;
@@ -296,6 +306,17 @@ export function FlowRunDetail() {
         )}
       />
 
+      {waitingManualNode && (
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 12 }}
+          message={`流程已暂停，等待填写「${labelOf(waitingManualNode.nodeId)}」`}
+          description="在下方填写并提交后，流程会自动继续执行。"
+          action={<Button size="small" type="primary" onClick={() => setSelectedNodeId(waitingManualNode.id)}>去填写</Button>}
+        />
+      )}
+
       <section className="frd-overview" aria-label="运行结果概览">
         <div className={`frd-overview-result ${business?.level === 'error' ? 'is-attention' : business?.level === 'warning' ? 'is-warning' : ''}`}>
           <div className="frd-overview-icon" aria-hidden="true">{business?.level === 'error' || business?.level === 'warning' ? '!' : '◈'}</div>
@@ -371,7 +392,7 @@ export function FlowRunDetail() {
               <div className="frd-tl-list">
                 {nodes.map((node) => {
                   const dotColor = NODE_DOT_COLOR[node.status] ?? 'var(--c-ink-3)';
-                  const isActive = node.status === 'running' || node.status === 'failed';
+                  const isActive = node.status === 'running' || node.status === 'waiting' || node.status === 'failed';
                   const isDone = node.status === 'success';
                   const isFailed = node.status === 'failed';
                   const isRunning = node.status === 'running';
@@ -482,13 +503,21 @@ export function FlowRunDetail() {
                 <RunErrorNote message={safeRun.errorMessage} nodeLabel={model.failedNodeLabel} />
               )}
               {selectedNode ? (
-                <NodeDetail
-                  node={selectedNode}
-                  label={labelOf(selectedNode.nodeId)}
-                  timing={timingByRowId.get(selectedNode.id)}
-                  branch={branchByRowId.get(selectedNode.id)}
-                  onViewData={() => setViewingNode(selectedNode)}
-                />
+                selectedNode.status === 'waiting' && selectedNode.nodeType === 'manual' ? (
+                  <ManualInputForm
+                    runId={id}
+                    node={selectedNode}
+                    flowNode={graph.nodes.find((candidate) => candidate.id === selectedNode.nodeId)}
+                  />
+                ) : (
+                  <NodeDetail
+                    node={selectedNode}
+                    label={labelOf(selectedNode.nodeId)}
+                    timing={timingByRowId.get(selectedNode.id)}
+                    branch={branchByRowId.get(selectedNode.id)}
+                    onViewData={() => setViewingNode(selectedNode)}
+                  />
+                )
               ) : (
                 <FlowRunDiagnosisPanel model={model} />
               )}
@@ -524,6 +553,7 @@ function nodeStatusDescription(node: FlowNodeRunRow): string {
   }
   if (node.status === 'failed') return '节点执行失败';
   if (node.status === 'running') return '节点正在执行';
+  if (node.status === 'waiting') return '等待人工填写后继续';
   if (node.status === 'skipped') return '节点已跳过';
   if (node.status === 'cancelled') return '节点已取消';
   if (node.status === 'pending' || node.status === 'ready') return '等待执行';

@@ -11,7 +11,7 @@ test('run diagnostics copy redacts credentials without changing service evidence
     nodes: [{ inputJson: '{"Authorization":"Bearer input-secret","productId":"123"}', outputJson: '{"ok":true}', errorMessage: 'Cookie: error-secret' }],
   };
   const before = JSON.stringify(raw);
-  const controller = new FlowRunsController({ getRun: async () => raw } as unknown as FlowsService);
+  const controller = new FlowRunsController({ getRun: async () => raw } as unknown as FlowsService, {} as never);
   const safe = await controller.find('flow-run') as typeof raw;
   assert.equal(JSON.stringify(safe).includes('secret'), false);
   assert.equal(JSON.stringify(raw), before);
@@ -27,7 +27,7 @@ test('controller copies never expose truncated multilayer credential JSON', asyn
     encoded = JSON.stringify(encoded);
     const raw = { id: 'flow-run', nodes: [{ inputJson: encoded.slice(0, -3), errorMessage: encoded.slice(0, -1) }] };
     const before = JSON.stringify(raw);
-    const controller = new FlowRunsController({ getRun: async () => raw } as unknown as FlowsService);
+    const controller = new FlowRunsController({ getRun: async () => raw } as unknown as FlowsService, {} as never);
     const safe = await controller.find('flow-run');
     assert.equal(JSON.stringify(safe).includes('fixture-secret'), false, `depth=${depth}`);
     assert.equal(JSON.stringify(raw), before);

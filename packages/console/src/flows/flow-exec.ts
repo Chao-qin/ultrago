@@ -18,7 +18,7 @@ import {
 } from "@bcp/shared";
 export { readPath, matchesCase, selectBranch, BRANCH_CHOSE_NOTHING } from '@bcp/shared';
 
-export type NodeStatus = "pending" | "ready" | "running" | "success" | "failed" | "skipped";
+export type NodeStatus = "pending" | "ready" | "running" | "waiting" | "success" | "failed" | "skipped";
 
 const TEMPLATE = /\{\{([^}]+)\}\}/g;
 
@@ -387,7 +387,7 @@ export function runVerdict(
   tolerated: ReadonlySet<string> = new Set(),
 ): "running" | "success" | "failed" {
   const entries = [...statuses.entries()];
-  const moving = entries.some(([, s]) => s === "running" || s === "ready" || s === "pending");
+  const moving = entries.some(([, s]) => s === "running" || s === "waiting" || s === "ready" || s === "pending");
   const fatal = entries.some(([id, s]) => s === "failed" && !tolerated.has(id));
   if (fatal) return moving ? "running" : "failed";
   if (entries.every(([id, s]) => s === "success" || s === "skipped" || (s === "failed" && tolerated.has(id)))) {

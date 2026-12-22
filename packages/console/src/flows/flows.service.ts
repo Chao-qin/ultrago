@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
-import { EMPTY_GRAPH, FLOW_NODE_TYPE_LABELS, bookOutputPorts, branchPorts, collectPorts, deriveInputSchema, flowInputParams, flowInputPortId, flowOutputKey, mapPorts, mergePorts, normalizeParams, paramsToInputPorts, parseFlowGraph, parseParamSpecs, propagateRouterSchemas, resolveEmbeddedSchemaRefs, resolveParamDefaults, resolveParamSchema, scriptInputPorts, subflowPorts, transformOutputKey, type BranchNodeConfig, type FlowGraph, type FlowNode, type FlowPort, type FlowProblem, type MergeNodeConfig, type ParamMap, type ParamSchemaFragment, type ParamSchemaResolver, type ParamSpec, type PortMap, type SchemaRefResolver, type ScriptNodeConfig, validateGraphShape, validateParams, validatePorts } from "@bcp/shared";
-import type { SubflowNodeConfig } from "@bcp/shared";
+import { EMPTY_GRAPH, FLOW_NODE_TYPE_LABELS, bookOutputPorts, branchPorts, collectPorts, deriveInputSchema, flowInputParams, flowInputPortId, flowOutputKey, manualPorts, mapPorts, mergePorts, normalizeParams, paramsToInputPorts, parseFlowGraph, parseParamSpecs, propagateRouterSchemas, resolveEmbeddedSchemaRefs, resolveParamDefaults, resolveParamSchema, scriptInputPorts, subflowPorts, transformOutputKey, type BranchNodeConfig, type FlowGraph, type FlowNode, type FlowPort, type FlowProblem, type MergeNodeConfig, type ParamMap, type ParamSchemaFragment, type ParamSchemaResolver, type ParamSpec, type PortMap, type SchemaRefResolver, type ScriptNodeConfig, validateGraphShape, validateParams, validatePorts } from "@bcp/shared";
+import type { ManualNodeConfig, SubflowNodeConfig } from "@bcp/shared";
 import { getResumeBlockReason } from '@bcp/shared';
 import type { ResumeRunRow } from '@bcp/shared';
 import { mapOwners, mapScope } from "./flow-exec.js";
@@ -261,6 +261,9 @@ export class FlowsService {
       }
       case "merge": {
         return mergePorts(node.config as MergeNodeConfig, null);
+      }
+      case "manual": {
+        return manualPorts(node.config as ManualNodeConfig);
       }
       case "map":
       case "collect": {

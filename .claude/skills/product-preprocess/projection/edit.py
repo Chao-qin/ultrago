@@ -96,9 +96,15 @@ def _apply_set_attribute(canonical: dict, decision: dict, props: dict | None) ->
     prop = _prop_by_name(props, name)
     if prop is None:
         raise Rejected(f"类目「{props.get('name', '?')}」没有「{name}」这个属性 —— 填了抖店也不认")
-    legal = {o[1] for o in (prop.get("options") or []) if isinstance(o, (list, tuple)) and len(o) >= 2}
+    # 候选名 → valueId。枚举属性必须写回 valueId，否则
+    # missing_required_attributes / product_format_new 仍把这一项当成没填。
+    legal = {
+        str(o[1]): o[0]
+        for o in (prop.get("options") or [])
+        if isinstance(o, (list, tuple)) and len(o) >= 2
+    }
     if legal:
-        bad = [v for v in values if v not in legal]
+        bad = [v for v in values if str(v) not in legal]
         if bad:
             # 列出候选而不是只说"不合法"：人填错的时候需要的是那张表，不是判决。
             preview = "、".join(sorted(legal)[:8]) + ("…" if len(legal) > 8 else "")
@@ -106,13 +112,44 @@ def _apply_set_attribute(canonical: dict, decision: dict, props: dict | None) ->
     if not prop.get("multi") and len(values) > 1:
         raise Rejected(f"「{name}」是单选，给了 {len(values)} 个值")
 
+    raw_id = prop.get("id")
+    try:
+        property_id = int(raw_id)
+    except (TypeError, ValueError):
+        property_id = raw_id
+    doudian_values = []
+    for value in values:
+        text = str(value)
+        if legal:
+            raw_vid = legal[text]
+            try:
+                value_id = int(raw_vid) if raw_vid is not None else None
+            except (TypeError, ValueError):
+                value_id = raw_vid
+        else:
+            # 自由文本属性（生产企业、统一社会信用代码等）没有候选，
+            # 按「自定义值」记账：valueId=None / diyType=1。
+            value_id = None
+        doudian_values.append({
+            "valueId": value_id,
+            "name": text,
+            "diyType": 0 if value_id is not None else 1,
+            "sourceValue": text,
+        })
+
+    entry = {
+        "sourceName": name,
+        "rawValue": "、".join(str(v) for v in values),
+        "values": [str(v) for v in values],
+        "doudianPropertyId": property_id,
+        "doudianValues": doudian_values,
+    }
     attrs = canonical.setdefault("attributes", [])
-    for a in attrs:
-        if a.get("sourceName") == name:
-            a["rawValue"] = "、".join(values)
-            a["values"] = list(values)
+    for index, attribute in enumerate(attrs):
+        if attribute.get("sourceName") == name:
+            attrs[index] = {**attribute, **entry}
             return
-    attrs.append({"sourceName": name, "rawValue": "、".join(values), "values": list(values)})
+    attrs.append(entry)
 
 
 def _apply_set_field(canonical: dict, decision: dict) -> None:
