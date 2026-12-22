@@ -97,6 +97,7 @@ import { portTypeLabel } from "@bcp/shared";
 import { NodeIcon } from "../components/NodeIcon";
 import { NodePicker } from "../components/NodePicker";
 import { FlowHeader } from "../components/FlowHeader";
+import { useBackTarget } from '../lib/use-back-to';
 import { FlowTriggerDialog } from '../components/flow-trigger-dialog';
 import { FlowExecutionPanel, FlowNodeLibrary } from '../components/flow-workbench-panels';
 import { aggregateNodeStatuses, isExecutingEdge } from '../lib/flow-execution';
@@ -564,7 +565,7 @@ export function FlowEditor() {
       setTriggering(false);
       message.success(`已触发，运行 ${run.id.slice(0, 8)}`);
       qc.invalidateQueries({ queryKey: ["flow-runs", id] });
-      navigate(`/flow-runs/${run.id}`);
+      navigate(`/flow-runs/${run.id}`, { state: { backTo: `/flows/${id}`, backLabel: "流程编辑器" } });
     },
     onError: (e: Error) => { setMutationErrors((prev) => [...prev, `触发失败：${e.message}`]); },
     onSettled: () => { triggerInFlight.current = false; },
@@ -651,9 +652,12 @@ export function FlowEditor() {
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty]);
 
+  // 从流程运行详情点「打开流程 / 编辑失败节点」进来时，返回应该回到那次运行，
+  // 而不是一律回流程列表。没带来源时（直接从侧栏进来）才回列表。
+  const back = useBackTarget({ to: "/flows", label: "流程列表" });
   const leave = () => {
     if (dirty && !window.confirm("有未保存的改动，离开会丢失。确定离开吗？")) return;
-    navigate("/flows");
+    navigate(back.to);
   };
 
   // Undo/redo. React Flow owns Delete/Backspace; these are the other two keys
@@ -679,6 +683,7 @@ export function FlowEditor() {
         flowName={flow.data?.name ?? ""}
         dirty={dirty}
         onBack={leave}
+        backLabel={back.label}
         history={{
           canUndo: history.current.past.length > 0,
           canRedo: history.current.future.length > 0,
@@ -946,7 +951,7 @@ export function FlowEditor() {
           />
         )}
       </div>
-      <FlowExecutionPanel run={latestRun.data} loading={runs.isLoading || latestRun.isLoading} error={runs.isError || latestRun.isError} onLocate={(nodeId) => { setSelected(nodeId); const node = nodes.find((item) => item.id === nodeId); if (node) void rf?.fitView({ nodes: [node], maxZoom: 1, duration: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 300 }); }} onOpen={() => { if (latestRunId && (!dirty || window.confirm('有未保存的改动，离开会丢失。确定离开吗？'))) navigate(`/flow-runs/${latestRunId}`); }} />
+      <FlowExecutionPanel run={latestRun.data} loading={runs.isLoading || latestRun.isLoading} error={runs.isError || latestRun.isError} onLocate={(nodeId) => { setSelected(nodeId); const node = nodes.find((item) => item.id === nodeId); if (node) void rf?.fitView({ nodes: [node], maxZoom: 1, duration: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 300 }); }} onOpen={() => { if (latestRunId && (!dirty || window.confirm('有未保存的改动，离开会丢失。确定离开吗？'))) navigate(`/flow-runs/${latestRunId}`, { state: { backTo: `/flows/${id}`, backLabel: "流程编辑器" } }); }} />
       </div>
 
       {menu && (

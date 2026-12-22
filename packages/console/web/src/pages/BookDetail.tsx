@@ -11,13 +11,15 @@ import { RunStatusTag } from "../components/RunStatusTag";
 import { BOOKS_QUERY_ROOT } from "../lib/books";
 import { RowActions } from "../components/RowActions";
 import { PageTable } from "../components/PageTable";
-import { DetailHeader } from '../components/detail-header';
+import { DetailHeader, DetailId } from '../components/detail-header';
+import { useBackTarget } from '../lib/use-back-to';
 import { ErrorState } from '../components/EmptyState';
 
 export function BookDetail() {
   const { id } = useParams<{ id: string }>();
   const nav = useNavigate();
   const qc = useQueryClient();
+  const back = useBackTarget({ to: '/books', label: 'Books' });
   const book = useQuery({
     queryKey: ["book", id],
     queryFn: () => api.getBook(id!),
@@ -65,7 +67,7 @@ export function BookDetail() {
       fixed: "right" as const,
       render: (_: unknown, record: { id: string }) => (
         <RowActions
-          actions={[{ key: "view", label: "查看", onClick: () => nav(`/runs/${record.id}`) }]}
+          actions={[{ key: "view", label: "查看", onClick: () => nav(`/runs/${record.id}`, { state: { backTo: `/books/${id}` } }) }]}
         />
       ),
     },
@@ -115,11 +117,17 @@ export function BookDetail() {
 
   return (
     <div className="console-detail-page">
-      <DetailHeader title={b.name} subtitle="Book · 浏览器自动化详情" onBack={() => nav(-1)} actions={
-        <Button type="primary" icon={<PlayCircleOutlined aria-hidden="true" />} onClick={() => setShowTrigger(true)}>
-          触发
-        </Button>
-      } />
+      <DetailHeader
+        back={back}
+        eyebrow="BOOK"
+        title={b.name}
+        subtitle={<><DetailId id={b.id} /><span className="detail-hero-note">可复用的浏览器自动化任务</span></>}
+        actions={
+          <Button type="primary" icon={<PlayCircleOutlined aria-hidden="true" />} onClick={() => setShowTrigger(true)}>
+            触发
+          </Button>
+        }
+      />
 
       <TextClamp text={b.goal || b.description || "—"} rows={2} />
 

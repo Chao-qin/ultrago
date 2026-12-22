@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useParams, useNavigate, Link } from "react-router-dom";
+import { useParams, Link } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Descriptions, Card, Tag, Button, Typography, Steps, Spin, message, Space } from "antd";
 import { CloseCircleOutlined, ReloadOutlined } from '@ant-design/icons';
@@ -18,7 +18,8 @@ import { ContentView } from '../components/content-view';
 import { StepResultView } from '../components/step-result-view';
 import { RowActions } from "../components/RowActions";
 import { PageTable } from "../components/PageTable";
-import { DetailHeader } from '../components/detail-header';
+import { DetailHeader, DetailId } from '../components/detail-header';
+import { useBackTarget } from '../lib/use-back-to';
 import { ErrorState } from '../components/EmptyState';
 import { MagicCard } from '../components/magicui/magic-card';
 import { BorderBeam } from '../components/magicui/border-beam';
@@ -29,8 +30,8 @@ export function RunDetail() {
   const palette = getPalette(mode);
   const { id } = useParams<{ id: string }>();
   const [workspaceSelection, setWorkspaceSelection] = useState<{ runId: string; section: string }>();
-  const nav = useNavigate();
   const qc = useQueryClient();
+  const back = useBackTarget({ to: '/runs', label: '运行记录' });
   const run = useQuery({
     queryKey: ["run", id],
     queryFn: () => api.getRun(id!),
@@ -97,7 +98,12 @@ export function RunDetail() {
 
   return (
     <div className="console-detail-page run-detail-workspace">
-      <DetailHeader title={`运行 ${r.id.slice(-8)}`} subtitle="执行详情 · 参数、步骤与产物" onBack={() => nav(-1)} actions={
+      <DetailHeader
+        back={back}
+        eyebrow="RUN"
+        title={targetName ?? `运行 ${r.id.slice(-8)}`}
+        subtitle={<><DetailId id={r.id} /><span className="detail-hero-note">执行详情 · 参数、步骤与产物</span></>}
+        actions={
         <Space>
           {(isActive || (r.status === 'cancelled' && r.planId)) && (
             <Button danger icon={<CloseCircleOutlined />} onClick={() => cancel.mutate()} loading={cancel.isPending}>
@@ -138,11 +144,11 @@ export function RunDetail() {
         <Descriptions column={{ xs: 1, sm: 2, lg: 3, xl: 4 }} size="small">
           <Descriptions.Item label="目标">
             {r.targetType === "flow" ? (
-              <Link to={`/flows/${(r as { flow?: { id?: string } | null }).flow?.id ?? ""}`}>{(r as { flow?: { name?: string } | null }).flow?.name ?? "—"}</Link>
+              <Link to={`/flows/${(r as { flow?: { id?: string } | null }).flow?.id ?? ""}`} state={{ backTo: `/runs/${r.id}`, backLabel: '运行详情' }}>{(r as { flow?: { name?: string } | null }).flow?.name ?? "—"}</Link>
             ) : r.targetType === "script" ? (
-              <Link to={`/scripts/${(r as { script?: { id?: string } | null }).script?.id ?? ""}`}>{(r as { script?: { name?: string } | null }).script?.name ?? "—"}</Link>
+              <Link to={`/scripts/${(r as { script?: { id?: string } | null }).script?.id ?? ""}`} state={{ backTo: `/runs/${r.id}`, backLabel: '运行详情' }}>{(r as { script?: { name?: string } | null }).script?.name ?? "—"}</Link>
             ) : (
-              r.book ? <Link to={`/books/${r.book.id}`}>{r.book.name}</Link> : <Typography.Text type="secondary">—</Typography.Text>
+              r.book ? <Link to={`/books/${r.book.id}`} state={{ backTo: `/runs/${r.id}`, backLabel: '运行详情' }}>{r.book.name}</Link> : <Typography.Text type="secondary">—</Typography.Text>
             )}
           </Descriptions.Item>
           <Descriptions.Item label="状态">

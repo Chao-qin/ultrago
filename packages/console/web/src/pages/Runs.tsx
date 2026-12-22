@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Select, Space, Tabs, Tag, Typography } from "antd";
@@ -14,24 +13,44 @@ import { formatDuration } from "../lib/format";
 import { RowActions, ROW_ACTIONS_COLUMN } from "../components/RowActions";
 import { PageShell } from "../components/PageShell";
 import type { RunHistoryItem } from '../lib/run-history';
+import {
+  parseRunFilters,
+  runDetailHref,
+  runListHref,
+  toRunSearch,
+  type RunListFilters,
+  type RunTargetType,
+} from '../lib/run-filters';
 
 const TABS = RUN_STATUS_FILTERS;
 
 export function Runs() {
   const navigate = useNavigate();
-  const [urlParams] = useSearchParams();
-  const [tab, setTab] = useState("all");
-  const [includeDeleted, setIncludeDeleted] = useState(false);
-  const [search, setSearch] = useState(urlParams.get('search') ?? '');
-  const [targetType, setTargetType] = useState<string | undefined>(() => ['book', 'script', 'flow'].includes(urlParams.get('type') ?? '') ? urlParams.get('type')! : undefined);
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(25);
-  const cfg = TABS.find((t) => t.key === tab) ?? TABS[0];
+  // 筛选条件住在 URL 上，不是组件 state：从运行详情返回时才能回到你离开时
+  // 的那个筛选视图（原来返回会默默重置 tab、搜索和类型）。同时这也让
+  // `/runs?type=script&search=…` 这类从脚本库/定时任务过来的链接真正生效。
+  const [urlParams, setUrlParams] = useSearchParams();
+  const filters = parseRunFilters(urlParams);
+  const listHref = runListHref(filters);
+  const cfg = TABS.find((t) => t.key === filters.tab) ?? TABS[0];
+
+  const apply = (patch: Partial<RunListFilters>, resetPage = true) => {
+    const next: RunListFilters = { ...filters, ...patch };
+    if (resetPage) next.page = 1;
+    setUrlParams(new URLSearchParams(toRunSearch(next)), { replace: true });
+  };
 
   const runs = useQuery({
-    queryKey: ['run-history', tab, includeDeleted, targetType, search, page, pageSize],
+    queryKey: ['run-history', filters.tab, filters.includeDeleted, filters.targetType, filters.search, filters.page, filters.pageSize],
     queryFn: () =>
-      api.listRunHistory({ page, pageSize, targetType, search, ...(cfg.statuses.length ? { status: [...cfg.statuses] } : {}), includeDeleted }),
+      api.listRunHistory({
+        page: filters.page,
+        pageSize: filters.pageSize,
+        targetType: filters.targetType,
+        search: filters.search,
+        ...(cfg.statuses.length ? { status: [...cfg.statuses] } : {}),
+        includeDeleted: filters.includeDeleted,
+      }),
     refetchInterval: 2000,
   });
 
@@ -80,7 +99,11 @@ export function Runs() {
       ...ROW_ACTIONS_COLUMN,
       width: 90,
       render: (_: unknown, record: RunHistoryItem) => (
-        <RowActions actions={[{ key: 'view', label: '查看', onClick: () => navigate(`/${record.source === 'flow' ? 'flow-runs' : 'runs'}/${record.id}`) }]} />
+        <RowActions actions={[{
+          key: 'view',
+          label: '查看',
+          onClick: () => navigate(runDetailHref(record.id, record.source), { state: { backTo: listHref, backLabel: '运行记录' } }),
+        }]} />
       ),
     },
   ];
@@ -90,17 +113,17 @@ export function Runs() {
       title="运行记录"
       filters={
         <>
-          <SearchInput value={search} onChange={(value) => { setSearch(value); setPage(1); }} placeholder="搜索目标名称…" />
-          <Select aria-label="运行类型" value={targetType ?? 'all'} style={{ width: 150 }} onChange={(value) => { setTargetType(value === 'all' ? undefined : value); setPage(1); }} options={[
+          <SearchInput value={filters.search} onChange={(value) => apply({ search: value })} placeholder="搜索目标名称…" />
+          <Select aria-label="运行类型" value={filters.targetType ?? 'all'} style={{ width: 150 }} onChange={(value) => apply({ targetType: value === 'all' ? undefined : value as RunTargetType })} options={[
             { value: 'all', label: '全部类型' }, { value: 'book', label: 'Book' }, { value: 'script', label: '脚本' }, { value: 'flow', label: 'Flow' },
           ]} />
-          <DeletedToggle checked={includeDeleted} onChange={(value) => { setIncludeDeleted(value); setPage(1); }} />
+          <DeletedToggle checked={filters.includeDeleted} onChange={(value) => apply({ includeDeleted: value })} />
         </>
       }
     >
       <Tabs
-        activeKey={tab}
-        onChange={(value) => { setTab(value); setPage(1); }}
+        activeKey={filters.tab}
+        onChange={(value) => apply({ tab: value })}
         items={TABS.map((t) => ({
           key: t.key,
           label: t.label,
@@ -109,7 +132,15 @@ export function Runs() {
               dataSource={runs.data?.items ?? []}
               columns={columns}
               rowKey="key"
-              pagination={{ current: runs.data?.page ?? page, pageSize, total: runs.data?.total ?? 0, showSizeChanger: true, pageSizeOptions: [10, 25, 50, 100], showTotal: (total) => `共 ${total} 条`, onChange: (next, size) => { setPage(size === pageSize ? next : 1); setPageSize(size); } }}
+              pagination={{
+                current: runs.data?.page ?? filters.page,
+                pageSize: filters.pageSize,
+                total: runs.data?.total ?? 0,
+                showSizeChanger: true,
+                pageSizeOptions: [10, 25, 50, 100],
+                showTotal: (total) => `共 ${total} 条`,
+                onChange: (next, size) => apply({ page: size === filters.pageSize ? next : 1, pageSize: size }, false),
+              }}
               query={runs}
         empty={{ title: '没有匹配的运行记录', description: 'Book、脚本和 Flow 的运行会汇总显示在这里，可调整筛选条件。' }}
               size="middle"

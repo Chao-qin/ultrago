@@ -347,7 +347,7 @@ export function Dashboard() {
                   <StatusDot status={r.status} />
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ display: "flex", justifyContent: "space-between", gap: 10 }}>
-                      <Link to={`/runs/${r.id}`} style={{ fontWeight: 500 }}>{r.book?.name ?? "—"}</Link>
+                      <Link to={`/runs/${r.id}`} state={{ backTo: '/', backLabel: '仪表盘' }} style={{ fontWeight: 500 }}>{r.book?.name ?? "—"}</Link>
                       <span className="mc-feed-time">{dayjs(r.queuedAt).format("MM-DD HH:mm")}</span>
                     </div>
                     <div className="mc-feed-err">{r.errorMessage ?? "—"}</div>
@@ -386,7 +386,7 @@ export function Dashboard() {
                 <div key={r.id} className="mc-feed-item" style={{ padding: "6px 2px" }}>
                   <StatusDot status={r.status} />
                   <div style={{ flex: 1, minWidth: 0, display: "flex", justifyContent: "space-between", gap: 8 }}>
-                    <Link to={`/runs/${r.id}`} style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    <Link to={`/runs/${r.id}`} state={{ backTo: '/', backLabel: '仪表盘' }} style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                       {r.book?.name ?? "—"}
                     </Link>
                     <span className="mc-feed-time">{relTime(r.queuedAt)}</span>

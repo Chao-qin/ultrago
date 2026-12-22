@@ -27,6 +27,7 @@ import { useSchemaResolver } from "../lib/use-schema-resolver";
 import { DeliveryFields, collectDeliveries, deliveryInitialValues } from "../components/DeliveryForm";
 import { PageTable } from "../components/PageTable";
 import { DeletedToggle } from "../components/DeletedToggle";
+import { listHref, parseListFilters } from "../lib/list-filters";
 import { SearchInput } from "../components/SearchInput";
 import { BcpSelect } from "../components/BcpSelect";
 import dayjs from "dayjs";
@@ -57,8 +58,19 @@ const TYPE_TAG: Record<string, { color: string; label: string }> = {
 export function Schedules() {
   const qc = useQueryClient();
   const [queryParams, setQueryParams] = useSearchParams();
-  const [includeDeleted, setIncludeDeleted] = useState(false);
-  const [search, setSearch] = useState("");
+  // 与其它列表同一套：筛选进 URL，从 Book/Flow/脚本详情返回时原样恢复。
+  const filters = parseListFilters(queryParams);
+  const search = filters.search;
+  const includeDeleted = filters.includeDeleted;
+  const listHrefHere = listHref('/schedules', filters);
+  const apply = (patch: { search?: string; includeDeleted?: boolean }) => {
+    const next = new URLSearchParams(queryParams);
+    const nextSearch = patch.search ?? filters.search;
+    const nextDeleted = patch.includeDeleted ?? filters.includeDeleted;
+    if (nextSearch) next.set('search', nextSearch); else next.delete('search');
+    if (nextDeleted) next.set('deleted', '1'); else next.delete('deleted');
+    setQueryParams(next, { replace: true });
+  };
   const schedules = useQuery({
     queryKey: ["schedules", includeDeleted],
     queryFn: () => api.listSchedules({ includeDeleted }),
@@ -258,7 +270,7 @@ export function Schedules() {
           if (!f) return <Typography.Text type="secondary">—</Typography.Text>;
           return (
             <>
-              <Link to={`/flows/${f.id}`} style={{ fontWeight: 500 }}>{f.name}</Link>
+              <Link to={`/flows/${f.id}`} state={{ backTo: listHrefHere, backLabel: '定时任务' }} style={{ fontWeight: 500 }}>{f.name}</Link>
               {!f.enabled && <Tag color="default" style={{ marginLeft: 6 }}>已禁用</Tag>}
             </>
           );
@@ -268,7 +280,7 @@ export function Schedules() {
           if (!s) return <Typography.Text type="secondary">—</Typography.Text>;
           return (
             <>
-              <Link to={`/scripts/${s.id}`} style={{ fontWeight: 500 }}>{s.name}</Link>
+              <Link to={`/scripts/${s.id}`} state={{ backTo: listHrefHere, backLabel: '定时任务' }} style={{ fontWeight: 500 }}>{s.name}</Link>
               <Tag color="default" style={{ marginLeft: 6 }}>{s.language}</Tag>
             </>
           );
@@ -282,7 +294,7 @@ export function Schedules() {
           </>
         );
         return bookLinkIsLive(b)
-          ? <Link to={`/books/${b.id}`} style={{ fontWeight: 500 }}>{label}</Link>
+          ? <Link to={`/books/${b.id}`} state={{ backTo: listHrefHere, backLabel: '定时任务' }} style={{ fontWeight: 500 }}>{label}</Link>
           : <Typography.Text type="secondary" style={{ fontWeight: 500 }}>{label}</Typography.Text>;
       },
     },
@@ -411,8 +423,8 @@ export function Schedules() {
       }
       filters={
         <>
-          <SearchInput value={search} onChange={setSearch} placeholder="搜索名称 / 描述 / 目标…" />
-          <DeletedToggle checked={includeDeleted} onChange={setIncludeDeleted} />
+          <SearchInput value={search} onChange={(value) => apply({ search: value })} placeholder="搜索名称 / 描述 / 目标…" />
+          <DeletedToggle checked={includeDeleted} onChange={(value) => apply({ includeDeleted: value })} />
         </>
       }
     >

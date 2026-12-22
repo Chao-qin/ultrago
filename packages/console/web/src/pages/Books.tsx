@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Tag, Button, Switch, Typography, Space, message, Tooltip } from "antd";
 import { ReloadOutlined, ClockCircleOutlined } from "@ant-design/icons";
 import { api } from "../lib/api";
@@ -17,14 +17,27 @@ import { BOOKS_QUERY_ROOT, booksQueryKey, matchesBookFilter, rescanMessages } fr
 import { RowActions, ROW_ACTIONS_COLUMN } from "../components/RowActions";
 import { PageShell } from "../components/PageShell";
 import { RunHistoryDrawer } from "../components/RunHistoryDrawer";
+import { listHref, parseListFilters, toListSearch } from "../lib/list-filters";
 import type { RunHistoryTarget } from "../components/RunHistoryDrawer";
 
 export function Books() {
   const qc = useQueryClient();
   const nav = useNavigate();
-  const [search, setSearch] = useState("");
-  const [showDisabled, setShowDisabled] = useState(false);
-  const [includeDeleted, setIncludeDeleted] = useState(false);
+  // 搜索/筛选住在 URL 上：从 Book 详情返回时才能回到你离开时的那一屏。
+  const [urlParams, setUrlParams] = useSearchParams();
+  const filters = parseListFilters(urlParams);
+  const search = filters.search;
+  const includeDeleted = filters.includeDeleted;
+  const showDisabled = urlParams.get('disabled') === '1';
+  const currentHref = listHref('/books', filters, { disabled: showDisabled ? '1' : undefined });
+  const apply = (patch: { search?: string; includeDeleted?: boolean; disabled?: boolean }) => {
+    const next = {
+      search: patch.search ?? search,
+      includeDeleted: patch.includeDeleted ?? includeDeleted,
+      disabled: patch.disabled ?? showDisabled,
+    };
+    setUrlParams(new URLSearchParams(toListSearch(next, { disabled: next.disabled ? '1' : undefined })), { replace: true });
+  };
   const [triggering, setTriggering] = useState<BookWithSchedules | null>(null);
   const [history, setHistory] = useState<RunHistoryTarget | null>(null);
   // No refetchInterval: a book only changes when someone edits a playbook on
@@ -67,7 +80,7 @@ export function Books() {
       render: (name: string, record: BookWithSchedules) => (
         <div>
           <Space size={6}>
-            <Link to={`/books/${record.id}`} style={{ fontWeight: 500 }}>{name}</Link>
+            <Link to={`/books/${record.id}`} state={{ backTo: currentHref, backLabel: 'Books' }} style={{ fontWeight: 500 }}>{name}</Link>
             {record.deletedAt && <Tag color="red">已删除</Tag>}
           </Space>
           <TextClamp
@@ -151,7 +164,7 @@ export function Books() {
       width: 180,
       render: (_: unknown, record: BookWithSchedules) =>
         record.lastRun ? (
-          <Link to={`/runs/${record.lastRun.id}`}>
+          <Link to={`/runs/${record.lastRun.id}`} state={{ backTo: currentHref, backLabel: 'Books' }}>
             <Space size={6} wrap={false}>
               <RunStatusTag status={record.lastRun.status} />
               <Typography.Text type="secondary" style={{ fontSize: 12, whiteSpace: "nowrap" }}>
@@ -193,12 +206,12 @@ export function Books() {
       }
       filters={
         <>
-          <SearchInput value={search} onChange={setSearch} placeholder="搜索 name / description…" />
+          <SearchInput value={search} onChange={(value) => apply({ search: value })} placeholder="搜索 name / description…" />
           <Space size={4}>
-            <Switch size="small" checked={showDisabled} onChange={setShowDisabled} />
+            <Switch size="small" checked={showDisabled} onChange={(value) => apply({ disabled: value })} />
             <Typography.Text type="secondary">包含已禁用</Typography.Text>
           </Space>
-          <DeletedToggle checked={includeDeleted} onChange={setIncludeDeleted} />
+          <DeletedToggle checked={includeDeleted} onChange={(value) => apply({ includeDeleted: value })} />
         </>
       }
     >

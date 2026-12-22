@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { Route, Routes, matchPath, useNavigate, useLocation } from 'react-router-dom';
 import { Button, Drawer, Grid, Layout, Menu, Spin, Tooltip, Typography } from 'antd';
 import {
@@ -19,6 +20,7 @@ import {
   MenuFoldOutlined,
   MenuUnfoldOutlined,
   SearchOutlined,
+  HistoryOutlined,
 } from "@ant-design/icons";
 import { Logo } from "./components/Logo";
 import { useTheme } from "./theme";
@@ -26,6 +28,9 @@ import { UnsavedChangesProvider } from './components/unsaved-changes-guard';
 import { BorderBeam } from './components/magicui/border-beam';
 import { ConsoleCommandMenu } from './components/console-command-menu';
 import { ConsoleRefreshButton } from './components/console-refresh-button';
+import { ConsoleBreadcrumb } from './components/console-breadcrumb';
+import { EmptyState } from './components/EmptyState';
+import { NAV_DESTINATIONS, NAV_GROUPS, resolveRoute } from './lib/navigation';
 
 const { Sider, Content } = Layout;
 const Dashboard = lazy(() => import('./pages/Dashboard').then((page) => ({ default: page.Dashboard })));
@@ -48,63 +53,56 @@ const BrowserEvents = lazy(() => import('./pages/BrowserEvents').then((page) => 
 const Llm = lazy(() => import('./pages/Llm').then((page) => ({ default: page.Llm })));
 
 /**
- * Grouped by what you came here to do, not by what the entity is called.
- *
- * Twelve flat entries meant finding a page was a matter of remembering its
- * position in the list. The four groups answer "am I watching something run,
- * building something to run, looking at what it produced, or configuring the
- * machinery" — which is the question you actually have on the way in.
+ * Icons stay in the view layer: `lib/navigation.ts` owns labels, grouping,
+ * routes and breadcrumbs, and this map is the only piece that is React.
  */
-const menuItems = [
-  {
-    type: "group" as const,
-    label: "运行",
-    children: [
-      { key: "/", icon: <DashboardOutlined aria-hidden="true" />, label: "仪表盘" },
-      { key: "/runs", icon: <OrderedListOutlined aria-hidden="true" />, label: "运行记录" },
-      { key: "/browser-events", icon: <BellOutlined aria-hidden="true" />, label: "事件通知" },
-    ],
-  },
-  {
-    type: "group" as const,
-    label: "编排",
-    children: [
-      { key: "/books", icon: <BookOutlined aria-hidden="true" />, label: "Books" },
-      { key: "/flows", icon: <PartitionOutlined aria-hidden="true" />, label: "流程编排" },
-      { key: "/schedules", icon: <CalendarOutlined aria-hidden="true" />, label: "定时任务" },
-      { key: "/scripts", icon: <CodeOutlined aria-hidden="true" />, label: "脚本库" },
-    ],
-  },
-  {
-    type: "group" as const,
-    label: "数据",
-    children: [
-      { key: "/schemas", icon: <FileProtectOutlined aria-hidden="true" />, label: "Schema 契约" },
-      { key: "/schema-records", icon: <DatabaseOutlined aria-hidden="true" />, label: "Schema 数据" },
-      { key: "/database", icon: <ConsoleSqlOutlined aria-hidden="true" />, label: "数据库" },
-    ],
-  },
-  {
-    type: "group" as const,
-    label: "系统",
-    children: [
-      { key: "/llm", icon: <ApiOutlined aria-hidden="true" />, label: "LLM 网关" },
-      { key: "/settings", icon: <SettingOutlined aria-hidden="true" />, label: "设置" },
-    ],
-  },
-];
-
-const destinationDescriptions: Record<string, string> = {
-  '/': '运行态势与关键指标', '/runs': '追踪执行结果与产物', '/browser-events': '查看通知与待处理事件',
-  '/books': '管理可复用的自动化任务', '/flows': '在画布中编排自动化流程', '/schedules': '配置触发时间与执行策略', '/scripts': '编写、调试与复用脚本',
-  '/schemas': '管理数据结构与契约版本', '/schema-records': '查看与整理结构化产物', '/database': '浏览数据库中的实际记录',
-  '/llm': '监控模型用量与渠道健康', '/settings': '配置外观与工作空间',
+const NAV_ICONS: Record<string, ReactNode> = {
+  '/': <DashboardOutlined aria-hidden="true" />,
+  '/runs': <OrderedListOutlined aria-hidden="true" />,
+  '/flow-runs': <HistoryOutlined aria-hidden="true" />,
+  '/browser-events': <BellOutlined aria-hidden="true" />,
+  '/books': <BookOutlined aria-hidden="true" />,
+  '/flows': <PartitionOutlined aria-hidden="true" />,
+  '/schedules': <CalendarOutlined aria-hidden="true" />,
+  '/scripts': <CodeOutlined aria-hidden="true" />,
+  '/schemas': <FileProtectOutlined aria-hidden="true" />,
+  '/schema-records': <DatabaseOutlined aria-hidden="true" />,
+  '/database': <ConsoleSqlOutlined aria-hidden="true" />,
+  '/llm': <ApiOutlined aria-hidden="true" />,
+  '/settings': <SettingOutlined aria-hidden="true" />,
 };
-const destinations = menuItems.flatMap(group => group.children.map(item => ({ ...item, group: group.label, description: destinationDescriptions[item.key] })));
-const expandedMenuItems = menuItems.map(group => ({ ...group, children: group.children.map(item => ({ ...item, label: <span className="console-nav-label"><span>{item.label}</span><small aria-hidden="true">{destinationDescriptions[item.key]}</small></span> })) }));
+
+const menuItems = NAV_GROUPS.map((group) => ({
+  type: "group" as const,
+  label: group.label,
+  children: group.children.map((item) => ({ key: item.key, icon: NAV_ICONS[item.key], label: item.label })),
+}));
+
+const destinations = NAV_DESTINATIONS.map((item) => ({ ...item, icon: NAV_ICONS[item.key] }));
+const expandedMenuItems = menuItems.map(group => ({
+  ...group,
+  children: group.children.map(item => {
+    const description = NAV_DESTINATIONS.find(destination => destination.key === item.key)?.description;
+    return { ...item, label: <span className="console-nav-label"><span>{item.label}</span><small aria-hidden="true">{description}</small></span> };
+  }),
+}));
 
 export function App() {
   return <UnsavedChangesProvider><AppContent /></UnsavedChangesProvider>;
+}
+
+function NotFound() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  return (
+    <div className="page-fill console-not-found">
+      <EmptyState
+        title="页面不存在"
+        description={<><code>{location.pathname}</code> 不在控制台的路由里，链接可能已过期或写错了。</>}
+        action={<Button type="primary" onClick={() => navigate('/')}>回到仪表盘</Button>}
+      />
+    </div>
+  );
 }
 
 function AppContent() {
@@ -136,16 +134,15 @@ function AppContent() {
     return () => window.removeEventListener('keydown', shortcut);
   }, []);
 
-  // Map current path to menu key (handle /books/:id → /books)
-  const pathKey = '/' + (location.pathname.split('/').filter(Boolean)[0] ?? '');
-  const selectedKey = pathKey === '/flow-runs' ? '/flows' : pathKey;
-  const currentGroup = menuItems.find((group) => group.children.some((item) => item.key === selectedKey));
-  const currentItem = currentGroup?.children.find((item) => item.key === selectedKey);
-  const detail = location.pathname !== pathKey;
+  // One route table decides the sidebar highlight, the breadcrumb and the
+  // document title. `/flow-runs` used to be forced onto the `/flows` key, so
+  // the trail read 编排 / 流程编排 / 详情 on a page that is neither.
+  const route = resolveRoute(location.pathname);
+  const selectedKey = route.itemPath;
 
   useEffect(() => {
-    document.title = `${currentItem?.label ?? 'Console'} · RPA Console`;
-  }, [currentItem?.label]);
+    document.title = `${route.title} · RPA Console`;
+  }, [route.title]);
 
   function navigateTo(key: string) {
     navigate(key);
@@ -206,11 +203,7 @@ function AppContent() {
                 onClick={() => compact ? setMobileNavigationOpen(true) : setCollapsed(!collapsed)}
               />
             </Tooltip>
-            <nav className="console-breadcrumb" aria-label="当前位置">
-              <span>{currentGroup?.label ?? '编排'}</span><span aria-hidden="true">/</span>
-              <span className="console-breadcrumb-current">{currentItem?.label ?? '流程运行'}</span>
-              {detail && <><span aria-hidden="true">/</span><span>{isFlowEditor || pathKey === '/scripts' ? '编辑工作区' : '详情'}</span></>}
-            </nav>
+            <ConsoleBreadcrumb crumbs={route.crumbs} />
           </div>
           <div className="console-toolbar-actions">
             <button type="button" className="console-command-trigger" aria-label="搜索工作区" aria-keyshortcuts="Control+k Meta+k" onClick={() => setCommandOpen(true)}><SearchOutlined aria-hidden="true" /><span>前往工作区</span><kbd>⌘ / Ctrl K</kbd></button>
@@ -253,6 +246,9 @@ function AppContent() {
             <Route path="/browser-events" element={<BrowserEvents />} />
             <Route path="/llm" element={<Llm />} />
             <Route path="/database" element={<Database />} />
+            {/* 未知路由以前渲染一片空白：面包屑写着路径，正文什么都没有。
+                给一个明确的落点，而不是让人怀疑页面没加载完。 */}
+            <Route path="*" element={<NotFound />} />
           </Routes>
           </Suspense>
         </Content>

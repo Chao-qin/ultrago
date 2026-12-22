@@ -44,6 +44,8 @@ export interface FlowHeaderProps {
   children?: ReactNode;
   history: { canUndo: boolean; canRedo: boolean; onUndo: () => void; onRedo: () => void };
   onBack: () => void;
+  /** Names the destination, e.g. 流程列表 / 流程运行 — the button reads 返回<label>. */
+  backLabel?: string;
   onAddNode: (anchor: DOMRect) => void;
   save: { run: () => void; pending: boolean; blocked: boolean; blockedReason?: string };
   trigger: { run: () => void; pending: boolean; blocked: boolean; blockedReason: string };
@@ -57,6 +59,7 @@ export function FlowHeader({
   children,
   history,
   onBack,
+  backLabel,
   onAddNode,
   save,
   trigger,
@@ -78,7 +81,7 @@ export function FlowHeader({
       }}
     >
       <Button size="small" type="text" icon={<ArrowLeftOutlined />} onClick={onBack}>
-        返回
+        返回{backLabel ?? ''}
       </Button>
 
       <div className='flow-header-title'><span>FLOW WORKBENCH</span><Typography.Text strong ellipsis={{ tooltip: flowName }}>{flowName || '流程编辑器'}</Typography.Text></div>

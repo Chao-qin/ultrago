@@ -63,9 +63,13 @@
 .console-toolbar-context, .console-toolbar-actions { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .console-toolbar-context { flex: 1; }
 .console-toolbar-actions { flex: none; gap: 8px; }
-.console-breadcrumb { display: flex; align-items: center; gap: 10px; min-width: 0; color: var(--c-ink-2); font-size: 11px; }
-.console-breadcrumb > span { white-space: nowrap; }
-.console-breadcrumb .console-breadcrumb-current { color: var(--c-ink-1); font-weight: 600; }
+.console-breadcrumb { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--c-ink-2); font-size: 11px; overflow: hidden; }
+.console-breadcrumb-node { display: inline-flex; align-items: center; gap: 8px; min-width: 0; white-space: nowrap; }
+.console-breadcrumb-sep { color: var(--c-ink-3); opacity: .55; }
+.console-breadcrumb-link { color: var(--c-ink-2); text-decoration: none; border-radius: 4px; padding: 1px 3px; margin: -1px -3px; transition: color .15s ease, background .15s ease; }
+.console-breadcrumb-link:hover { color: var(--c-accent); background: color-mix(in srgb, var(--c-accent) 8%, transparent); }
+.console-breadcrumb-link:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 1px; }
+.console-breadcrumb .console-breadcrumb-current { color: var(--c-ink-1); font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
 .console-quick-nav { width: 174px; }
 .console-quick-nav .ant-select-placeholder { display: flex; gap: 7px; align-items: center; }
 .console-command-trigger { display: flex; align-items: center; gap: 10px; padding: 8px 10px; background: var(--c-bg); color: var(--c-ink-2); border: 1px solid var(--c-line); border-radius: 9px; cursor: pointer; font-size: 11px; }
@@ -112,6 +116,10 @@
 .console-list-workspace > .ant-tabs { padding: 0 20px; background: var(--c-surface); }
 .console-filter-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; flex: none; margin-bottom: 14px; padding: 12px 14px; border: 1px solid var(--c-line); border-radius: 12px; background: var(--c-surface); }
 .console-filter-bar > * { max-width: 100%; }
+.console-filter-note { color: var(--c-ink-2); font-size: 12px; }
+.console-filter-note strong { color: var(--c-ink-1); font-weight: 600; }
+.console-filter-link { margin-left: auto; color: var(--c-accent); font-size: 12px; text-decoration: none; }
+.console-filter-link:hover { text-decoration: underline; }
 .console-redesigned .page-table-host { border: 1px solid var(--c-line); border-radius: var(--console-radius); background: var(--c-table-bg); box-shadow: var(--console-shadow); overflow: hidden; }
 .console-redesigned .console-list-workspace > .page-table-host,
 .console-redesigned .console-list-workspace > .ant-tabs .page-table-host { border: 0; border-radius: 0; box-shadow: none; }
@@ -147,11 +155,96 @@
 .console-resource-context .ant-descriptions-item-content { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 .console-resource-context code { white-space: normal; overflow-wrap: anywhere; }
 .console-detail-header { min-width: 0; }
-.console-detail-path { display: flex; align-items: center; gap: 12px; color: var(--c-ink-3); font-size: 9px; letter-spacing: 1.5px; }
-.console-detail-intro { padding: 22px; border: 1px solid var(--c-line); border-radius: 16px; background: linear-gradient(115deg, color-mix(in srgb, var(--c-accent) 7%, var(--c-surface)), var(--c-surface)); }
-.console-detail-back { margin-left: -8px; margin-bottom: 12px; color: var(--c-ink-2); }
+.console-detail-page .console-detail-header { display: block; }
 .console-detail-header .page-header-title { overflow-wrap: anywhere; }
+
+/* ── 统一详情页头 ─────────────────────────────────────────────
+   一块 surface 卡片，三区：返回 + 操作 / 身份（标题 + 状态 + id）/ 事实条。
+   原来这里是「返回按钮压在渐变卡上，卡里再套一层 PageHeader」，标题和 id
+   还会在 420px 视口下把卡片顶出横向滚动。 */
+.detail-hero {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 14px 18px 14px;
+  border: 1px solid var(--c-line);
+  border-radius: var(--console-radius);
+  background: var(--c-surface);
+  box-shadow: var(--console-shadow);
+}
+.detail-hero-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; min-width: 0; }
+.detail-hero-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: -7px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  color: var(--c-ink-2);
+  font-size: 12px;
+  text-decoration: none;
+  transition: color .15s ease, background .15s ease;
+}
+.detail-hero-back:hover { color: var(--c-accent); background: color-mix(in srgb, var(--c-accent) 8%, transparent); }
+.detail-hero-back:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 1px; }
+.detail-hero-identity { min-width: 0; }
+.detail-hero-heading { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.detail-hero-eyebrow { color: var(--c-ink-3); font-size: 9px; font-weight: 650; letter-spacing: .14em; text-transform: uppercase; }
+.detail-hero-title-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-width: 0; }
+.detail-hero-title {
+  margin: 0;
+  min-width: 0;
+  color: var(--c-ink-1);
+  font-size: clamp(19px, 1.6vw, 23px);
+  font-weight: 680;
+  line-height: 1.25;
+  letter-spacing: -.02em;
+  overflow-wrap: anywhere;
+}
+.detail-hero-subtitle { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; color: var(--c-ink-3); font-size: 12px; }
+.detail-hero-id {
+  max-width: min(100%, 380px);
+  padding: 2px 7px;
+  border: 1px solid var(--c-line);
+  border-radius: 6px;
+  background: var(--c-bg);
+  color: var(--c-ink-2);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.detail-hero-note { color: var(--c-ink-3); }
+.detail-hero-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 22px;
+  margin: 0;
+  padding-top: 9px;
+  border-top: 1px solid var(--c-line);
+}
+.detail-hero-meta-item { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.detail-hero-meta dt { display: inline-flex; align-items: center; gap: 5px; margin: 0; color: var(--c-ink-3); font-size: 11px; white-space: nowrap; }
+.detail-hero-meta-icon { display: inline-flex; font-size: 12px; }
+.detail-hero-meta dd { margin: 0; color: var(--c-ink-1); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.detail-hero-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+  padding: 4px 12px 4px 9px;
+  border: 1px solid color-mix(in srgb, var(--tone) 35%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--tone) 12%, transparent);
+}
 .console-redesigned .console-empty-state { min-height: 200px; padding: 40px 20px !important; gap: 12px !important; }
+/* 未知路由：一张居中的空状态，而不是空白正文。 */
+.console-not-found { justify-content: center; overflow: auto; }
+.console-not-found .console-empty-state { min-height: 0; }
+.console-not-found code { padding: 1px 5px; border: 1px solid var(--c-line); border-radius: 5px; background: var(--c-bg); font-size: 11px; overflow-wrap: anywhere; }
 .console-redesigned .console-empty-state .console-empty-state-icon { width: 54px !important; height: 54px !important; border-radius: 16px !important; font-size: 23px !important; background: linear-gradient(145deg, color-mix(in srgb, var(--c-accent) 8%, var(--c-surface)), var(--c-subtle)) !important; }
 
 .magic-card { position: relative; isolation: isolate; }
@@ -215,7 +308,6 @@
 .console-redesigned .script-workbench { min-height: 520px; height: calc(100dvh - 205px); border-radius: var(--console-radius); box-shadow: var(--console-shadow); }
 .console-redesigned .script-workbench__editor { padding: 18px; }
 .console-redesigned .script-workbench__sidebar { padding: 8px 18px 18px; background: color-mix(in srgb, var(--c-subtle) 40%, var(--c-surface)); }
-.console-redesigned .frd-hero,
 .console-redesigned .frd-detail,
 .console-redesigned .frd-timeline,
 .console-redesigned .frd-diag-panel { border-radius: var(--console-radius); border-color: var(--c-line); box-shadow: var(--console-shadow); }
@@ -296,7 +388,7 @@
   .console-command-trigger > span:not(.anticon), .console-command-trigger kbd { display: none; }
   .console-workspace-intro { padding: 18px 14px 0; }
   .console-workspace-eyebrow { font-size: 8px; }
-  .console-detail-intro { padding: 18px 14px; }
+  .detail-hero { padding: 12px 14px; }
   .mc-command-deck { padding: 20px 16px; border-radius: 16px; }
   .mc-deck-links { gap: 8px; }
   .mc-deck-links a { padding: 10px; gap: 10px; font-size: 10px; }
@@ -315,8 +407,9 @@
   .console-redesigned .mc-hero > :nth-last-child(2) { grid-column: span 1; }
   .console-toolbar { min-height: 54px; padding: 8px 12px; gap: 8px; }
   .console-toolbar-context { gap: 6px; }
-  .console-breadcrumb { gap: 7px; }
-  .console-breadcrumb > span:nth-child(n + 4) { display: none; }
+  .console-breadcrumb { gap: 6px; }
+  /* 窄屏只留「分组 / 当前页」：详情级省掉，位置由页面自身的标题说明。 */
+  .console-breadcrumb-node:nth-child(n + 3) { display: none; }
   .console-quick-nav { display: none; }
   .console-redesigned .console-content { padding: 16px; }
   .console-redesigned .console-content--dashboard,
