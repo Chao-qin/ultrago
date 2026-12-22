@@ -155,15 +155,23 @@ def _has_usable_value(canonical: dict, pid: str) -> bool:
     return False
 
 
-def _missing_required_entries(canonical: dict, category_props: dict) -> list[tuple[dict, str, str]]:
-    """(属性定义, 提示, 证据) —— 必填缺口的一次计算，两个输出共用。"""
+def missing_required_attributes(canonical: dict, category_props: dict) -> list[dict]:
+    """抖店这个类目要求、而商品数据里找不到的必填属性。
+
+    只做**匹配**，不做生成。找得到就算齐，找不到就是一条 pending —— 交给人，
+    不交给模型。这条规则是这一层存在的主要理由：一个属性编得越像真的，越难在
+    审核时被发现，也越贵。
+
+    覆盖判据是 **property_id**(见 _mapped_property_ids)。名字只在 property_id
+    没映射上时用于降级提示,且**不算覆盖**:名字对上但没 property_id 的属性投影时
+    进不了 product_format_new,当成"已填"就是把真缺口静默放过去 —— 那比误报危险。"""
     by_pid = _mapped_property_ids(canonical)
     by_name = _attribute_index(canonical)
     # 品牌不走 attributes[]。它由 shop-profile 决定,落在 canonical.brand.doudianBrandId,
     # 投影成 addV2 顶层的 standard_brand_id。只看 attributes[] 的话,任何必填含「品牌」
     # 的类目都会恒定误报 —— 与商品数据无关,是结构性盲区。
     brand_id = (canonical.get("brand") or {}).get("doudianBrandId")
-    entries: list[tuple[dict, str, str]] = []
+    gaps: list[dict] = []
     for prop in category_props.get("props") or []:
         if not prop.get("required") or prop.get("hidden"):
             continue
@@ -193,57 +201,15 @@ def _missing_required_entries(canonical: dict, category_props: dict) -> list[tup
                 f"抖店类目「{category_props.get('name', '?')}」要求必填属性「{name}」，"
                 f"来源数据里没有 —— 需要人工填写，不要猜"
             )
-        entries.append((prop, message, evidence))
-    return entries
-
-
-def missing_required_attributes(canonical: dict, category_props: dict) -> list[dict]:
-    """抖店这个类目要求、而商品数据里找不到的必填属性。
-
-    只做**匹配**，不做生成。找得到就算齐，找不到就是一条 pending —— 交给人，
-    不交给模型。这条规则是这一层存在的主要理由：一个属性编得越像真的，越难在
-    审核时被发现，也越贵。
-
-    覆盖判据是 **property_id**(见 _mapped_property_ids)。名字只在 property_id
-    没映射上时用于降级提示,且**不算覆盖**:名字对上但没 property_id 的属性投影时
-    进不了 product_format_new,当成"已填"就是把真缺口静默放过去 —— 那比误报危险。"""
-    return [
-        {
-            "code": "missing_required_attribute",
-            "message": message,
-            "field": "/attributes",
-            "evidence": evidence,
-        }
-        for _prop, message, evidence in _missing_required_entries(canonical, category_props)
-    ]
-
-
-def missing_required_field_defs(canonical: dict, category_props: dict) -> list[dict]:
-    """同一批缺口的**表单定义**，供人工填写节点直接渲染。
-
-    只输出属性名、候选和提示，不预填任何值 —— 缺什么就让人填什么，尤其
-    生产企业 / 统一社会信用代码 / CCC 证书编号这类只能由商家提供的信息。"""
-    out: list[dict] = []
-    for prop, _message, _evidence in _missing_required_entries(canonical, category_props):
-        name = prop.get("name") or ""
-        options = [
-            option[1]
-            for option in (prop.get("options") or [])
-            if isinstance(option, (list, tuple)) and len(option) >= 2 and option[1]
-        ]
-        out.append(
+        gaps.append(
             {
-                "name": name,
-                "label": name,
-                "propertyId": prop.get("id"),
-                "required": True,
-                "options": options,
-                "freeText": not options,
-                "multi": bool(prop.get("multi")),
-                "hint": f"抖店类目「{category_props.get('name', '?')}」必填",
+                "code": "missing_required_attribute",
+                "message": message,
+                "field": "/attributes",
+                "evidence": evidence,
             }
         )
-    return out
+    return gaps
 
 
 def _dedupe(entries: Iterable[dict]) -> list[dict]:
@@ -376,12 +342,10 @@ def publication_readiness(canonical: dict, category_props: dict | None, validati
         and not report.get('errors') and detection_complete
     )
     missing = []
-    missing_fields: list[dict] = []
     if not category_known or category_props is None:
         missing.append('类目或类目必填定义未确定')
     else:
         missing.extend(item['message'] for item in missing_required_attributes(canonical, category_props))
-        missing_fields = missing_required_field_defs(canonical, category_props)
     missing.extend(check['detail'] for check in validation.get('results', [])
                    if check.get('status') != 'pass')
     if not detection_complete:
@@ -391,8 +355,6 @@ def publication_readiness(canonical: dict, category_props: dict | None, validati
         'canPublish': draftable and not missing,
         'canDraft': draftable,
         'missingRequired': list(dict.fromkeys(missing)),
-        'missingFields': missing_fields,
-        'detectionComplete': bool(detection_complete),
     }
 
 

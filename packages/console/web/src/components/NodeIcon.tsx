@@ -98,15 +98,6 @@ const GLYPHS: Record<FlowNodeType, JSX.Element> = {
       <path d="M8.6 10h3.3" />
     </>
   ),
-  // 表单 + 一支笔 —— 停下来由人填写
-  manual: (
-    <>
-      <rect x="3" y="3.5" width="14" height="13" rx="2" />
-      <path d="M7 8h6" />
-      <path d="M7 11.5h3.5" />
-      <path d="M12.5 13.5l3-3 1.2 1.2-3 3-1.5.3z" />
-    </>
-  ),
   // 漏斗 + 落入的颗粒 —— 逐项的镜像动作：收拢
   collect: (
     <>

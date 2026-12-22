@@ -33,13 +33,9 @@ export function syncProductPreprocessPublishGraph(graph, { capture, publish }) {
   const captureNode = ensureNode(next, 'book-capture', 'book', { x: 300, y: 0 });
   const preprocess = ensureNode(next, 'script-preprocess', 'script', { x: 600, y: 0 });
   const branch = ensureNode(next, 'branch-ready', 'branch', { x: 900, y: 0 });
-  const manual = ensureNode(next, 'manual-missing-fields', 'manual', { x: 1200, y: -180 });
-  const applyManual = ensureNode(next, 'script-apply-manual', 'script', { x: 1500, y: -180 });
-  const branchAfterManual = ensureNode(next, 'branch-after-manual', 'branch', { x: 1800, y: -180 });
-  const mergeProduct = ensureNode(next, 'merge-product', 'merge', { x: 2100, y: 0 });
-  const publishNode = ensureNode(next, 'book-publish', 'book', { x: 2400, y: -100 });
-  const merge = ensureNode(next, 'merge-business-outcome', 'merge', { x: 2700, y: 0 });
-  const output = ensureNode(next, 'flow-business-outcome', 'flowOutput', { x: 3000, y: 0 });
+  const publishNode = ensureNode(next, 'book-publish', 'book', { x: 1200, y: -100 });
+  const merge = ensureNode(next, 'merge-business-outcome', 'merge', { x: 1500, y: 0 });
+  const output = ensureNode(next, 'flow-business-outcome', 'flowOutput', { x: 1800, y: 0 });
 
   input.label = '商品预处理与发布入参';
   input.config = {
@@ -69,52 +65,17 @@ export function syncProductPreprocessPublishGraph(graph, { capture, publish }) {
   };
   branch.label = '是否具备填表条件';
   branch.config = {
-    cases: [
-      // Missing category attributes are per-product: each item's preprocess
-      // result names its own missing fields, so the manual node asks exactly
-      // those before deciding whether the product can be published or drafted.
-      { id: 'manual', label: '缺失必填属性', left: '$.publication.missingFields', op: 'isNotEmpty' },
-      { id: 'draftable', label: '具备填表条件', left: '$.publication.canDraft', op: 'isTrue' },
-    ],
-    otherwise: true,
-  };
-  manual.label = '补齐缺失的必填属性';
-  manual.config = {
-    title: '商品缺少类目必填信息，请补充后继续',
-    description: '这些字段因商品而异，按当前商品的真实信息填写；提交后自动重新校验并继续发布。',
-    fieldsFrom: '$.publication.missingFields',
-  };
-  applyManual.label = '应用人工填写并重新校验';
-  applyManual.config = {
-    command: ['python3', '.claude/skills/product-preprocess/scripts/manual_apply_wrapper.py'],
-    timeoutMs: 120_000,
-    inputSchema: {
-      type: 'object', additionalProperties: false, required: ['product', 'values'],
-      properties: {
-        product: { type: 'object' },
-        values: { type: 'object' },
-      },
-    },
-    outputSchema: clone(PRODUCT_PREPROCESS_OUTPUT_SCHEMA),
-  };
-  branchAfterManual.label = '补全后是否具备填表条件';
-  branchAfterManual.config = {
     cases: [{ id: 'draftable', label: '具备填表条件', left: '$.publication.canDraft', op: 'isTrue' }],
     otherwise: true,
   };
-  mergeProduct.label = '合并待发布商品';
-  mergeProduct.config = { inputs: [{ id: 'direct', label: '无需补全' }, { id: 'manualDone', label: '补全后' }] };
   publishNode.label = '抖店发布或存草稿';
   publishNode.config = { bookId: publish.id, mode: 'auto', constants: { mode: 'auto' }, resumePolicy: 'verify-before-retry' };
   merge.label = '业务结果';
-  merge.config = { inputs: [{ id: 'completed' }, { id: 'stopped' }, { id: 'stoppedAfterManual' }] };
+  merge.config = { inputs: [{ id: 'completed' }, { id: 'stopped' }] };
   output.label = '业务结果';
   output.config = { portId: 'value', schema: clone(BUSINESS_OUTCOME_SCHEMA) };
 
-  const managedTargets = new Set([
-    captureNode.id, preprocess.id, branch.id, manual.id, applyManual.id,
-    branchAfterManual.id, mergeProduct.id, publishNode.id, merge.id, output.id,
-  ]);
+  const managedTargets = new Set([captureNode.id, preprocess.id, branch.id, publishNode.id, merge.id, output.id]);
   for (const edge of next.edges) {
     if (retired.has(edge.target) || managedTargets.has(edge.target)) continue;
     if ((edge.source === branch.id && edge.sourceHandle === 'ready')
@@ -145,17 +106,10 @@ export function syncProductPreprocessPublishGraph(graph, { capture, publish }) {
     wire('edge-category', input, 'p-category', preprocess, 'category'),
     wire('edge-preprocess-config', input, 'p-preprocess-config', preprocess, 'preprocessConfig'),
     wire('edge-preprocess-ready', preprocess, 'output', branch, 'input'),
-    wire('edge-manual-input', branch, 'manual', manual, 'input'),
-    wire('edge-manual-product', manual, 'passthrough', applyManual, 'product'),
-    wire('edge-manual-values', manual, 'values', applyManual, 'values'),
-    wire('edge-manual-applied', applyManual, 'output', branchAfterManual, 'input'),
-    wire('edge-manual-done', branchAfterManual, 'draftable', mergeProduct, 'manualDone'),
-    wire('edge-direct-product', branch, 'draftable', mergeProduct, 'direct'),
-    wire('edge-product', mergeProduct, 'output', publishNode, 'product', '$.canonical'),
-    wire('edge-publication', mergeProduct, 'output', publishNode, 'publication', '$.publication'),
+    wire('edge-product', branch, 'draftable', publishNode, 'product', '$.canonical'),
+    wire('edge-publication', branch, 'draftable', publishNode, 'publication', '$.publication'),
     wire('edge-completed', publishNode, 'outputs', merge, 'completed', '$.outcome'),
     wire('edge-stopped', branch, 'otherwise', merge, 'stopped', '$.outcome'),
-    wire('edge-stopped-after-manual', branchAfterManual, 'otherwise', merge, 'stoppedAfterManual', '$.outcome'),
     wire('edge-business-outcome', merge, 'output', output, 'value'),
   );
   return next;

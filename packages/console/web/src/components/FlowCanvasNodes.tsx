@@ -65,7 +65,6 @@ export interface NodeData extends Record<string, unknown> {
 function getRunStatusStyle(p: ReturnType<typeof getPalette>): Record<string, { color: string; label: string }> { return {
   pending: { color: p.ink3, label: "等待" },
   running: { color: p.info, label: "运行中" },
-  waiting: { color: p.warn, label: "待填写" },
   success: { color: p.ok, label: '成功' },
   queued: { color: p.ink3, label: '排队中' },
   paused: { color: p.warn, label: '已暂停' },
@@ -84,7 +83,6 @@ const EMPTY_HINT: Record<FlowNodeType, string> = {
   script: "点开右侧面板写代码或填命令，并声明出入参契约",
   transform: "点开右侧面板添加输出字段",
   flow: "点开右侧面板选一条流程，它的出入参会长成这个节点的端口",
-  manual: "点开右侧面板定义要填的字段，或用字段来源路径从上游取",
   branch: "点开右侧面板添加判断条件，每个条件是一个输出端口",
   merge: "把分支的几条路接进来，先到的那一路继续往下走",
   map: "接一个数组，下游会对每一项各跑一遍；结果送到「收集结果」",

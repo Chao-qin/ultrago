@@ -77,21 +77,6 @@ export const PRODUCT_PREPROCESS_OUTPUT_SCHEMA = {
         canPublish: { type: 'boolean' },
         canDraft: { type: 'boolean' },
         missingRequired: { type: 'array', items: { type: 'string' } },
-        missingFields: {
-          type: 'array',
-          items: {
-            type: 'object',
-            required: ['name'],
-            properties: {
-              name: { type: 'string', minLength: 1 },
-              label: { type: 'string' },
-              hint: { type: 'string' },
-              required: { type: 'boolean' },
-              options: { type: 'array', items: { type: 'string' } },
-            },
-          },
-        },
-        detectionComplete: { type: 'boolean' },
       },
     },
     outcome: BUSINESS_OUTCOME_SCHEMA,

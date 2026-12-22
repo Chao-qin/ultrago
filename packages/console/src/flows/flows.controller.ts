@@ -87,10 +87,7 @@ export class FlowsController {
 
 @Controller("api/flow-runs")
 export class FlowRunsController {
-  constructor(
-    @Inject(FlowsService) private readonly flows: FlowsService,
-    @Inject(FlowRunnerService) private readonly runner: FlowRunnerService,
-  ) {}
+  constructor(@Inject(FlowsService) private readonly flows: FlowsService) {}
 
   @Get()
   list(
@@ -120,14 +117,5 @@ export class FlowRunsController {
   @HttpCode(202)
   resume(@Param("id") id: string) {
     return this.flows.resumeRun(id);
-  }
-
-  /** Fill a waiting manual node's form. 200: the values are applied and the
-   *  run continues on the dispatcher's next tick, so the work this request
-   *  starts is already recorded when it returns. */
-  @Post(":id/node-runs/:nodeRunId/input")
-  @HttpCode(200)
-  submitInput(@Param("id") id: string, @Param("nodeRunId") nodeRunId: string, @Body() body: { values?: unknown }) {
-    return this.runner.submitManualInput(id, nodeRunId, body?.values);
   }
 }

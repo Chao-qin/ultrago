@@ -9,7 +9,7 @@
  * 对 Run / FlowRun 的读同样不过滤，理由与 dispatcher.service.ts 相同：正在跑的
  * 东西必须被驱动到终态，否则它会卡住后续所有运行。
  */
-import { BadRequestException, Inject, Injectable, Logger, NotFoundException, forwardRef, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
+import { BadRequestException, Inject, Injectable, Logger, forwardRef, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -26,9 +26,6 @@ import {
   flowOutputKey,
   flowProductSource,
   isInstantNode,
-  manualInputOf,
-  resolveManualFields,
-  validateManualValues,
   isWaitingNode,
   parseFlowGraph,
   runProductSource,
@@ -45,7 +42,7 @@ import {
   resolveEmbeddedSchemaRefs,
   scriptSkeleton,
 } from "@bcp/shared";
-import type { ManualNodeConfig, SubflowNodeConfig } from "@bcp/shared";
+import type { SubflowNodeConfig } from "@bcp/shared";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { SchemasService } from "../schemas/schemas.service.js";
 import { resolveSchemaCitation } from "./flows.service.js";
@@ -229,7 +226,7 @@ export class FlowRunnerService implements OnModuleInit, OnModuleDestroy {
     const run = await this.prisma.flowRun.findUnique({ where: { id } });
     if (!run || ['success', 'failed'].includes(run.status)) return;
     await this.prisma.flowRun.updateMany({
-      where: { id, status: { in: ['pending', 'running', 'paused'] } },
+      where: { id, status: { in: ['pending', 'running'] } },
       data: { status: 'cancelled', finishedAt: new Date() },
     });
     const rows = await this.prisma.flowNodeRun.findMany({ where: { flowRunId: id } });
@@ -251,7 +248,6 @@ export class FlowRunnerService implements OnModuleInit, OnModuleDestroy {
         finally { proc.removeListener('close', closed!); }
       },
       flow: async (row) => { if (row.childFlowRunId) await this.cancelRun(row.childFlowRunId); },
-      manual: passive,
       flowInput: passive,
       flowOutput: passive,
       transform: passive,
@@ -262,7 +258,7 @@ export class FlowRunnerService implements OnModuleInit, OnModuleDestroy {
     };
     await Promise.all(rows.map(async (row) => {
       const activeMap = row.nodeType === 'map' && row.status === 'success' && !mapIsDone(readMapState(safeJson(row.outputJson)) ?? initialMapState([]));
-      if (!['pending', 'running', 'waiting'].includes(row.status) && !activeMap) return;
+      if (!['pending', 'running'].includes(row.status) && !activeMap) return;
       try {
         if (this.starting.has(row.id) && ((row.nodeType === 'book' && !row.runId) || (row.nodeType === 'flow' && !row.childFlowRunId))) {
           throw new Error('startup cleanup pending; cancellation will retry after attachment');
@@ -274,7 +270,7 @@ export class FlowRunnerService implements OnModuleInit, OnModuleDestroy {
           cleanup = (async () => {
             await handler(row);
             await this.prisma.flowNodeRun.updateMany({
-              where: { id: row.id, status: { in: activeMap ? ['success'] : ['pending', 'running', 'waiting'] } },
+              where: { id: row.id, status: { in: activeMap ? ['success'] : ['pending', 'running'] } },
               data: { status: 'cancelled', finishedAt: new Date(), errorMessage: null },
             });
           })().finally(() => { this.nodeCancellations.delete(row.id); });
@@ -575,7 +571,7 @@ export class FlowRunnerService implements OnModuleInit, OnModuleDestroy {
       await this.failMap(run.id, mapRow.id, collectId, "「逐项处理」与「收集结果」之间没有任何节点，每一项没有要做的事", state);
       return;
     }
-    if (current.some((r) => r.status === "pending" || r.status === "ready" || r.status === "running" || r.status === "waiting")) return;
+    if (current.some((r) => r.status === "pending" || r.status === "ready" || r.status === "running")) return;
 
     const failed = current.some((r) => r.status === "failed");
     const outputs = await this.outputsFor(current);
@@ -739,79 +735,6 @@ export class FlowRunnerService implements OnModuleInit, OnModuleDestroy {
     catch (error) { this.logger.warn(`flow ${id} cancellation remains incomplete: ${String(error)}`); }
   }
 
-  /**
-   * Pause the flow at a manual node until an operator fills the form.
-   *
-   * The form definition is resolved now — `fieldsFrom` reads the upstream
-   * value that just arrived — and the node stays `waiting` with its input
-   * preserved on the row, so a console restart loses nothing: the state is in
-   * SQLite and the submit endpoint can recompute the same field list. An empty
-   * field list is not a pause; it passes through unchanged so a node whose
-   * dynamic list came back empty can never wedge a run.
-   */
-  private async pauseForManualInput(
-    run: { id: string },
-    node: FlowNode,
-    row: NodeRunRow,
-    inputs: Record<string, unknown>,
-  ): Promise<void> {
-    const context = manualInputOf(inputs);
-    const fields = resolveManualFields(node.config as ManualNodeConfig, context);
-    if (fields.length === 0) {
-      await this.finishNode(row.id, "success", { output: { values: {}, passthrough: context } });
-      return;
-    }
-    const claimed = await this.prisma.flowNodeRun.updateMany({
-      where: { id: row.id, status: "running", flowRun: { status: { in: ["pending", "running"] } } },
-      data: { status: "waiting" },
-    });
-    if (!claimed.count) return;
-    await this.prisma.flowRun.updateMany({
-      where: { id: run.id, status: { in: ["pending", "running"] } },
-      data: { status: "paused" },
-    });
-  }
-
-  /**
-   * Accept a manual node's form submission and let the run continue.
-   *
-   * Validation runs here, against the same fields the form rendered — the
-   * endpoint is reachable without the UI. Completion is a conditional update
-   * on the waiting row, so a double submit or a cancellation racing it cannot
-   * both win; the run is only flipped back to `running` after that update
-   * succeeds, and the existing dispatcher tick picks it up from there.
-   */
-  async submitManualInput(runId: string, nodeRunId: string, rawValues: unknown): Promise<{ ok: true; nodeRunId: string }> {
-    const row = await this.prisma.flowNodeRun.findFirst({ where: { id: nodeRunId, flowRunId: runId, deletedAt: null } });
-    if (!row) throw new NotFoundException(`flow node run ${nodeRunId} not found in run ${runId}`);
-    if (row.nodeType !== "manual") throw new BadRequestException("该节点不是人工填写节点");
-    if (row.status !== "waiting") throw new BadRequestException(`该节点当前状态为 ${row.status}，不在等待填写`);
-    const run = await this.prisma.flowRun.findFirst({ where: { id: runId, deletedAt: null } });
-    if (!run) throw new NotFoundException(`flow run ${runId} not found`);
-    if (run.status !== "paused") throw new BadRequestException(`流程当前状态为 ${run.status}，不在等待人工填写`);
-    const graph = parseFlowGraph(run.graphSnapshot);
-    const node = graph.nodes.find((candidate) => candidate.id === row.nodeId);
-    if (!node || node.type !== "manual") throw new BadRequestException("流程快照里找不到该人工填写节点");
-    const context = manualInputOf(safeJson(row.inputJson));
-    const fields = resolveManualFields(node.config as ManualNodeConfig, context);
-    const checked = validateManualValues(fields, rawValues);
-    if (checked.errors.length > 0) throw new BadRequestException(checked.errors.join("; "));
-    const finishedAt = new Date();
-    const updated = await this.prisma.flowNodeRun.updateMany({
-      where: { id: row.id, status: "waiting", flowRun: { status: "paused" } },
-      data: {
-        status: "success",
-        finishedAt,
-        durationMs: row.startedAt ? finishedAt.getTime() - row.startedAt.getTime() : null,
-        errorMessage: null,
-        outputJson: this.storeOutput({ values: checked.values, passthrough: context }, runId, row.nodeId, row.iteration),
-      },
-    });
-    if (!updated.count) throw new BadRequestException("该填写已提交或流程已不在等待状态");
-    await this.prisma.flowRun.updateMany({ where: { id: runId, status: "paused" }, data: { status: "running" } });
-    return { ok: true, nodeRunId: row.id };
-  }
-
   private async dispatchNode(
     run: { id: string; paramsJson: string; mode: string },
     node: FlowNode,
@@ -884,10 +807,6 @@ export class FlowRunnerService implements OnModuleInit, OnModuleDestroy {
       }
       case "flow": {
         await this.startSubflowNode(run, node, row, inputs);
-        return;
-      }
-      case "manual": {
-        await this.pauseForManualInput(run, node, row, inputs);
         return;
       }
       default:
@@ -1238,7 +1157,7 @@ export class FlowRunnerService implements OnModuleInit, OnModuleDestroy {
     if (row && (this.cancelling.has(row.flowRunId) || (!activeMap && ['success', 'failed', 'cancelled', 'skipped'].includes(row.status)))) return;
     const finishedAt = new Date();
     await this.prisma.flowNodeRun.updateMany({
-      where: { id, status: { in: activeMap ? ['success'] : ['pending', 'running', 'waiting'] }, flowRun: { status: { in: ['pending', 'running'] } } },
+      where: { id, status: { in: activeMap ? ['success'] : ['pending', 'running'] }, flowRun: { status: { in: ['pending', 'running'] } } },
       data: {
         status,
         finishedAt,

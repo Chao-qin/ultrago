@@ -81,10 +81,6 @@ export function subtitleOf(node: FlowNode, bookNames: Map<string, string>, books
       const outputs = (node.config as { outputs?: TransformOutput[] }).outputs ?? [];
       return outputs.length > 0 ? outputs.map((o) => `${o.id}=${o.expr}`).join("，") : undefined;
     }
-    case "manual": {
-      const config = node.config as { title?: string; fieldsFrom?: string };
-      return config.title ?? (config.fieldsFrom ? `字段来自 ${config.fieldsFrom}` : undefined);
-    }
     case "flowOutput":
       return (node.config as { schemaRef?: { name: string } }).schemaRef?.name;
     default:
