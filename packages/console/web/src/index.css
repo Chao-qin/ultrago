@@ -2378,9 +2378,9 @@ html[data-theme="light"] .status-pill {
 .frd-overview-icon { flex: none; width: 37px; height: 37px; display: grid; place-items: center; border-radius: 11px; color: var(--c-accent); background: rgba(0, 197, 220, .1); font-weight: 700; font-size: 19px; }
 .is-attention .frd-overview-icon { color: var(--c-bad); background: rgba(229, 50, 50, .09); }
 .frd-overview-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.frd-overview-copy > span:last-child { color: var(--c-ink-3); font-size: 12px; overflow-wrap: anywhere; }
+.frd-overview-copy > span:last-child { color: var(--c-ink-3); font-size: 12px; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .frd-overview-label, .frd-overview-facts span { color: var(--c-ink-3); font-size: 11px; }
-.frd-overview-copy strong { font-size: 16px; color: var(--c-ink-1); }
+.frd-overview-copy strong { font-size: 16px; color: var(--c-ink-1); overflow-wrap: anywhere; }
 .frd-overview-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: center; padding: 12px 3px; position: relative; overflow: hidden; }
 .frd-overview-facts::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 3px; background: linear-gradient(90deg, var(--c-accent), transparent); }
 .frd-overview-facts > div { padding: 0 14px; min-width: 0; }

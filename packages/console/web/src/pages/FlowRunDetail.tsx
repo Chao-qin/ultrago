@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams, Link, useSearchParams, useLocation } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Drawer, Space, Spin, Tag, Tooltip, Typography, message } from "antd";
+import { Alert, Button, Drawer, Space, Spin, Tag, Tooltip, Typography, message } from "antd";
 import {
   CalendarOutlined,
   ClockCircleOutlined,
@@ -132,6 +132,10 @@ export function FlowRunDetail() {
   const { id = "" } = useParams();
   const [viewingNode, setViewingNode] = useState<FlowNodeRunRow | null>(null);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null | undefined>(undefined);
+  useEffect(() => {
+    setViewingNode(null);
+    setSelectedNodeId(undefined);
+  }, [id]);
   const qc = useQueryClient();
   const run = useQuery({
     queryKey: ["flow-run", id],
@@ -197,7 +201,7 @@ export function FlowRunDetail() {
     target?.scrollIntoView({ block: 'nearest' });
   }, [effectiveSelectedId]);
 
-  if (run.isError) return <ErrorState error={run.error} onRetry={() => run.refetch()} />;
+  if (run.isError && !safeRun) return <ErrorState error={run.error} onRetry={() => run.refetch()} />;
   if (!safeRun || !model) return <Spin tip="正在加载流程运行"><div style={{ minHeight: 120 }} /></Spin>;
   const graph = parseFlowGraph(safeRun.graphSnapshot);
   const labelOf = (nodeId: string) => graph.nodes.find((n) => n.id === nodeId)?.label ?? nodeId;
@@ -220,6 +224,7 @@ export function FlowRunDetail() {
 
   return (
     <div className="frd-page">
+      {run.isRefetchError && <Alert type="warning" showIcon message="更新失败，当前显示上次获取的数据" action={<Button size="small" onClick={() => void run.refetch()}>重试</Button>} />}
       {/* ── 详情页头 ─────────────────────────────────────────────
           原来这里是一张自己手搓的 Hero：第一行「← 流程名」的链接指向流程编辑器
           （于是从运行列表进来再点返回，回到的是编辑器，永远回不到列表），标题

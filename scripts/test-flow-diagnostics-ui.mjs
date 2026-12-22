@@ -311,3 +311,30 @@ test('run loading failures show retry instead of a permanent spinner', async () 
     assert.ok(await page.getByRole('button', { name: '重新加载数据' }).count());
   }, { failRun: true });
 });
+
+test('background refresh failure retains last result and offers retry', async () => {
+  await withPage(fixture('active'), async page => {
+    await page.getByRole('region', { name: '运行结果概览' }).waitFor();
+    await page.route('**/api/flow-runs/fixture-run', route => route.fulfill({ status: 503, json: { message: '暂时不可用' } }));
+    await page.getByText('更新失败，当前显示上次获取的数据').waitFor({ timeout: 15000 });
+    assert.ok(await page.getByRole('region', { name: '运行结果概览' }).isVisible());
+    assert.ok(await page.getByRole('button', { name: /重\s*试/ }).isVisible());
+  });
+});
+
+test('switching runs resets a manually closed node selection', async () => {
+  const first = fixture();
+  first.status = 'failed';
+  first.failedNodeId = 'script-preprocess';
+  first.nodes[0].status = 'failed';
+  const second = structuredClone(first);
+  second.id = 'other-run';
+  await withPage(first, async page => {
+    await page.locator('.frd-detail-head button').click();
+    await page.getByRole('region', { name: '运行结果与诊断' }).waitFor();
+    await page.route('**/api/flow-runs/other-run', route => route.fulfill({ json: second }));
+    await page.evaluate(() => { location.hash = '#/flow-runs/other-run'; });
+    await page.locator('.frd-detail-head button').waitFor();
+    assert.equal(await page.getByRole('region', { name: '运行结果与诊断' }).count(), 0);
+  });
+});
