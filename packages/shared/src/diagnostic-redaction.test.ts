@@ -103,3 +103,14 @@ test('prototype-like keys retain redacted presence without changing object proto
   assert.equal(Object.getPrototypeOf(safe), Object.prototype);
   assert.equal(JSON.stringify(value), before);
 });
+
+test('nested upstream error bodies stay readable when they carry no credentials', () => {
+  // 2026-12-22: 网关把上游的 401 原样放在 error 体里带回，转义引号触发了
+  // "整段替换"规则，页面上的失败原因只剩 `[REDACTED]`。这类错误体没有凭据，
+  // 应当保持可读（并且幂等）；真正的凭据键仍由 credentialText 拦下。
+  const value = 'LLM 网关拒绝了请求 (HTTP 502, model=群友福利)：{"error":{"message":"channel \\"群友福利\\" upstream failed: HTTP 401 — {\\"code\\":\\"INVALID_API_KEY\\",\\"message\\":\\"Invalid API key\\"}"}}';
+  const safe = redact(value) as string;
+  assert.ok(safe.includes('INVALID_API_KEY'), safe);
+  assert.ok(safe.includes('群友福利'), safe);
+  assert.equal(redact(safe), safe);
+});

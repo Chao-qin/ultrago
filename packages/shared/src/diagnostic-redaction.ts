@@ -24,13 +24,38 @@ function credentialText(value: string): boolean {
 export function redactDiagnostic(value: unknown): unknown {
   const ancestors = new WeakSet<object>();
   function text(current: string, depth: number): string {
-    // Undecodable escape layers can hide both credential keys and URL boundaries.
-    if (/\\(?:["\\]|u)/i.test(current)) return DIAGNOSTIC_REDACTED;
-    if (credentialText(current)) return DIAGNOSTIC_REDACTED;
-    const unescaped = current.replace(/\\\//g, '/');
+    // `\uXXXX` can hide a credential key (`api\u002ekey`) — it cannot be judged
+    // before decoding, so the whole string stays redacted.
+    if (/\\u[0-9a-f]{4}/i.test(current)) return DIAGNOSTIC_REDACTED;
+
+    // Plain quote/slash escapes are usually a **nested JSON error body** — a
+    // gateway echoing the upstream's error verbatim. Replacing the whole
+    // string (the old rule) turned every such failure into `[REDACTED]` on the
+    // page: the 2026-12-22 401 (`channel "群友福利" upstream failed`) was
+    // unreadable for exactly this reason. Decode a bounded number of layers,
+    // then apply the same credential check to what it actually says. Anything
+    // still escaped after that is too obfuscated to judge — keep the old,
+    // safe answer.
+    let decoded = current;
+    for (let layer = 0; layer < 4 && /\\["\\/]/.test(decoded); layer += 1) {
+      decoded = decoded.replace(/\\(["\\/])/g, '$1');
+    }
+    if (/\\["\\/]/.test(decoded)) return DIAGNOSTIC_REDACTED;
+    if (credentialText(decoded)) return DIAGNOSTIC_REDACTED;
+    if (decoded !== current) {
+      const trimmed = decoded.trim();
+      if (/^[\[{"']/.test(trimmed)) {
+        // A fully valid nested body is still walked as data (its keys get the
+        // same treatment); a truncated one falls through to text handling.
+        try { return JSON.stringify(visit(JSON.parse(trimmed), depth + 1)); }
+        catch { /* truncated nested JSON: keep going as text */ }
+      }
+    }
+
+    const unescaped = decoded.replace(/\\\//g, '/');
     const safe = unescaped.replace(/https?:\/\/(?:[^\s<>"']+)/gi, (url) => String(visit(url, depth + 1)));
-    if (safe === unescaped) return current;
-    return unescaped === current ? safe : DIAGNOSTIC_REDACTED;
+    if (safe === unescaped) return decoded;
+    return safe;
   }
   function visit(current: unknown, depth: number): unknown {
     if (depth > MAX_DEPTH) return DIAGNOSTIC_REDACTED;
