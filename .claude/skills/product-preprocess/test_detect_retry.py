@@ -15,6 +15,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from projection import detect
+import llm_client
 
 
 def _resp(payload):
@@ -36,7 +37,21 @@ def _ok_payload(content="{}"):
     return {"choices": [{"message": {"content": content}}]}
 
 
-class TimeoutRetryTests(unittest.TestCase):
+class _ModelsAvailable(unittest.TestCase):
+    """把模型表钉成"首选可用"。
+
+    这个文件测的是重试语义与请求形状，不是模型发现（那是 test_llm_client 的
+    事）。不钉住的话，每次检测都会先发一发 /v1/models，而这里的桩只认 chat
+    请求 —— 断言就从"重试几次"变成"算上模型表请求一共几次"。
+    """
+
+    def setUp(self):
+        patcher = mock.patch.object(llm_client, 'list_models', return_value=[llm_client.DEFAULT_MODEL])
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+
+class TimeoutRetryTests(_ModelsAvailable):
     """超时重试、其余不重试。两类失败性质不同，混在一起处理必然错一边。"""
 
     def test_超时会重试且第二次成功就采纳(self):
@@ -106,7 +121,7 @@ class TimeoutRetryTests(unittest.TestCase):
         self.assertIn("available models", str(ctx.exception))
 
 
-class VisionRequestTests(unittest.TestCase):
+class VisionRequestTests(_ModelsAvailable):
     """视觉调用的请求形状 —— 识图是这条流水线上唯一读图的地方，形状错了就变成纯文本判图。"""
 
     def _capture(self, prompt, image):
@@ -185,7 +200,7 @@ class VisionRequestTests(unittest.TestCase):
         self.assertIsInstance(captured["body"]["messages"][0]["content"], str)
 
 
-class RequestShapeTests(unittest.TestCase):
+class RequestShapeTests(_ModelsAvailable):
     """历史上这里钉的是「必须显式传 num_ctx」—— Ollama 不传就走服务端默认（实测约 4k）
     并静默截断，图片本身吃掉大量 token，指令被挤掉后模型只会「描述这张图」而不是按
     schema 判侵权。那个教训没有失效，但**守卫搬家了**：上下文窗口是 OpenAI 协议里
@@ -226,7 +241,7 @@ class RequestShapeTests(unittest.TestCase):
         self.assertEqual(detect.MODEL, llm_client.DEFAULT_MODEL)
 
 
-class ItemsEnvelopeTests(unittest.TestCase):
+class ItemsEnvelopeTests(_ModelsAvailable):
     """{"items":[...]} 与裸 [...] 是等价外壳，其余一律判通道不可用。
 
     真实事故：切到本地模型后端到端第一次跑就炸在「文案检测返回的不是对象：list」——

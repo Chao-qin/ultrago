@@ -16,9 +16,19 @@ Flow 使用 `scripts/preprocess_wrapper.py`，从 stdin 接收 JSON，从 stdout
   "raw": { "offerId": "采集结果中的 ID" },
   "profile": { "店铺配置": "使用完整 shop-profile 记录" },
   "preprocessConfig": { "配置": "使用完整 product-preprocess-config SchemaRecord" },
-  "category": { "kind": "auto" }
+  "category": { "kind": "auto" },
+  "model": "可选：网关 /v1/models 里的 id，例如 gpt-5.6-terra"
 }
 ```
+
+`model` 省略（或空字符串）时，脚本先读 `BCP_PREPROCESS_LLM_MODEL`（默认
+`opencode/deepseek-v4.1-flash-free`），拿它去问网关 `/v1/models`：在表里就用它，
+不在表里就按 `BCP_PREPROCESS_LLM_MODEL_FALLBACKS`（逗号分隔，默认多模态档优先）
+挑第一个可用的。实际使用的模型会以 `[llm] model=…` 打到 stderr，flow 运行日志可见。
+显式传 `model` 时不回退：写错立即报错并列出可用模型，避免"以为换了、其实没换"。
+
+Console 的 flow 只继承 PATH/HOME 等系统变量，不继承 `.env`，所以流程里要换模型
+只能传 `model` 入参；终端直跑时用环境变量即可。
 
 `raw` 必须传完整采集对象。店铺配置应选现有 `shop-profile` 记录；也可以选择包含
 `shopProfile` 的 `product-preprocess-config@1` SchemaRecord，由该记录同时决定店铺字段

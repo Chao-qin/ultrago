@@ -57,7 +57,15 @@ class FlowPreprocessFailureTests(unittest.TestCase):
             b'{"choices":[{"message":{"content":"{\\"hasOverlay\\":false,\\"items\\":[]}"}}]}',
         ]
 
-        def respond(_request, timeout):
+        def respond(request, timeout):
+            # llm_client 在发 chat 请求前会问一次 /v1/models（模型表 60s 缓存）。
+            # 这里把首选模型声明为可用，让它不占用下面按顺序排的 chat 响应；
+            # 这条用例要数的是两次真实检测请求的超时预算。
+            if str(request.full_url).endswith('/v1/models'):
+                response = unittest.mock.MagicMock()
+                response.__enter__.return_value.read.return_value = (
+                    '{"data":[{"id":"' + detect.MODEL + '"}]}').encode()
+                return response
             timeouts.append(timeout)
             response = unittest.mock.MagicMock()
             response.__enter__.return_value.read.return_value = responses.pop(0)
@@ -73,7 +81,10 @@ class FlowPreprocessFailureTests(unittest.TestCase):
         self.assertEqual(timeouts, [7, 7])
 
     def test_retry_cannot_start_after_shared_budget_expires(self):
-        with patch.object(detect.time, 'monotonic', side_effect=[100, 107]), \
+        # 这条只数"检测请求"的次数与预算：模型解析（会问 /v1/models）在这里
+        # 直接短路，否则它会消耗 monotonic 序列、让断言变成在测模型选择。
+        with patch.object(detect, 'resolve_model', return_value=(detect.MODEL, 'test')), \
+             patch.object(detect.time, 'monotonic', side_effect=[100, 107]), \
              patch.object(detect.time, 'sleep') as sleep, \
              patch.object(detect.urllib.request, 'urlopen', side_effect=TimeoutError) as request:
             with self.assertRaisesRegex(detect.DetectorUnavailable, '预算'):

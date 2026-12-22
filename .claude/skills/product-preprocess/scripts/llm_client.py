@@ -7,7 +7,8 @@
 
   - 集中超时控制(避免某个 mapping 卡住整条流水线)
   - 集中 JSON 解析容错(LLM 偶尔包 ```json ... ```、偶尔裸 JSON)
-  - 单点切换模型(改 DEFAULT_MODEL 或 --model,值就是网关 /v1/models 里的 id)
+  - 单点切换模型(改 DEFAULT_MODEL 或 --model,值就是网关 /v1/models 里的 id;
+    默认值不在网关当前的模型表里时按 BCP_PREPROCESS_LLM_MODEL_FALLBACKS 回退)
   - 测试可 monkeypatch(不真发请求,跑得快、CI 友好)
 
 曾经还有第二条通道：直接 `subprocess.run(["opencode", "run", ...])`。它连同
@@ -35,6 +36,7 @@ import json
 import math
 import os
 import re
+import time
 import urllib.error
 import urllib.request
 import sys
@@ -90,6 +92,102 @@ LOCAL_HOST = f"http://127.0.0.1:{os.environ.get('BCP_LLM_PORT', '11435')}"
 # （flow run 348acf0a 的真实事故）。本机 Ollama 用户用
 # BCP_PREPROCESS_LLM_MODEL=qwen3.5:4b 覆盖即可。
 DEFAULT_MODEL = os.environ.get("BCP_PREPROCESS_LLM_MODEL", "opencode/deepseek-v4.1-flash-free")
+
+# 首选模型不在网关的 /v1/models 里时按这个顺序挑替补。
+#
+# 这曾经是"改代码常量 → 换渠道表 → 忘了改回来 → 每一发 404"的固定戏码：
+# 2026-09-12 的 qwen3.5:4b（flow run 348acf0a）和 2026-12-22 的
+# opencode/deepseek-v4.1-flash-free（flow run 8eaa1be3）都是这么废掉的。
+# 现在换成运行时校验：先问网关有哪些模型，再决定用哪个。
+#
+# 顺序的理由是**带图链路**：类目顶层决策与图片风险检测都要过模型看图，所以
+# 多模态档排在前面；deepseek 文本档放最后，只在多模态都不可用时兜底。
+# 这里写的是网关里的 id（channels.json 的 id 或 model），换部署时用
+# BCP_PREPROCESS_LLM_MODEL_FALLBACKS 覆盖（逗号分隔，按优先级）。
+DEFAULT_FALLBACKS = "群友福利,gpt-5.6-luna,gpt-5.6-terra,deepseek-v4.1-flash"
+FALLBACK_MODELS: tuple[str, ...] = tuple(
+    part.strip()
+    for part in os.environ.get("BCP_PREPROCESS_LLM_MODEL_FALLBACKS", DEFAULT_FALLBACKS).split(",")
+    if part.strip()
+)
+
+# 列表缓存：一个预处理进程会调十几次 LLM，没必要每次都问一遍网关。
+_MODEL_LIST_TTL_S = 60.0
+_model_list_cache: tuple[float, tuple[str, ...]] | None = None
+
+# 最近一次解析结果。脚本会把它打到 stderr（flow 的运行日志里能看到），
+# 这里保留成模块变量是为了让测试能断言"到底用了哪个模型"。
+LAST_RESOLUTION: dict[str, str] = {}
+_resolution_logged = False
+
+
+def list_models(timeout: float = 3.0, *, refresh: bool = False) -> list[str] | None:
+    """网关 /v1/models 里的 id；取不到返回 None，绝不抛。
+
+    取不到和"列表为空"是两件事：前者说明网关没起或端点变了，保留原来的
+    请求路径让真正的错误在 chat 那一发上暴露；后者说明网关确实一台模型都
+    没有，此时再用首选模型也只是重复一次 404。
+    """
+    global _model_list_cache
+    now = time.monotonic()
+    if not refresh and _model_list_cache and now - _model_list_cache[0] < _MODEL_LIST_TTL_S:
+        return list(_model_list_cache[1])
+    req = urllib.request.Request(
+        f"{LOCAL_HOST}/v1/models",
+        headers={"Accept": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            payload = json.loads(r.read())
+    except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError):
+        return None
+    data = (payload or {}).get("data")
+    if not isinstance(data, list):
+        return None
+    ids = tuple(str(item["id"]) for item in data if isinstance(item, dict) and item.get("id"))
+    _model_list_cache = (now, ids)
+    return list(ids)
+
+
+def resolve_model(
+    preferred: str | None = None,
+    *,
+    allow_fallback: bool = True,
+    timeout: float = 3.0,
+) -> tuple[str, str]:
+    """选一个本次调用真正要用的模型，返回 (model, reason)。
+
+    preferred 为空 → 用 DEFAULT_MODEL，且允许回退（配置值过期不该让整条
+    流水线停摆）。显式传入（flow 的 `model` 入参）→ 不允许回退：写错了就
+    报出可用列表，而不是静默换成另一个模型、让人以为请求生效了。
+    """
+    requested = (preferred or DEFAULT_MODEL).strip()
+    available = list_models(timeout=timeout)
+    if available is None:
+        return requested, "gateway-model-list-unavailable"
+    if requested in available:
+        return requested, "configured"
+    if not allow_fallback:
+        raise RuntimeError(
+            f"model={requested!r} 不在网关模型表里 —— 可用: {', '.join(available) or '（空）'}。"
+            "换一个 /v1/models 里的 id，或留空让脚本按默认回退链选择。"
+        )
+    for candidate in FALLBACK_MODELS:
+        if candidate in available:
+            return candidate, f"fallback (requested={requested})"
+    if available:
+        return available[0], f"fallback-any (requested={requested})"
+    return requested, "gateway-has-no-models"
+
+
+def _report_resolution(requested: str, resolved: str, reason: str) -> None:
+    """把"实际用了哪个模型"写进 stderr；flow 运行详情能看到这段日志。"""
+    global LAST_RESOLUTION, _resolution_logged
+    LAST_RESOLUTION = {"requested": requested, "used": resolved, "reason": reason}
+    if _resolution_logged and reason == "configured":
+        return
+    _resolution_logged = True
+    print(f"[llm] model={resolved} (requested={requested}, {reason})", file=sys.stderr)
 
 # 单次调用超时。实测 2026-08-29(opencode/mimo-v2.5-free 免费档):单次稳态 18-24s,
 # 且**几乎不随 prompt 大小变化** —— 空 prompt 17-19s、20 条候选 20.6s、77 条 17.9s、
@@ -198,7 +296,7 @@ def ask_llm(
     prompt: str,
     *,
     context: Any = None,
-    model: str = DEFAULT_MODEL,
+    model: str | None = None,
     timeout: int = DEFAULT_TIMEOUT,
     expect_json: bool = True,
     images: list[str] | None = None,
@@ -208,7 +306,9 @@ def ask_llm(
     prompt:    直接给模型的问题/指令
     context:   结构化上下文,会被 JSON 序列化后贴进 prompt 末尾,
                用 ```json ... ``` 包裹,模型可直接读
-    model:     网关 /v1/models 里的 id;默认 opencode/deepseek-v4.1-flash-free
+    model:     网关 /v1/models 里的 id。**留空时**先用 BCP_PREPROCESS_LLM_MODEL
+               （或 DEFAULT_MODEL），不在当前模型表里就按 FALLBACK_MODELS 回退；
+               显式传入时不回退 —— 写错就报错并列出可用模型。
     timeout:   秒;超时抛 RuntimeError,不静默重试
     expect_json: True 时尝试从输出提取 JSON(支持 ```json ... ``` 与裸 JSON),
                  失败抛 RuntimeError;False 时返回原始字符串
@@ -224,7 +324,11 @@ def ask_llm(
         # 把上下文嵌进 prompt 末尾,用 ```json 块标记,模型见到结构化数据更稳
         full_prompt = f"{prompt}\n\n```json\n{stdin_payload}\n```"
 
-    answer = _ask_gateway(full_prompt, timeout, images, model)
+    requested = model or DEFAULT_MODEL
+    resolved, reason = resolve_model(requested, allow_fallback=model is None)
+    _report_resolution(requested, resolved, reason)
+
+    answer = _ask_gateway(full_prompt, timeout, images, resolved)
     return _extract_json(answer) if expect_json else answer
 
 
@@ -274,7 +378,7 @@ if __name__ == "__main__":
         print("用法: python3 llm_client.py <prompt> [--model provider/model]", file=sys.stderr)
         sys.exit(2)
     prompt = sys.argv[1]
-    model = DEFAULT_MODEL
+    model = None
     if "--model" in sys.argv:
         i = sys.argv.index("--model")
         model = sys.argv[i + 1]

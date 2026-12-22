@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 from scripts import build_doudian_product as builder
 from projection import detect, project
-from scripts import llm_client
+import llm_client
 
 
 class SequentialPool:
@@ -22,7 +22,16 @@ class SequentialPool:
         return map(function, jobs)
 
 
-class DynamicProductBudgetTests(unittest.TestCase):
+class _ModelsAvailable(unittest.TestCase):
+    """模型表钉成"首选可用"：这组用例数的是检测请求的重试与预算。"""
+
+    def setUp(self):
+        patcher = patch.object(llm_client, 'list_models', return_value=[llm_client.DEFAULT_MODEL])
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+
+class DynamicProductBudgetTests(_ModelsAvailable):
     def test_gateway_timeouts_retry_images_and_text_within_remaining_budget(self):
         for text in (False, True):
             with self.subTest(text=text):

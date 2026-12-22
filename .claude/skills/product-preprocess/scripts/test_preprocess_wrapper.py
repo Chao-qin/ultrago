@@ -22,6 +22,25 @@ class PreprocessWrapperTests(unittest.TestCase):
             preprocess_wrapper.process_product(decoded)
         self.assertEqual(build.call_args.kwargs["config"]["configId"], "cfg-1")
 
+    def test_decode_request_accepts_optional_model(self):
+        decoded = preprocess_wrapper.decode_request(json.dumps({
+            "raw": {}, "model": "  gpt-5.6-terra  ",
+        }))
+        self.assertEqual(decoded["model"], "gpt-5.6-terra")
+
+        # 留空 = 让脚本按网关模型表选，不是"显式要一个空模型"。
+        self.assertIsNone(preprocess_wrapper.decode_request(json.dumps({"raw": {}}))["model"])
+        self.assertIsNone(preprocess_wrapper.decode_request(json.dumps({"raw": {}, "model": "  "}))["model"])
+        with self.assertRaisesRegex(ValueError, "model 必须是"):
+            preprocess_wrapper.decode_request(json.dumps({"raw": {}, "model": 42}))
+
+    def test_process_product_passes_model_to_builder(self):
+        decoded = preprocess_wrapper.decode_request(json.dumps({"raw": {}, "model": "deepseek-v4.1-flash"}))
+        result = {'publication': {'canPublish': False, 'canDraft': False, 'missingRequired': []}, 'canonical': {}, 'projection_verdict': None, 'projection_error': None}
+        with patch.object(preprocess_wrapper, "build_doudian_product", return_value=result) as build:
+            preprocess_wrapper.process_product(decoded)
+        self.assertEqual(build.call_args.kwargs["llm_model"], "deepseek-v4.1-flash")
+
     def test_decode_request_accepts_only_raw_category_and_single_persist_target(self):
         raw = {"title": "商品标题", "attributes": [], "skus": []}
         request = preprocess_wrapper.decode_request(json.dumps({

@@ -47,8 +47,15 @@ class _FakeResp:
 
 _captured: dict = {}
 
+# 一个"当前网关"的模型表：故意**不含** DEFAULT_MODEL，复现 2026-12-22 的
+# 真实情况（默认值指向的渠道已经从 channels.json 里消失）。
+SERVED = ["群友福利", "gpt-5.6-luna", "gpt-5.6-terra", "deepseek-v4.1-flash"]
+
 
 def _fake_urlopen(req, timeout=None):
+    if str(req.full_url).endswith("/v1/models"):
+        _captured["models_url"] = req.full_url
+        return _FakeResp({"data": [{"id": model} for model in SERVED]})
     _captured["body"] = _json.loads(req.data.decode())
     _captured["url"] = req.full_url
     return _FakeResp({"choices": [{"message": {"content": '{"ok":1}'}}]})
@@ -57,6 +64,9 @@ def _fake_urlopen(req, timeout=None):
 def _send(**kw) -> dict:
     """跑一次 ask_llm，把它实际发出去的 body 交回来。"""
     _captured.clear()
+    # 模型表有 60s 缓存；每个用例都从一份干净的网关状态开始。
+    llm_client._model_list_cache = None
+    llm_client._resolution_logged = False
     orig = _ureq.urlopen
     _ureq.urlopen = _fake_urlopen
     try:
@@ -86,10 +96,15 @@ print("模型名")
 # 没跟着改，于是每一发都是 404 unknown model，整条流水线的 LLM 调用静静地全废。
 # 没有任何测试挡住它，因为当时的断言写的正是 `model == "local"` —— 它忠实地
 # 守住了一个已经不存在的契约。
-check("model 用的是 DEFAULT_MODEL", body.get("model") == llm_client.DEFAULT_MODEL,
-      f"model={body.get('model')} DEFAULT_MODEL={llm_client.DEFAULT_MODEL}")
+# 首选值过期时不再每一发都 404：先问网关有哪些模型，再按回退链挑一个。
+expected_fallback = next(m for m in llm_client.FALLBACK_MODELS if m in SERVED)
+check("首选模型缺失时按回退链挑一个可用档", body.get("model") == expected_fallback,
+      f"model={body.get('model')} expected={expected_fallback}")
+check("回退原因被记录下来", str(llm_client.LAST_RESOLUTION.get("reason", "")).startswith("fallback"),
+      f"resolution={llm_client.LAST_RESOLUTION}")
+check("首选模型在表里时就用它（不无故换档）",
+      _send(model="gpt-5.6-terra").get("model") == "gpt-5.6-terra")
 check("不再是那个已经不存在的 local 别名", body.get("model") != "local", f"model={body.get('model')}")
-check("调用方能覆盖模型", _send(model="gpt-5.6-terra").get("model") == "gpt-5.6-terra")
 
 print("多模态")
 
@@ -105,6 +120,17 @@ if isinstance(content, list):
 # 无图时不能凭空造出 parts 数组 —— 纯文本请求要保持纯文本。
 check("无图时 content 仍是字符串",
       isinstance((_send().get("messages") or [{}])[0].get("content"), str))
+
+print("显式指定但不存在")
+
+# flow 的 model 入参是"我明确要这个"：写错要立刻报错并列出可用模型，
+# 而不是静默换成别的档、让人以为请求生效了。
+try:
+    _send(model="model-that-does-not-exist")
+    check("显式模型不存在时报错", False, "没抛")
+except RuntimeError as exc:
+    check("显式模型不存在时报错并列出可用模型",
+          "model-that-does-not-exist" in str(exc) and "可用" in str(exc), f"e={exc}")
 
 print("报错可读性")
 
@@ -128,10 +154,11 @@ except RuntimeError as exc:
 finally:
     _ureq.urlopen = _orig
 
-print("默认模型是否真的存在（需要网关在跑）")
+print("解析结果是否真的存在（需要网关在跑）")
 
-# 上面那些断言只能证明"我们发的是 DEFAULT_MODEL"，证明不了"网关认得它"——
-# 而这次的事故恰恰发生在后者。所以这里去问一次真实的 /v1/models。
+# 上面那些断言只能证明"我们按规则选了模型"，证明不了"网关最终认得它"——
+# 而 2026-12-22 的事故恰恰发生在后者。所以这里去问一次真实的 /v1/models，
+# 并断言解析结果真的在表里（而不是断言某个写死的常量一定存在）。
 # 网关没起时明确说跳过，不静默通过：一条不知道有没有跑的断言等于没有断言。
 try:
     with _ureq.urlopen(f"{llm_client.LOCAL_HOST}/v1/models", timeout=5) as r:
@@ -139,8 +166,10 @@ try:
 except Exception as exc:  # noqa: BLE001
     print(f"  skip  网关没起（{type(exc).__name__}），这条没跑 —— 要验它先 pnpm start")
 else:
-    check("DEFAULT_MODEL 在网关的 /v1/models 里", llm_client.DEFAULT_MODEL in served,
-          f"DEFAULT_MODEL={llm_client.DEFAULT_MODEL} served={served}")
+    llm_client._model_list_cache = None
+    resolved, reason = llm_client.resolve_model()
+    check("解析出的模型在网关的 /v1/models 里", resolved in served,
+          f"resolved={resolved} reason={reason} served={served}")
 
 print("全部通过" if not FAILURES else f"{len(FAILURES)} 条失败：{'、'.join(FAILURES)}")
 sys.exit(1 if FAILURES else 0)
