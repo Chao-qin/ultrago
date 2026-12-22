@@ -26,6 +26,7 @@ export interface DetailHeroMetaItem {
 
 export function DetailHeader({
   back,
+  backPlacement = 'inside',
   eyebrow,
   title,
   subtitle,
@@ -36,6 +37,7 @@ export function DetailHeader({
   /** `to` is a path; the label names the destination, not the entity you came
    *  from —「运行记录」tells you where the button goes. */
   back: { label: string; to: string };
+  backPlacement?: 'inside' | 'outside';
   eyebrow?: string;
   title: ReactNode;
   subtitle?: ReactNode;
@@ -43,38 +45,53 @@ export function DetailHeader({
   meta?: DetailHeroMetaItem[];
   actions?: ReactNode;
 }): JSX.Element {
+  const backLink = (
+    <Link className="detail-hero-back" to={back.to} aria-label={`返回${back.label}`}>
+      <ArrowLeftOutlined aria-hidden="true" />
+      <span>返回{back.label}</span>
+    </Link>
+  );
+  const actionGroup = actions && <Space size={8} wrap>{actions}</Space>;
+
   return (
-    <header className="detail-hero">
-      <div className="detail-hero-top">
-        <Link className="detail-hero-back" to={back.to} aria-label={`返回${back.label}`}>
-          <ArrowLeftOutlined aria-hidden="true" />
-          <span>返回{back.label}</span>
-        </Link>
-        {actions && <Space size={8} wrap>{actions}</Space>}
-      </div>
-
-      <div className="detail-hero-identity">
-        <div className="detail-hero-heading">
-          {eyebrow && <span className="detail-hero-eyebrow">{eyebrow}</span>}
-          <div className="detail-hero-title-row">
-            <h1 className="detail-hero-title">{title}</h1>
-            {status}
-          </div>
-          {subtitle && <div className="detail-hero-subtitle">{subtitle}</div>}
+    <>
+      {backPlacement === 'outside' && (
+        <div className="detail-hero-toolbar">
+          {backLink}
+          {actionGroup}
         </div>
-      </div>
-
-      {meta && meta.length > 0 && (
-        <dl className="detail-hero-meta">
-          {meta.map((item) => (
-            <div className="detail-hero-meta-item" key={item.label}>
-              <dt>{item.icon && <span className="detail-hero-meta-icon" aria-hidden="true">{item.icon}</span>}{item.label}</dt>
-              <dd>{item.value}</dd>
-            </div>
-          ))}
-        </dl>
       )}
-    </header>
+      <header className={`detail-hero${backPlacement === 'outside' ? ' detail-hero--external-back' : ''}`}>
+        {backPlacement === 'inside' && (
+          <div className="detail-hero-top">
+            {backLink}
+            {actionGroup}
+          </div>
+        )}
+
+        <div className="detail-hero-identity">
+          <div className="detail-hero-heading">
+            {eyebrow && <span className="detail-hero-eyebrow">{eyebrow}</span>}
+            <div className="detail-hero-title-row">
+              <h1 className="detail-hero-title">{title}</h1>
+              {status}
+            </div>
+            {subtitle && <div className="detail-hero-subtitle">{subtitle}</div>}
+          </div>
+        </div>
+
+        {meta && meta.length > 0 && (
+          <dl className="detail-hero-meta">
+            {meta.map((item) => (
+              <div className="detail-hero-meta-item" key={item.label}>
+                <dt>{item.icon && <span className="detail-hero-meta-icon" aria-hidden="true">{item.icon}</span>}{item.label}</dt>
+                <dd>{item.value}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+      </header>
+    </>
   );
 }
 
