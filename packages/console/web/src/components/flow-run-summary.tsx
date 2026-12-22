@@ -189,6 +189,34 @@ export function RunErrorNote({ message, nodeLabel }: { message: string; nodeLabe
   );
 }
 
+/** 把业务结果里的一条待补项拆成「标题 / 说明 / 代码标识」三段，
+ *  对应设计稿的编号问题卡；拆不出来时原样作为标题，不丢信息。 */
+function splitMissingIssue(item: string): { title: string; note: string | null; code: string | null } {
+  let main = item.trim();
+  let note: string | null = null;
+  const dashSplit = main.split(/\s*——\s*/);
+  if (dashSplit.length > 1) {
+    main = dashSplit[0]!.trim();
+    note = dashSplit.slice(1).join(' —— ').trim() || null;
+  }
+  let code: string | null = null;
+  const paren = main.match(/[（(]([^）)]+)[）)]/);
+  if (paren && paren.index !== undefined) {
+    const inner = paren[1]!.trim();
+    const identifier = inner.match(/[A-Za-z_][\w-]*(?:\.[A-Za-z_][\w-]*)+/)?.[0] ?? null;
+    const restInner = identifier ? inner.replace(identifier, '').trim() : inner;
+    main = `${main.slice(0, paren.index)}${main.slice(paren.index + paren[0].length)}`.trim();
+    if (identifier) code = identifier;
+    const pieces = [restInner, note].filter((piece): piece is string => !!piece && piece.length > 0);
+    note = pieces.length ? pieces.join(' —— ') : null;
+  }
+  return {
+    title: main || item.trim(),
+    note,
+    code,
+  };
+}
+
 /** 业务诊断面板（详情面板默认视图）。
  *
  *  运行级错误不在这里渲染 —— 它挂在面板外层（见 FlowRunDetail 的 aside），
@@ -197,6 +225,7 @@ export function FlowRunDiagnosisPanel({ model }: { model: DiagnosticsModel }) {
   const { business, businessRunId, run, resumeNotice, snapshotAvailable } = model;
   const businessTone = business ? (BUSINESS_TONE[business.level ?? 'info'] ?? BUSINESS_TONE.info) : null;
   const BusinessIcon = businessTone?.icon ?? InfoCircleOutlined;
+  const missing = business?.missingRequired ?? [];
 
   return (
     <div className='frd-diag-panel' role='region' aria-label='运行结果与诊断'>
@@ -215,10 +244,29 @@ export function FlowRunDiagnosisPanel({ model }: { model: DiagnosticsModel }) {
       </div>
 
       {business && <>
-        {!!business.missingRequired.length && (
-          <div className='frd-diag-missing'>
-            <Typography.Text type='warning'>待补资料：</Typography.Text>
-            <ul>{business.missingRequired.map((item) => <li key={item}>{item}</li>)}</ul>
+        {missing.length > 0 && (
+          <div className='frd-diag-card'>
+            <div className='frd-diag-top'>
+              <h3>待补充或确认</h3>
+              <span className='frd-badge frd-badge--warning'>影响发布</span>
+            </div>
+            <p className='frd-diag-intro'>以下条件满足后，流程才能继续。</p>
+            <ol className='frd-issues'>
+              {missing.map((item, index) => {
+                const issue = splitMissingIssue(item);
+                return (
+                  <li className='frd-issue' key={item}>
+                    <span className='frd-issue-num' aria-hidden='true'>{String(index + 1).padStart(2, '0')}</span>
+                    <div className='frd-issue-copy'>
+                      <strong>{issue.title}</strong>
+                      {issue.note && <p>{issue.note}</p>}
+                      {issue.code && <p><code>{issue.code}</code></p>}
+                    </div>
+                  </li>
+                );
+              })}
+            </ol>
+            <p className='frd-hint'>ⓘ 技术状态表示流程是否正常结束；业务结果表示当前数据是否满足继续条件。</p>
           </div>
         )}
         <div className='frd-diag-links'>
