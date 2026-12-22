@@ -1352,6 +1352,7 @@ export * from "./schema-keywords.js";
 export * from "./schema-ref-resolution.js";
 export * from "./flow-types.js";
 export * from "./flow-ports.js";
+export * from "./flow-manual.js";
 export * from './flow-business-outcome.js';
 export * from './flow-resume-protection.js';
 export * from './diagnostic-redaction.js';

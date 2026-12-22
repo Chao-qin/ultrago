@@ -98,8 +98,14 @@ export {
   mergePorts,
   mapPorts,
   collectPorts,
+  manualPorts,
+  manualInputOf,
+  normalizeManualFields,
+  resolveManualFields,
+  validateManualValues,
+  manualValuesSchema,
 } from "@bcp/shared";
-export type { ScriptLanguage, ScriptNodeConfig, BranchCase, BranchNodeConfig, BranchOperator, MergeNodeConfig, MapNodeConfig, CollectNodeConfig } from "@bcp/shared";
+export type { ScriptLanguage, ScriptNodeConfig, BranchCase, BranchNodeConfig, BranchOperator, MergeNodeConfig, MapNodeConfig, CollectNodeConfig, ManualField, ManualNodeConfig } from "@bcp/shared";
 
 /** Soft-delete timestamp of a list row, or null if the row is live.
  *

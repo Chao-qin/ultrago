@@ -240,6 +240,11 @@ export const api = {
     req<FlowRunRow[]>(`/api/flow-runs${flowId ? `?flowId=${encodeURIComponent(flowId)}` : ""}`),
   getFlowRun: (id: string) => req<FlowRunRow>(`/api/flow-runs/${encodeURIComponent(id)}`),
   cancelFlowRun: (id: string) => req<FlowRunRow>(`/api/flow-runs/${encodeURIComponent(id)}/cancel`, { method: "POST" }),
+  submitFlowRunInput: (runId: string, nodeRunId: string, values: Record<string, unknown>) =>
+    req<{ ok: boolean; nodeRunId: string }>(`/api/flow-runs/${encodeURIComponent(runId)}/node-runs/${encodeURIComponent(nodeRunId)}/input`, {
+      method: "POST",
+      body: JSON.stringify({ values }),
+    }),
   /** Run one script node against sample values, without saving or triggering
    *  anything. Not addressed by flow id on purpose: the node being tried out
    *  may not be saved yet, and making someone save a half-written script to

@@ -15,7 +15,8 @@ import { isAssignable } from "./schema-compat.js";
 import { parseConsoleParamSchema } from "./console-types.js";
 import { jsonSchemaToParamSpecs } from "./param-schema-bridge.js";
 import { BRANCH_OPERATOR_LABELS, BRANCH_OTHERWISE_PORT, COLLECT_RESULT_PORT, MAP_ITEM_PORT, isUnaryBranchOperator, topoOrder } from "./flow-types.js";
-import type { BranchCase, BranchNodeConfig, FlowEdge, FlowGraph, FlowNode, FlowNodeType, FlowPort, FlowProblem, MergeNodeConfig } from "./flow-types.js";
+import type { BranchCase, BranchNodeConfig, FlowEdge, FlowGraph, FlowNode, FlowNodeType, FlowPort, FlowProblem, ManualNodeConfig, MergeNodeConfig } from "./flow-types.js";
+import { manualValuesSchema, normalizeManualFields } from "./flow-manual.js";
 import { resolveParamSchema, type ParamSchemaFragment, type ParamSchemaResolver, type ParamSpec } from "./param-runtime.js";
 
 /** Every port a node exposes, keyed by node id. Built by the service, which is
@@ -95,6 +96,28 @@ export function scriptInputPorts(schema: ParamSchemaFragment | null, resolveCita
     return [{ id: "input", label: "输入", direction: "in", required: true, schema }];
   }
   return paramsToInputPorts(jsonSchemaToParamSpecs(schema as unknown as Parameters<typeof jsonSchemaToParamSpecs>[0]), resolveCitation);
+}
+
+/**
+ * A manual node's ports: the context that arrives from upstream, the values the
+ * operator submitted, and the untouched input passed on for downstream steps
+ * that still need the original object (a product plus its filled attributes,
+ * for instance).
+ *
+ * The `values` schema is derived from the static field list when there is one;
+ * a `fieldsFrom` node's fields only exist at run time, so its output is an
+ * open object.
+ */
+export function manualPorts(config: ManualNodeConfig | null | undefined): FlowPort[] {
+  const dynamic = typeof config?.fieldsFrom === "string" && config.fieldsFrom.trim().length > 0;
+  const valuesSchema: ParamSchemaFragment = dynamic
+    ? { type: "object" }
+    : manualValuesSchema(normalizeManualFields(config?.fields));
+  return [
+    { id: "input", label: "上下文", direction: "in", required: false, schema: null },
+    { id: "values", label: "填写结果", direction: "out", required: false, schema: valuesSchema },
+    { id: "passthrough", label: "原样透传", direction: "out", required: false, schema: null },
+  ];
 }
 
 /**
