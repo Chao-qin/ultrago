@@ -1489,18 +1489,7 @@ html[data-theme="light"] .status-pill {
 }
 
 /* ═══════════════════════════════════════════════════════════════════
-   FlowRunDetail 详情页 —— 时间线驱动 · 专业级信息架构
-   结构：Hero → 流程产出 → [执行时间线 | 检视面板]
-
-   这一页做成「应用外壳」而不是一篇长文：整页不滚动，滚动发生在时间线和检视
-   面板内部。原因是量出来的 —— 12 个节点时时间线有 1340px 高，而右侧面板只有
-   608px，右边的空洞读起来像布局塌了；产出卡片在 3 种状态 × 3 种视口的 6 次
-   测量里**每次都落在首屏之外**，而它是这条运行的结果。锁成定高以后，产出与
-   结论始终在首屏，时间线自己滚。
-
-   高度能定住是因为 `.console-content` 本身就是确定高度（= 视口）的
-   `overflow: auto` 容器，`height: 100%` 有得可算；窗口过矮时 min-height 兜底，
-   退化回整页滚动。
+   FlowRunDetail：短运行按内容排版，长时间线与节点详情超过首屏后再内部滚动。
    ═══════════════════════════════════════════════════════════════════ */
 
 .frd-page {
@@ -1508,8 +1497,8 @@ html[data-theme="light"] .status-pill {
   flex-direction: column;
   gap: 12px;
   width: 100%;
-  height: 100%;
-  min-height: 660px;
+  height: auto;
+  min-height: 0;
 }
 
 /* 呼吸灯只给还在推进的状态。终态用静止的点 —— 一个一直脉冲的「已取消」是在说
@@ -1535,14 +1524,14 @@ html[data-theme="light"] .status-pill {
 }
 
 /* ── 主网格：时间线 + 检视面板 ───────────────────────────────── */
-/* 两列都撑满行高（默认 stretch），各自内部滚动 —— 面板不再是一张悬在顶部的
-   小卡片、下面留一片空白。 */
+/* 两列从内容顶部对齐。短运行保持紧凑，长内容达到视口上限后再内部滚动。 */
 .frd-main-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
   gap: 12px;
-  flex: 1;
+  flex: none;
   min-height: 0;
+  align-items: start;
 }
 
 /* ── 执行时间线 ──────────────────────────────────────────────── */
@@ -1573,7 +1562,7 @@ html[data-theme="light"] .status-pill {
    如果让 `.frd-tl-list` 自己滚，`top:6px/bottom:6px` 会按**容器可视高度**解析，
    于是一往下滚导轨就跟着走光。多包一层以后导轨挂在内容高度上，随内容滚动。 */
 .frd-tl-scroll {
-  flex: 1;
+  flex: 0 1 auto;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -1784,7 +1773,8 @@ html[data-theme="light"] .status-pill {
 .frd-detail-meta-grid {
   display: grid;
   grid-template-columns: auto 1fr;
-  gap: 4px 12px;
+  align-items: center;
+  gap: 8px 14px;
   font-size: 12px;
 }
 .frd-detail-meta-grid dt {
@@ -1824,9 +1814,7 @@ html[data-theme="light"] .status-pill {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  /* `1 0 auto`：内容矮时撑满面板高度，让底部的「技术状态 / 下载诊断归档」贴到
-     面板底边；内容高时按内容走（不缩），由面板自身滚动。 */
-  flex: 1 0 auto;
+  flex: none;
 }
 /* 折叠过来的运行级错误：以前它是一条横跨整页的独立横幅，跟失败节点卡片和右侧
    面板说的是同一句话。现在它是面板里的一块，外观上刻意比业务结论轻一档。 */
@@ -2252,11 +2240,9 @@ html[data-theme="light"] .status-pill {
 
 /* 窄屏适配：左右分栏变上下，同时放弃「应用外壳」—— 一个 900px 高的窗口装不下
    上下堆叠的 Hero + 产出 + 时间线 + 面板，硬锁高度只会把三块都压扁。这里退回
-   自然文档流，整页滚动。
-   断点从 768px 提到 1120px：侧栏 224px + 页面内边距之后，1100px 的窗口给两列只
-   剩 ~700px，时间线卡片会被右面板挤到换行（780px 下实测标题、标签、耗时挤成
-   三行）。上下堆叠比两列挤扁可读。 */
-@media (max-width: 1120px) {
+   自然文档流，整页滚动。断点设在 1320px：侧栏和页面边距会明显压缩双栏的可用宽度，
+   过窄时把诊断面板堆到时间线下方，保证整块内容可见。 */
+@media (max-width: 1320px) {
   .frd-page { height: auto; min-height: 0; }
   /* `1fr` 的最小值是 auto：列会被内容顶住不缩，于是横向溢出。必须写 minmax(0,1fr)。 */
   .frd-main-grid { grid-template-columns: minmax(0, 1fr); flex: none; }
@@ -2582,7 +2568,7 @@ html[data-theme="light"] .status-pill {
   min-width: 0;
   min-height: 0;
 }
-.frd-detail-shell > .frd-detail { flex: 1; }
+.frd-detail-shell > .frd-detail { flex: 0 1 auto; }
 .frd-detail-shell .frd-detail-head {
   background: transparent;
   border-bottom: 0;
@@ -2598,9 +2584,18 @@ html[data-theme="light"] .status-pill {
   position: absolute;
   inset: 0 0 auto;
   height: 3px;
-  background: linear-gradient(90deg, var(--c-bad), color-mix(in srgb, var(--c-warn) 60%, transparent) 58%, transparent);
+  background: linear-gradient(90deg, var(--c-accent), color-mix(in srgb, var(--c-accent) 55%, transparent) 58%, transparent);
   z-index: 1;
   pointer-events: none;
+}
+.frd-detail.is-diagnosis.is-warning::before {
+  background: linear-gradient(90deg, var(--c-warn), color-mix(in srgb, var(--c-warn) 55%, transparent) 58%, transparent);
+}
+.frd-detail.is-diagnosis.is-error::before {
+  background: linear-gradient(90deg, var(--c-bad), color-mix(in srgb, var(--c-bad) 55%, transparent) 58%, transparent);
+}
+.frd-detail.is-diagnosis.is-success::before {
+  background: linear-gradient(90deg, var(--c-ok), color-mix(in srgb, var(--c-ok) 55%, transparent) 58%, transparent);
 }
 .frd-detail-title { font-size: 16px; }
 .frd-detail-title::before {
@@ -2671,17 +2666,14 @@ html[data-theme="light"] .status-pill {
 }
 
 /* ── FlowRunDetail 可读性收口 ─────────────────────────────────────
-   1) 头部状态同时交代「执行结果」与需要留意的「业务结果」，避免绿色成功
-      徽章盖过待补资料；2) 时间线节点不再默认展开阶段耗时/分支明细，
-      选中节点后右侧面板已有完整明细；3) 产出卡片收紧，契约提示留在标签
-      tooltip 里，不再在每个运行上铺一条黄色横幅。 */
-.frd-tl-item { padding: 10px 0; }
+   保留节点摘要，把分支和阶段明细放入选中节点面板；交互区不压缩触控间距。 */
+.frd-tl-item { padding: 14px 0; }
 .frd-tl-card-actions { margin-top: 4px; }
 .frd-tl-desc { margin-top: 2px; }
-.frd-timeline-card { padding: 4px 18px 6px; }
-.frd-output-head { padding: 10px 16px; }
-.frd-output-body { padding: 10px 16px 12px; }
-.frd-output-file { padding: 8px 10px; }
+.frd-timeline-card { padding: 10px 20px 12px; }
+.frd-output-head { padding: 14px 18px; }
+.frd-output-body { padding: 14px 18px 16px; }
+.frd-output-file { padding: 10px 12px; }
 .detail-hero-status { flex-wrap: wrap; max-width: 100%; }
 .frd-hero-business {
   margin-left: 2px;
@@ -2719,16 +2711,13 @@ html[data-theme="light"] .status-pill {
   100% { outline-color: transparent; }
 }
 
-/* ── FlowRunDetail 去冗余、收回空白 ─────────────────────────────
-   概览合并成一张横条卡（业务结论 + 执行事实，去掉装饰圆和双卡嵌套）；
-   产出从整行大卡收进头部元信息 + 抽屉；时间线把操作并入标题行、
-   不再内联展开耗时/分支明细；右栏只留结论或待办，不重复同一段话。 */
-.frd-page { gap: 8px; }
-.frd-page .detail-hero { padding: 10px 16px 10px; gap: 6px; }
-.frd-page .detail-hero-heading { gap: 2px; }
-.frd-page .detail-hero-title-row { gap: 10px; }
-.frd-page .detail-hero-subtitle { font-size: 11px; }
-.frd-page .detail-hero-meta { padding-top: 6px; }
+/* ── FlowRunDetail 的间距与内容层级 ─────────────────────────────── */
+.frd-page { gap: 12px; }
+.frd-page .detail-hero { padding: 14px 18px 12px; gap: 8px; }
+.frd-page .detail-hero-heading { gap: 4px; }
+.frd-page .detail-hero-title-row { gap: 12px; }
+.frd-page .detail-hero-subtitle { font-size: 12px; }
+.frd-page .detail-hero-meta { padding-top: 8px; }
 .frd-meta-link {
   border: 0;
   padding: 0;
@@ -2771,17 +2760,17 @@ html[data-theme="light"] .status-pill {
 .frd-overview-facts strong { font-size: 12.5px; margin-top: 2px; }
 .frd-overview-status { padding: 2px 8px; font-size: 10.5px; }
 
-.frd-timeline-head { padding: 0 2px 8px; }
-.frd-timeline-title { font-size: 15px; }
-.frd-timeline-card { padding: 2px 12px 4px; border-radius: 12px; }
-.frd-tl-list::before { top: 18px; bottom: 18px; }
-.frd-tl-item { padding: 6px 0; }
+.frd-timeline-head { padding: 0 2px 12px; }
+.frd-timeline-title { font-size: 17px; }
+.frd-timeline-card { padding: 10px 20px 12px; border-radius: 15px; }
+.frd-tl-list::before { top: 25px; bottom: 25px; }
+.frd-tl-item { padding: 14px 0; }
 .frd-tl-item + .frd-tl-item { border-top-color: color-mix(in srgb, var(--c-line) 70%, transparent); }
-.frd-tl-rail { padding-top: 8px; width: 26px; }
-.frd-tl-dot { width: 20px; height: 20px; font-size: 10px; }
-.frd-tl-card { margin: -6px -10px; padding: 6px 10px; }
+.frd-tl-rail { padding-top: 11px; width: 28px; }
+.frd-tl-dot { width: 22px; height: 22px; font-size: 11px; }
+.frd-tl-card { margin: -10px -12px; padding: 10px 12px; }
 .frd-tl-card-head { gap: 8px; }
-.frd-tl-name { font-size: 12.5px; }
+.frd-tl-name { font-size: 14px; }
 .frd-tl-card-meta { gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .frd-tl-card-actions {
   display: inline-flex;
@@ -2795,7 +2784,7 @@ html[data-theme="light"] .status-pill {
   padding: 0;
   background: none;
   font: inherit;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--c-accent);
   text-decoration: none;
   white-space: nowrap;
@@ -2803,14 +2792,14 @@ html[data-theme="light"] .status-pill {
 }
 .frd-tl-card-actions a:hover,
 .frd-tl-link:hover { text-decoration: underline; }
-.frd-tl-desc { margin-top: 1px; font-size: 11px; line-height: 1.4; }
+.frd-tl-desc { margin-top: 2px; font-size: 12px; line-height: 1.5; }
 .frd-tl-card-note { margin-top: 4px; }
 
-.frd-detail-shell .frd-detail-head { padding: 0 2px 8px; }
-.frd-detail-title { font-size: 15px; }
-.frd-detail-body { padding: 12px 14px; gap: 10px; }
-.frd-issue { padding: 10px 0; }
-.frd-diag-intro { margin-top: -2px; }
+.frd-detail-shell .frd-detail-head { padding: 0 2px 12px; }
+.frd-detail-title { font-size: 16px; }
+.frd-detail-body { padding: 14px 16px; gap: 12px; }
+.frd-issue { padding: 14px 0; }
+.frd-diag-intro { margin-top: 0; }
 .frd-output-drawer-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 
 @media (max-width: 800px) {
@@ -2818,48 +2807,7 @@ html[data-theme="light"] .status-pill {
   .frd-overview-facts { border-left: 0; border-top: 1px solid var(--c-line); }
 }
 
-/* 内容不撑满视口：卡片跟内容走，避免短流程时时间线/诊断面板内部出现大片空白。 */
-.frd-page { height: auto; min-height: 0; }
-.frd-main-grid { flex: none; align-items: start; }
-.frd-timeline-card { flex: none; }
-.frd-tl-scroll { overflow: visible; }
-.frd-detail-shell { min-height: 0; }
-.frd-detail-shell > .frd-detail { flex: none; }
-.frd-detail-body { overflow: visible; }
-
-/* ── FlowRunDetail 最终信息架构：业务结论只在顶部出现一次 ───────── */
-.frd-business-bar {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 16px;
-  border: 1px solid var(--c-line);
-  border-radius: 12px;
-  background: var(--c-surface);
-  box-shadow: 0 5px 18px rgba(32, 58, 94, .045);
-  flex-shrink: 0;
-}
-.frd-business-bar.is-warning { background: color-mix(in srgb, var(--c-warn) 5%, var(--c-surface)); }
-.frd-business-bar.is-attention { background: color-mix(in srgb, var(--c-bad) 5%, var(--c-surface)); }
-.frd-business-icon {
-  flex: none;
-  width: 30px;
-  height: 30px;
-  display: grid;
-  place-items: center;
-  border-radius: 9px;
-  color: var(--c-accent);
-  background: color-mix(in srgb, var(--c-accent) 10%, transparent);
-  font-weight: 700;
-  font-size: 15px;
-}
-.frd-business-bar.is-warning .frd-business-icon { color: var(--c-warn); background: color-mix(in srgb, var(--c-warn) 12%, transparent); }
-.frd-business-bar.is-attention .frd-business-icon { color: var(--c-bad); background: color-mix(in srgb, var(--c-bad) 10%, transparent); }
-.frd-business-copy { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-.frd-business-label { display: flex; align-items: center; gap: 8px; color: var(--c-ink-3); font-size: 11px; }
-.frd-business-copy strong { color: var(--c-ink-1); font-size: 14px; line-height: 1.35; overflow-wrap: anywhere; }
-.frd-business-desc { color: var(--c-ink-3); font-size: 11.5px; line-height: 1.5; overflow-wrap: anywhere; }
-
+/* ── FlowRunDetail 执行过程与诊断 ─────────────────────────────── */
 .frd-tl-card { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .frd-tl-select {
   flex: 1 1 220px;
@@ -2902,3 +2850,111 @@ html[data-theme="light"] .status-pill {
   border-top: 1px solid var(--c-line);
 }
 .frd-detail-body { padding-bottom: 10px; }
+
+/* 运行详情：用节点状态概览替代单纯总数；提高浅色主题辅助文字与链接对比度。 */
+.frd-page {
+  --frd-link-color: color-mix(in srgb, var(--c-accent) 58%, var(--c-ink-1));
+}
+.frd-timeline-head { gap: 12px; }
+.frd-timeline-meta {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  min-width: 0;
+}
+.frd-timeline-summary {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+.frd-timeline-summary-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--c-ink-2);
+  font-size: 10.5px;
+  line-height: 1.3;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.frd-timeline-summary-item strong { color: var(--c-ink-1); font-weight: 650; }
+.frd-timeline-summary-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--summary-tone, var(--c-ink-3));
+}
+.frd-page .frd-meta-link,
+.frd-page .frd-tl-card-actions a,
+.frd-page .frd-tl-link {
+  color: var(--frd-link-color);
+  font-size: 12px;
+  font-weight: 550;
+}
+.frd-page .node-type-tag { color: var(--frd-link-color) !important; }
+.frd-page .frd-timeline-count,
+.frd-page .frd-detail-count,
+.frd-page .frd-diag-intro,
+.frd-page .frd-issue-copy p,
+.frd-page .frd-tl-duration { color: var(--c-ink-2); }
+
+@media (max-width: 720px) {
+  .frd-timeline-head { align-items: flex-start; }
+  .frd-timeline-meta { flex-direction: column; align-items: flex-end; gap: 4px; }
+  .frd-timeline-summary { gap: 4px 8px; }
+}
+@media (max-width: 480px) {
+  .frd-timeline-head { flex-wrap: wrap; }
+  .frd-timeline-meta { width: 100%; flex-direction: row; align-items: center; justify-content: space-between; }
+  .frd-timeline-summary { justify-content: flex-end; }
+}
+
+/* 运行详情：按内容决定短运行的卡片高度，长列表在触及视口边界后内部滚动。 */
+.frd-action-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 16px;
+  height: 16px;
+  margin-left: 5px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .22);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.frd-page { width: 100%; max-width: 1600px; margin-inline: auto; }
+.frd-page .detail-hero-title { font-size: clamp(21px, 1.35vw, 23px); }
+
+@media (min-width: 1321px) {
+  .frd-page { height: auto; min-height: 0; }
+  .frd-page, .frd-main-grid, .frd-timeline, .frd-timeline-card, .frd-tl-scroll, .frd-tl-item, .frd-tl-card { min-width: 0; }
+  .frd-page, .frd-main-grid, .frd-tl-scroll { overflow-x: clip; }
+  .frd-main-grid { grid-template-columns: minmax(0, 1.45fr) minmax(380px, 1fr); flex: none; min-height: 0; align-items: start; }
+  .frd-timeline-card { flex: none; min-height: 0; max-height: calc(100vh - 300px); }
+  .frd-tl-scroll { flex: 0 1 auto; max-height: calc(100vh - 420px); overflow-y: auto; }
+  .frd-tl-list { min-height: 0; }
+  .frd-tl-item { flex-grow: 0; }
+  .frd-detail-shell { align-self: start; min-height: 0; }
+  .frd-detail-shell > .frd-detail { flex: 0 1 auto; min-height: 0; max-height: calc(100vh - 300px); }
+  .frd-detail { box-shadow: none; }
+  .frd-detail-body { flex: 1 1 auto; overflow-y: auto; }
+  .frd-diag-panel { flex: none; }
+  .frd-diag-footer { margin-top: 12px; }
+  .frd-detail-meta-grid { align-items: center; row-gap: 8px; }
+  .frd-detail-meta-grid dd { display: flex; align-items: center; overflow: visible; text-overflow: clip; }
+  .frd-detail-data-link.ant-btn { height: auto; min-height: 0; padding: 0; line-height: 1.5; vertical-align: baseline; }
+}
+
+@media (max-width: 1320px) {
+  .frd-page { height: auto; min-height: 0; }
+  .frd-page, .frd-main-grid, .frd-tl-scroll { min-width: 0; overflow-x: clip; }
+  .frd-main-grid { grid-template-columns: minmax(0, 1fr); flex: none; min-height: 0; align-items: start; }
+  .frd-timeline-card { flex: none; max-height: none; }
+  .frd-tl-scroll { flex: none; max-height: none; overflow-x: clip; overflow-y: visible; }
+  .frd-detail-body { flex: none; max-height: none; overflow: visible; }
+  .frd-detail-shell > .frd-detail { flex: none; max-height: none; }
+  .frd-diag-panel { flex: none; }
+}

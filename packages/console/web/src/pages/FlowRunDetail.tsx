@@ -47,6 +47,16 @@ const NODE_STATUS_LABEL: Record<string, string> = {
   cancelled: '已取消',
 };
 
+const NODE_STATUS_SUMMARY_ORDER = [
+  ['success', '成功'],
+  ['running', '运行中'],
+  ['failed', '失败'],
+  ['skipped', '跳过'],
+  ['pending', '待运行'],
+  ['ready', '就绪'],
+  ['cancelled', '已取消'],
+] as const;
+
 /** 状态 → Hero 横幅用的语义色 */
 const STATUS_TONE: Record<string, { color: string; label: string }> = {
   success: { color: "var(--c-ok)", label: "执行成功" },
@@ -129,6 +139,17 @@ function pickDefaultNode(nodes: FlowNodeRunRow[], failedNodeId: string | null): 
   return null;
 }
 
+function scrollVerticallyToNearest(container: HTMLElement, target: HTMLElement, behavior: ScrollBehavior = 'auto'): void {
+  const containerRect = container.getBoundingClientRect();
+  const targetRect = target.getBoundingClientRect();
+  const delta = targetRect.top < containerRect.top
+    ? targetRect.top - containerRect.top
+    : targetRect.bottom > containerRect.bottom
+      ? targetRect.bottom - containerRect.bottom
+      : 0;
+  if (delta !== 0) container.scrollBy({ top: delta, behavior });
+}
+
 export function FlowRunDetail() {
   const { id = "" } = useParams();
   const [viewingNode, setViewingNode] = useState<FlowNodeRunRow | null>(null);
@@ -203,8 +224,15 @@ export function FlowRunDetail() {
    */
   useEffect(() => {
     if (!effectiveSelectedId) return;
-    const target = listRef.current?.querySelector(`[data-row-id="${CSS.escape(effectiveSelectedId)}"]`);
-    target?.scrollIntoView({ block: 'nearest' });
+    const container = listRef.current;
+    const target = container?.querySelector<HTMLElement>(`[data-row-id="${CSS.escape(effectiveSelectedId)}"]`);
+    if (!container || !target) return;
+    if (getComputedStyle(container).overflowY !== 'visible' && container.scrollHeight > container.clientHeight + 1) {
+      scrollVerticallyToNearest(container, target);
+      return;
+    }
+    const pageViewport = container.closest<HTMLElement>('.console-content');
+    if (pageViewport) scrollVerticallyToNearest(pageViewport, target);
   }, [effectiveSelectedId]);
 
   useEffect(() => () => {
@@ -217,7 +245,9 @@ export function FlowRunDetail() {
     // Wait one frame so switching from a node detail to the diagnosis panel has
     // painted before scrolling/highlighting it.
     window.requestAnimationFrame(() => {
-      diagnosisRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      const target = diagnosisRef.current;
+      const pageViewport = target?.closest<HTMLElement>('.console-content');
+      if (target && pageViewport) scrollVerticallyToNearest(pageViewport, target, 'smooth');
       setDiagnosisFlash(true);
     });
     if (flashTimer.current !== null) window.clearTimeout(flashTimer.current);
@@ -234,38 +264,25 @@ export function FlowRunDetail() {
   const topo = topoOrder(graph);
   const nodeRank = new Map((topo ?? graph.nodes.map((n) => n.id)).map((nodeId, index) => [nodeId, index]));
   const orderedNodes = [...nodes].sort((a, b) => (nodeRank.get(a.nodeId) ?? Number.MAX_SAFE_INTEGER) - (nodeRank.get(b.nodeId) ?? Number.MAX_SAFE_INTEGER));
+  const nodeStatusCounts = new Map<string, number>();
+  orderedNodes.forEach((node) => nodeStatusCounts.set(node.status, (nodeStatusCounts.get(node.status) ?? 0) + 1));
+  const nodeStatusSummary = NODE_STATUS_SUMMARY_ORDER.flatMap(([status, label]) => {
+    const count = nodeStatusCounts.get(status) ?? 0;
+    return count > 0 ? [{ status, label, count }] : [];
+  });
   const tone = STATUS_TONE[safeRun.status] ?? STATUS_TONE.pending;
-
-  const businessPending = ['running', 'pending', 'ready'].includes(safeRun.status);
-  const businessDescription = businessPending
-    ? '流程仍在执行，业务结果将在产生后显示。'
-    : safeRun.status === 'cancelled'
-      ? '流程已取消，未获得可确认的业务结果。'
-      : safeRun.status === 'failed'
-        ? '流程执行失败，未获得可确认的业务结果。'
-        : '该流程未提供业务结果，请查看执行过程。';
 
   const selectedNode = nodes.find((n) => n.id === effectiveSelectedId) ?? null;
 
   const business = model.business;
-  const businessLabel = business ? business.label ?? business.status : null;
   const missingCount = business?.missingRequired.length ?? 0;
-  const businessHeadline = !business
-    ? '业务结果尚未确定'
-    : missingCount > 0
-      ? '当前结果暂不满足继续条件'
-      : business.level === 'error'
-        ? '流程已阻断，当前结果不满足继续条件'
-        : business.level === 'warning'
-          ? '需要补充或确认后继续'
-          : business.level === 'success'
-            ? '流程业务目标已完成'
-            : businessLabel ?? business.status;
-  const businessDescriptionLine = !business
-    ? businessDescription
-    : missingCount > 0
-      ? '流程已执行完成，但结果还不满足继续条件；请先处理待补项。'
-      : business.reason || '查看业务诊断了解详情';
+  const diagnosisToneClass = safeRun.status === 'failed' || business?.level === 'error'
+    ? 'is-error'
+    : missingCount > 0 || business?.level === 'warning'
+      ? 'is-warning'
+      : business?.level === 'success'
+        ? 'is-success'
+        : 'is-info';
 
   const showCancel =
     !['success', 'failed', 'cancelled'].includes(safeRun.status) ||
@@ -278,10 +295,11 @@ export function FlowRunDetail() {
           原来这里是一张自己手搓的 Hero：第一行「← 流程名」的链接指向流程编辑器
           （于是从运行列表进来再点返回，回到的是编辑器，永远回不到列表），标题
           与 id 叠在第二行，事实与状态挤在第三行最右侧。现在交给统一的
-          DetailHeader：返回写明目的地，身份区只放标题 + 状态 + id，事实单独一行。
+          DetailHeader：返回写明目的地，身份区只放标题 + 状态 + id，事实紧凑排列。
           标题不再重复面包屑里的名字——面包屑给位置，这里给身份。 */}
       <DetailHeader
         back={back}
+        backPlacement="outside"
         title={safeRun.flow?.name ?? '流程运行'}
         subtitle={<><span className="frd-run-id-label">运行 ID</span><DetailId id={id} /></>}
         status={(
@@ -306,20 +324,15 @@ export function FlowRunDetail() {
         ]}
         actions={(
           <>
+            {missingCount > 0 && (
+              <Button size="small" type="primary" onClick={focusMissing}>
+                查看待补项 <span className="frd-action-count">{missingCount}</span>
+              </Button>
+            )}
             {safeRun.failedNodeId && (
               <Link to={`/flows/${safeRun.flowId}?node=${encodeURIComponent(safeRun.failedNodeId)}&tab=io`} state={{ backTo: `/flow-runs/${id}`, backLabel: '流程运行' }}>
                 <Button size="small" type="primary" className="frd-primary-action" icon={<EditOutlined />}>编辑失败节点</Button>
               </Link>
-            )}
-            {missingCount > 0 && (
-              <Button
-                size="small"
-                type={safeRun.failedNodeId ? 'default' : 'primary'}
-                className={safeRun.failedNodeId ? undefined : 'frd-primary-action'}
-                onClick={focusMissing}
-              >
-                查看待补项 · {missingCount}
-              </Button>
             )}
             <Link to={`/flows/${safeRun.flowId}`} state={{ backTo: `/flow-runs/${id}`, backLabel: '流程运行' }}>
               <Button size="small">打开流程</Button>
@@ -332,23 +345,6 @@ export function FlowRunDetail() {
           </>
         )}
       />
-
-      <section className={`frd-business-bar${business?.level === 'error' ? ' is-attention' : business?.level === 'warning' ? ' is-warning' : ''}`} aria-label="业务结果">
-        <div className="frd-business-icon" aria-hidden="true">{business?.level === 'error' || business?.level === 'warning' ? '!' : '◈'}</div>
-        <div className="frd-business-copy">
-          <div className="frd-business-label">
-            <span>业务结果</span>
-            {businessLabel && (
-              <span className={`frd-badge frd-badge--${business?.level ?? 'info'}`}>
-                <span className="frd-badge-dot" />
-                {businessLabel}
-              </span>
-            )}
-          </div>
-          <strong>{businessHeadline}</strong>
-          <span className="frd-business-desc">{businessDescriptionLine}</span>
-        </div>
-      </section>
 
       {records.isError && (
         <Alert
@@ -368,7 +364,21 @@ export function FlowRunDetail() {
         <div className="frd-timeline" id="timeline">
           <div className="frd-timeline-head">
             <span className="frd-timeline-title">执行过程</span>
-            <span className="frd-timeline-count">共 {orderedNodes.length} 个节点</span>
+            <div className="frd-timeline-meta">
+              <span className="frd-timeline-count">{orderedNodes.length} 个节点</span>
+              <div className="frd-timeline-summary" aria-label="节点状态统计">
+                {nodeStatusSummary.map(({ status, label, count }) => (
+                  <span className="frd-timeline-summary-item" key={status}>
+                    <span
+                      className="frd-timeline-summary-dot"
+                      style={{ ['--summary-tone' as string]: NODE_DOT_COLOR[status] ?? 'var(--c-ink-3)' }}
+                      aria-hidden="true"
+                    />
+                    <strong>{count}</strong>{label}
+                  </span>
+                ))}
+              </div>
+            </div>
           </div>
           <div className="frd-timeline-card">
             <div className="frd-tl-scroll" ref={listRef}>
@@ -464,7 +474,7 @@ export function FlowRunDetail() {
               <span className="frd-detail-count">需要处理 {missingCount} 项</span>
             ) : null}
           </div>
-          <div className={`frd-detail${selectedNode ? '' : ' is-diagnosis'}`}>
+          <div className={selectedNode ? 'frd-detail' : `frd-detail is-diagnosis ${diagnosisToneClass}`}>
             <div className="frd-detail-body">
               {/* 运行级错误挂在面板层而不是「业务诊断」视图里：失败的运行默认会把
                   面板切到出错节点，错误就跟着一起消失了 —— 那正是它最该在的时候。
@@ -551,7 +561,7 @@ function NodeDetail({
           <>
             <dt>数据</dt>
             <dd>
-              <Button size="small" type="link" style={{ padding: 0 }} onClick={onViewData}>
+              <Button size="small" type="link" className="frd-detail-data-link" onClick={onViewData}>
                 查看输入 / 输出（完整数据 →）
               </Button>
             </dd>

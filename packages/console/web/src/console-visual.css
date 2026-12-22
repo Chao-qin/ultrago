@@ -243,6 +243,65 @@
 .console-redesigned .console-empty-state { min-height: 200px; padding: 40px 20px !important; gap: 12px !important; }
 /* 未知路由：一张居中的空状态，而不是空白正文。 */
 .console-not-found { justify-content: center; overflow: auto; }
+
+/* Flow run detail: keep navigation separate, with identity and compact facts
+   balanced across the hero. */
+.detail-hero-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  min-height: 34px;
+}
+.detail-hero-toolbar > .detail-hero-back {
+  margin: 0;
+  min-height: 34px;
+  padding: 6px 11px;
+  border: 1px solid var(--c-line);
+  border-radius: 8px;
+  background: var(--c-surface);
+  box-shadow: 0 2px 7px rgba(32, 58, 94, .035);
+  font-weight: 550;
+}
+.detail-hero-toolbar > .ant-space { justify-content: flex-end; }
+.detail-hero--external-back {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(380px, .85fr);
+  align-items: center;
+  gap: 12px 24px;
+}
+.detail-hero--external-back .detail-hero-meta {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: center;
+  gap: 8px 18px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.detail-hero--external-back .detail-hero-meta-item {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.detail-hero--external-back .detail-hero-meta dt { font-size: 11px; }
+.detail-hero--external-back .detail-hero-meta dd { line-height: 1.35; }
+.detail-hero--external-back .detail-hero-meta dd a { color: var(--c-accent); }
+
+@media (max-width: 560px) {
+  .detail-hero-toolbar { align-items: flex-start; flex-direction: column; }
+  .detail-hero-toolbar > .ant-space { width: 100%; justify-content: flex-start; }
+  .detail-hero--external-back .detail-hero-meta { gap: 8px 14px; }
+}
+
+@media (max-width: 960px) {
+  .detail-hero--external-back { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+}
 .console-not-found .console-empty-state { min-height: 0; }
 .console-not-found code { padding: 1px 5px; border: 1px solid var(--c-line); border-radius: 5px; background: var(--c-bg); font-size: 11px; overflow-wrap: anywhere; }
 .console-redesigned .console-empty-state .console-empty-state-icon { width: 54px !important; height: 54px !important; border-radius: 16px !important; font-size: 23px !important; background: linear-gradient(145deg, color-mix(in srgb, var(--c-accent) 8%, var(--c-surface)), var(--c-subtle)) !important; }
@@ -308,9 +367,9 @@
 .console-redesigned .script-workbench { min-height: 520px; height: calc(100dvh - 205px); border-radius: var(--console-radius); box-shadow: var(--console-shadow); }
 .console-redesigned .script-workbench__editor { padding: 18px; }
 .console-redesigned .script-workbench__sidebar { padding: 8px 18px 18px; background: color-mix(in srgb, var(--c-subtle) 40%, var(--c-surface)); }
-.console-redesigned .frd-detail,
 .console-redesigned .frd-timeline,
-.console-redesigned .frd-diag-panel { border-radius: var(--console-radius); border-color: var(--c-line); box-shadow: var(--console-shadow); }
+.console-redesigned .frd-diag-panel { border-radius: var(--console-radius); border-color: var(--c-line); box-shadow: none; }
+.console-redesigned .frd-detail { border-radius: var(--console-radius); border-color: var(--c-line); box-shadow: none; }
 .console-redesigned .console-settings-page { max-width: 1440px; margin-inline: auto; }
 .console-redesigned .console-settings-page > .ant-tabs { border: 1px solid var(--c-line); border-radius: var(--console-radius); padding: 20px; background: var(--c-surface); box-shadow: var(--console-shadow); }
 .console-redesigned .console-appearance { max-width: 760px !important; }

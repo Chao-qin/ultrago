@@ -3,7 +3,7 @@ import { useParams, Link } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Descriptions, Card, Tag, Button, Typography, Steps, Spin, message, Space } from "antd";
 import { CloseCircleOutlined, ReloadOutlined } from '@ant-design/icons';
-import { Activity, Boxes, Braces, CheckCheck, ChevronDown, Clock3, CircleCheck, CircleX, Send } from 'lucide-react';
+import { Activity, Boxes, Braces, CheckCheck, ChevronDown, Clock3, CircleX, Send } from 'lucide-react';
 import { LayoutGroup, m } from 'motion/react';
 import { api } from "../lib/api";
 import { TextClamp } from "../components/TextClamp";
@@ -11,7 +11,7 @@ import { PayloadView } from "../components/PayloadView";
 import type { SchemaRecordRow } from "../lib/types";
 import dayjs from "dayjs";
 import { RunStatusTag } from "../components/RunStatusTag";
-import { getRunStatusMeta, isRunActive, isRunRetryable, runArtifactSourcePrefix, runProductSource } from "../lib/types";
+import { isRunActive, isRunRetryable, runArtifactSourcePrefix, runProductSource } from "../lib/types";
 import { getPalette, useTheme } from '../theme';
 import { formatDuration, formatBytes } from "../lib/format";
 import { ContentView } from '../components/content-view';
@@ -21,8 +21,6 @@ import { PageTable } from "../components/PageTable";
 import { DetailHeader, DetailId } from '../components/detail-header';
 import { useBackTarget } from '../lib/use-back-to';
 import { ErrorState } from '../components/EmptyState';
-import { MagicCard } from '../components/magicui/magic-card';
-import { BorderBeam } from '../components/magicui/border-beam';
 import './run-workspace.css';
 
 export function RunDetail() {
@@ -79,12 +77,9 @@ export function RunDetail() {
   const artifacts = rows.filter((row) => row.source?.startsWith(runArtifactSourcePrefix(r.id)));
 
   const isActive = isRunActive(r.status);
-  const waitingForAction = ['needsConfirm', 'needsJudge', 'noAction'].includes(r.status);
-  const statusMeta = getRunStatusMeta(r.status);
   const endedSteps = r.steps.filter(step => ['success', 'failed', 'skipped', 'cancelled'].includes(step.status)).length;
   const firstUnfinishedStep = r.steps.findIndex(step => step.status !== 'success' && step.status !== 'skipped');
   const currentStep = firstUnfinishedStep === -1 ? r.steps.length : firstUnfinishedStep;
-  const StatusIcon = r.status === 'success' ? CircleCheck : statusMeta.group === 'failed' ? CircleX : Activity;
   const selectedSection = workspaceSelection?.runId === r.id ? workspaceSelection.section : r.steps.length ? 'execution' : 'inputs';
   const selectSection = (section: string) => setWorkspaceSelection({ runId: r.id, section });
   const targetName = r.targetType === 'flow' ? (r as { flow?: { name?: string } | null }).flow?.name
@@ -100,9 +95,17 @@ export function RunDetail() {
     <div className="console-detail-page run-detail-workspace">
       <DetailHeader
         back={back}
+        backPlacement="outside"
         eyebrow="RUN"
         title={targetName ?? `运行 ${r.id.slice(-8)}`}
+        status={<RunStatusTag status={r.status} />}
         subtitle={<><DetailId id={r.id} /><span className="detail-hero-note">执行详情 · 参数、步骤与产物</span></>}
+        meta={[
+          { icon: <Activity size={13} />, label: '触发', value: r.trigger },
+          { icon: <Clock3 size={13} />, label: '耗时', value: formatDuration(r.durationMs) },
+          { icon: <CheckCheck size={13} />, label: '步骤', value: `${endedSteps} / ${r.steps.length}` },
+          { icon: <Boxes size={13} />, label: '产物', value: records.isError || !records.data ? '—' : rows.length },
+        ]}
         actions={
         <Space>
           {(isActive || (r.status === 'cancelled' && r.planId)) && (
@@ -124,19 +127,6 @@ export function RunDetail() {
           )}
         </Space>
       } />
-
-      <MagicCard className="run-state-hero">
-        <div className="run-state-main" data-status-group={statusMeta.group}>
-          <div className="run-state-orbit" aria-hidden="true"><StatusIcon size={32} /></div>
-          <div><span className="run-workspace-eyebrow">EXECUTION / {r.id.slice(-8)}</span><h2>{statusMeta.label}</h2><p>{isActive ? '状态每 2 秒更新，执行结果将陆续显示。' : waitingForAction ? '执行已暂停，等待确认、判断或进一步处理。' : '本次执行已结束，可查看步骤证据与运行产物。'}</p></div>
-        </div>
-        <div className="run-state-metrics">
-          <div><Clock3 size={16} aria-hidden="true" /><span>执行耗时</span><strong>{formatDuration(r.durationMs)}</strong></div>
-          <div><CheckCheck size={16} aria-hidden="true" /><span>已结束步骤</span><strong>{endedSteps}<small> / {r.steps.length}</small></strong></div>
-          <div><Boxes size={16} aria-hidden="true" /><span>运行产物</span><strong>{records.isError || !records.data ? '—' : rows.length}</strong></div>
-        </div>
-        {isActive && <BorderBeam />}
-      </MagicCard>
 
       <details className="run-context-rail">
       <summary><strong>执行上下文</strong><span className="run-context-summary"><span>{targetName ?? '未关联目标'}</span><span>{r.trigger} / {r.mode}</span><time>{dayjs(r.queuedAt).format('MM-DD HH:mm:ss')}</time></span><ChevronDown size={16} aria-hidden="true" /></summary>
