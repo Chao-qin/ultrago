@@ -2367,3 +2367,30 @@ html[data-theme="light"] .status-pill {
   }
   .script-workbench__sidebar { overflow: visible; }
 }
+
+
+/* 流程运行详情：业务结果与技术执行分开呈现，适用于所有流程。 */
+.frd-overview { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 12px; flex-shrink: 0; }
+.frd-overview-result, .frd-overview-facts { background: var(--c-surface, #fff); border: 1px solid var(--c-line); border-radius: 12px; box-shadow: 0 5px 18px rgba(32, 58, 94, .045); }
+.frd-overview-result { position: relative; overflow: hidden; display: flex; align-items: flex-start; gap: 13px; padding: 16px 18px; background: linear-gradient(115deg, var(--c-surface, #fff) 55%, rgba(0, 197, 220, .06)); }
+.frd-overview-result.is-attention { background: linear-gradient(115deg, var(--c-surface, #fff) 55%, rgba(240, 105, 90, .07)); }
+.frd-overview-result::after { content: ''; position: absolute; right: -34px; top: -58px; width: 125px; height: 125px; border: 20px solid rgba(0, 197, 220, .05); border-radius: 50%; pointer-events: none; }
+.frd-overview-icon { flex: none; width: 37px; height: 37px; display: grid; place-items: center; border-radius: 11px; color: var(--c-accent); background: rgba(0, 197, 220, .1); font-weight: 700; font-size: 19px; }
+.is-attention .frd-overview-icon { color: var(--c-bad); background: rgba(229, 50, 50, .09); }
+.frd-overview-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.frd-overview-copy > span:last-child { color: var(--c-ink-3); font-size: 12px; overflow-wrap: anywhere; }
+.frd-overview-label, .frd-overview-facts span { color: var(--c-ink-3); font-size: 11px; }
+.frd-overview-copy strong { font-size: 16px; color: var(--c-ink-1); }
+.frd-overview-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: center; padding: 12px 3px; position: relative; overflow: hidden; }
+.frd-overview-facts::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 3px; background: linear-gradient(90deg, var(--c-accent), transparent); }
+.frd-overview-facts > div { padding: 0 14px; min-width: 0; }
+.frd-overview-facts > div + div { border-left: 1px solid var(--c-line); }
+.frd-overview-facts span, .frd-overview-facts strong { display: block; }
+.frd-overview-facts strong { margin-top: 4px; color: var(--c-ink-1); font-size: 14px; overflow-wrap: anywhere; }
+.frd-overview-facts small { color: var(--c-ink-3); font-size: 11px; font-weight: 400; }
+.frd-timeline-title::before { content: ''; display: inline-block; vertical-align: -2px; width: 3px; height: 14px; margin-right: 8px; border-radius: 4px; background: var(--c-accent); }
+.frd-tl-card, .frd-detail { box-shadow: 0 5px 18px rgba(32, 58, 94, .035); }
+@media (max-width: 800px) { .frd-overview { grid-template-columns: 1fr; } .frd-page { height: auto; } }
+
+.frd-overview-result.is-warning { background: linear-gradient(115deg, var(--c-surface, #fff) 55%, rgba(245, 166, 35, .08)); }
+.is-warning .frd-overview-icon { color: var(--c-warn); background: rgba(245, 166, 35, .12); }

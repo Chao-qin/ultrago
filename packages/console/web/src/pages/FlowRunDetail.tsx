@@ -131,7 +131,7 @@ function pickDefaultNode(nodes: FlowNodeRunRow[], failedNodeId: string | null): 
 export function FlowRunDetail() {
   const { id = "" } = useParams();
   const [viewingNode, setViewingNode] = useState<FlowNodeRunRow | null>(null);
-  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null | undefined>(undefined);
   const qc = useQueryClient();
   const run = useQuery({
     queryKey: ["flow-run", id],
@@ -173,7 +173,7 @@ export function FlowRunDetail() {
 
   // 默认选中节点（仅首次数据到达时设定）。必须在 early return 之前算出来 ——
   // 下面那个「把选中项滚进可视区」的 effect 要用它，而 hook 不能排在 return 之后。
-  const effectiveSelectedId = selectedNodeId ?? (safeRun ? pickDefaultNode(nodes, safeRun.failedNodeId)?.id ?? null : null);
+  const effectiveSelectedId = selectedNodeId === undefined ? (safeRun ? pickDefaultNode(nodes, safeRun.failedNodeId)?.id ?? null : null) : selectedNodeId;
 
   // 返回永远是一个真实页面，不是 history 里往前退一格：直接打开链接时 nav(-1)
   // 会退出应用，而这条运行的父级是流程运行列表。列表带过来的 `state.backTo`
@@ -197,10 +197,20 @@ export function FlowRunDetail() {
     target?.scrollIntoView({ block: 'nearest' });
   }, [effectiveSelectedId]);
 
-  if (!safeRun || !model) return <Typography.Text type="secondary">加载中…</Typography.Text>;
+  if (run.isError) return <ErrorState error={run.error} onRetry={() => run.refetch()} />;
+  if (!safeRun || !model) return <Spin tip="正在加载流程运行"><div style={{ minHeight: 120 }} /></Spin>;
   const graph = parseFlowGraph(safeRun.graphSnapshot);
   const labelOf = (nodeId: string) => graph.nodes.find((n) => n.id === nodeId)?.label ?? nodeId;
   const tone = STATUS_TONE[safeRun.status] ?? STATUS_TONE.pending;
+
+  const businessPending = ['running', 'pending', 'ready'].includes(safeRun.status);
+  const businessDescription = businessPending
+    ? '流程仍在执行，业务结果将在产生后显示。'
+    : safeRun.status === 'cancelled'
+      ? '流程已取消，未获得可确认的业务结果。'
+      : safeRun.status === 'failed'
+        ? '流程执行失败，未获得可确认的业务结果。'
+        : '该流程未提供业务结果，请查看执行过程。';
 
   const selectedNode = nodes.find((n) => n.id === effectiveSelectedId) ?? null;
 
@@ -250,6 +260,22 @@ export function FlowRunDetail() {
           </>
         )}
       />
+
+      <section className="frd-overview" aria-label="运行结果概览">
+        <div className={`frd-overview-result ${model.business?.level === 'error' ? 'is-attention' : model.business?.level === 'warning' ? 'is-warning' : ''}`}>
+          <div className="frd-overview-icon" aria-hidden="true">{model.business?.level === 'error' || model.business?.level === 'warning' ? '!' : '◈'}</div>
+          <div className="frd-overview-copy">
+            <span className="frd-overview-label">业务结果</span>
+            <strong>{model.business ? model.business.label ?? model.business.status : '业务结果尚未确定'}</strong>
+            <span>{model.business?.reason || (model.business ? '查看业务诊断了解详情' : businessDescription)}</span>
+          </div>
+        </div>
+        <div className="frd-overview-facts">
+          <div><span>技术状态</span><strong style={{ color: tone.color }}>{tone.label}</strong></div>
+          <div><span>节点数量</span><strong>{nodes.length} <small>个</small></strong></div>
+          <div><span>总耗时</span><strong>{formatDuration(safeRun.durationMs)}</strong></div>
+        </div>
+      </section>
 
       {/* ── 流程产出 ───────────────────────────────────────────────
           它从页面最底部搬到了这里。理由很实在：实测 3 种状态 × 3 种视口共 6 次，

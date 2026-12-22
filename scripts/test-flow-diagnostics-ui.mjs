@@ -59,7 +59,7 @@ function fixture(state = 'needs_input') {
   return { id: 'fixture-run', flowId: 'diagnostic-fixture', flow: { name: '诊断测试' }, graphSnapshot: JSON.stringify(graph), paramsJson: '{"password":"diagnostic-secret"}', trigger: 'manual', mode: 'auto', status: state === 'failed' ? 'failed' : state === 'active' ? 'running' : 'success', queuedAt: now, startedAt: now, finishedAt: now, durationMs: 2000, errorMessage: null, failedNodeId: null, resumeBlockReason: null, nodes };
 }
 
-async function withPage(run, exercise, { width = 1440, height = 900, mode = 'light', editor = false } = {}) {
+async function withPage(run, exercise, { width = 1440, height = 900, mode = 'light', editor = false, allowCancel = false, failRun = false } = {}) {
   const page = await browser.newPage({ viewport: { width, height }, acceptDownloads: true });
   page.setDefaultTimeout(5000);
   await page.addInitScript(value => localStorage.setItem('bcp-console-mode', value), mode);
@@ -79,8 +79,15 @@ async function withPage(run, exercise, { width = 1440, height = 900, mode = 'lig
   });
   const flow = { id: run.flowId, name: '诊断测试', graphJson: JSON.stringify({ ...graph, nodes: graph.nodes.map(node => ({ ...node, label: '当前编辑过的判断' })) }), inputSchema: '[]', outputSchema: null, enabled: true, deletedAt: null, createdAt: now, updatedAt: now };
   await page.route('**/api/**', async route => {
-    if (route.request().method() !== 'GET') return route.fulfill({ status: 403, json: { message: 'Read-only synthetic test' } });
+    if (route.request().method() !== 'GET') {
+      if (allowCancel && route.request().method() === 'POST' && new URL(route.request().url()).pathname === '/api/flow-runs/fixture-run/cancel') {
+        run.status = 'cancelled';
+        return route.fulfill({ json: run });
+      }
+      return route.fulfill({ status: 403, json: { message: 'Read-only synthetic test' } });
+    }
     const path = new URL(route.request().url()).pathname;
+    if (failRun && path === '/api/flow-runs/fixture-run') return route.fulfill({ status: 500, json: { message: '测试加载失败' } });
     const fixtures = { '/api/flow-runs/fixture-run': run, '/api/flow-runs': [run], '/api/flows/diagnostic-fixture': flow, '/api/flows': [flow], '/api/books': [], '/api/schemas': [], '/api/schema-records': [] };
     return route.fulfill(path in fixtures ? { json: fixtures[path] } : { status: 404, json: { message: 'No synthetic fixture' } });
   });
@@ -238,4 +245,69 @@ test('large branch operands are bounded and folded on narrow screens while safe 
     await operands.first().locator(':scope > summary').click();
     assert.equal(await operands.locator('.content-view').count(), 0);
   }, { width: 420, height: 800, editor: true });
+});
+
+test('overview distinguishes active, cancelled, failed and absent business outcomes', async () => {
+  for (const [status, description] of [
+    ['running', '流程仍在执行，业务结果将在产生后显示。'],
+    ['cancelled', '流程已取消，未获得可确认的业务结果。'],
+    ['failed', '流程执行失败，未获得可确认的业务结果。'],
+    ['success', '该流程未提供业务结果，请查看执行过程。'],
+  ]) {
+    const run = fixture();
+    run.status = status;
+    run.graphSnapshot = JSON.stringify({ nodes: [], edges: [] });
+    run.nodes = [];
+    await withPage(run, async page => {
+      const overview = page.getByRole('region', { name: '运行结果概览' });
+      await overview.getByText(description, { exact: true }).waitFor();
+      assert.ok(await overview.getByText('业务结果尚未确定', { exact: true }).count());
+      assert.equal(await page.getByRole('button', { name: '取消运行' }).count(), status === 'running' ? 1 : 0);
+    });
+  }
+});
+
+test('failed node can return to diagnosis and data drawer preserves redaction', async () => {
+  const run = fixture();
+  run.status = 'failed';
+  run.failedNodeId = 'script-preprocess';
+  run.nodes[0].status = 'failed';
+  run.nodes[0].errorMessage = '测试失败';
+  await withPage(run, async page => {
+    await page.locator('.frd-detail-head button').click();
+    await page.getByRole('region', { name: '运行结果与诊断' }).waitFor();
+    const back = page.getByRole('link', { name: '返回流程运行' });
+    assert.match(await back.getAttribute('href'), /flow-runs/);
+    await page.getByRole('button', { name: '查看数据' }).first().click();
+    const drawer = page.getByRole('dialog');
+    await drawer.waitFor();
+    assert.equal((await drawer.innerText()).includes('diagnostic-secret'), false);
+  });
+});
+
+test('overview fits narrow screens in light and dark themes', async () => {
+  for (const mode of ['light', 'dark']) await withPage(fixture('blocked'), async page => {
+    const overview = page.getByRole('region', { name: '运行结果概览' });
+    await overview.getByText('已阻断', { exact: true }).waitFor();
+    assert.ok(await overview.evaluate(element => element.scrollWidth <= element.clientWidth + 1));
+    const box = await overview.boundingBox();
+    assert.ok(box.x >= 0 && box.x + box.width <= 420, JSON.stringify(box));
+  }, { width: 420, height: 800, mode });
+});
+
+
+test('cancel updates active run using a simulated endpoint', async () => {
+  await withPage(fixture('active'), async page => {
+    await page.getByRole('button', { name: '取消运行' }).click();
+    const overview = page.getByRole('region', { name: '运行结果概览' });
+    await overview.getByText('已取消', { exact: true }).waitFor();
+    assert.equal(await page.getByRole('button', { name: '取消运行' }).count(), 0);
+  }, { allowCancel: true });
+});
+
+test('run loading failures show retry instead of a permanent spinner', async () => {
+  await withPage(fixture(), async page => {
+    await page.getByText('数据暂时不可用').waitFor({ timeout: 15000 });
+    assert.ok(await page.getByRole('button', { name: '重新加载数据' }).count());
+  }, { failRun: true });
 });
