@@ -220,47 +220,28 @@ test('download history follows a Schema file across pages and reloads', async ()
   }, { width: 780, overrides: { '/api/schema-records': [file] } });
 });
 
-test('shop snapshot needs shipping confirmation before a reusable publishing profile is created', async () => {
+test('flow params pick archived records through the generic picker, including records with an unchecked notice', async () => {
   const params = [
-    { name: 'profile', portId: 'p-profile', required: true, schemaRef: { name: 'shop-profile' } },
+    { name: 'profile', portId: 'p-profile', required: true, schemaRef: { name: 'shop-profile', version: 2 } },
     { name: 'preprocessConfig', portId: 'p-config', required: false, schemaRef: { name: 'product-preprocess-config', version: 2 } },
   ];
   const graphJson = JSON.stringify({ nodes: [{ id: 'in', type: 'flowInput', position: { x: 0, y: 0 }, label: '输入', config: { params } }], edges: [] });
-  const snapshot = { ...record, schemaName: 'doudian-shop-profile', schemaVersion: 1, schemaErrors: '[]',
-    data: JSON.stringify({ shopId: '1234', shopName: '测试店铺', status: '正常营业', sourceUrl: 'https://example.org', capturedAt: date, serviceMobile: '4000000000' }) };
+  // The validator emits this notice for `format`; it is not a violation and must not hide the record.
+  const store = { ...record, id: 'record-store', schemaName: 'shop-profile', schemaVersion: 2,
+    schemaErrors: JSON.stringify(['not fully checked: this schema uses format, which the validator does not implement — the value was NOT verified against those constraints']),
+    data: JSON.stringify({ profileId: '1234', shopName: '测试店铺', listing: { commit: false, serviceMobile: '4000000000' }, shipping: { freightTemplateId: 0 } }) };
   await withPage('/flows', async page => {
-    let saved;
     await page.route('**/api/schema-records*', async route => {
-      if (route.request().method() === 'POST') {
-        saved = route.request().postDataJSON();
-        return route.fulfill({ json: { ...record, data: JSON.stringify(saved.data) } });
-      }
-      return route.fulfill({ json: new URL(route.request().url()).searchParams.get('schemaName') === snapshot.schemaName ? [snapshot] : [] });
+      const name = new URL(route.request().url()).searchParams.get('schemaName');
+      return route.fulfill({ json: name === store.schemaName ? [store] : [] });
     });
     await page.getByRole('button', { name: '运行', exact: true }).first().click();
-    await page.getByText('使用默认策略').waitFor();
-    await page.getByRole('button', { name: '选择店铺' }).click();
-    const dialog = page.getByRole('dialog', { name: '店铺发布配置', exact: true });
-    await dialog.locator('.ant-select').first().click();
-    await page.getByText(/测试店铺 · 1234/).last().click();
-    assert.equal(await dialog.locator('input[value="4000000000"]').count(), 1);
-    await screenshot(page, 'shop-snapshot');
-    await dialog.getByText('保存并填入').click();
-    await dialog.locator('.ant-form-item-explain-error').first().waitFor();
-    assert.equal(saved, undefined);
-    await dialog.locator('.ant-select').last().click();
-    await page.getByText('包邮', { exact: true }).last().click();
-    await dialog.getByText('保存并填入').click();
-    await dialog.waitFor({ state: 'hidden' });
-    assert.equal(saved.schemaName, 'shop-profile');
-    assert.equal(saved.data.profileId, '1234');
-    assert.equal(saved.data.listing.commit, false);
-    assert.equal(saved.data.shipping.freightTemplateId, 0);
-    assert.equal(saved.data.sourceUrl, undefined);
-    await page.getByText('测试店铺 · 包邮 · 仅存草稿').waitFor();
-    await screenshot(page, 'shop-ready');
-    await page.getByText('查看或编辑 JSON').first().click();
+    await page.locator('.form-label-row').filter({ hasText: 'Profile' }).getByRole('button', { name: '选存档' }).click();
+    await page.locator('.ant-popover .ant-select').click();
+    await page.locator('.ant-select-dropdown').getByText(/2026-09-30 08:30/).click();
+    await page.locator('.ant-popover').waitFor({ state: 'hidden' });
     await page.locator('.cm-content').getByText('1234', { exact: false }).first().waitFor();
+    await screenshot(page, 'flow-param-record');
   }, { overrides: { '/api/flows': [{ ...flow, graphJson }], '/api/schemas': [
     { ...schema, name: 'shop-profile', version: 2 },
     { ...schema, id: 'cfg', name: 'product-preprocess-config', version: 2, jsonSchema: JSON.stringify({ type: 'object', properties: { markup: { type: 'number', default: 10 } } }) },

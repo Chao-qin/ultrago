@@ -260,6 +260,17 @@ try {
     if (screenshots) await page.screenshot({ path: join(screenshots, `${width}-${colorScheme}-experience.png`), fullPage: true, animations: 'disabled' });
     assert.equal(await page.locator('#workbench').isVisible(), true);
     assert.equal(await page.locator('#workbench').isEnabled(), true);
+    // First launch of a returning user: the checklist is hidden while services resume,
+    // and the panel must use the whole workspace instead of a narrow first column.
+    await page.evaluate(() => window.setDesktopFixture({ phase: 'starting', busy: true, setupCompleted: true, browserReady: false, phaseStartedAt: Date.now() }));
+    const resuming = await page.evaluate(() => {
+      const panel = document.querySelector('#environment').getBoundingClientRect();
+      const layout = document.querySelector('.layout').getBoundingClientRect();
+      return { sidebar: document.querySelector('.sidebar').hidden, panel: panel.width, layout: layout.width };
+    });
+    assert.equal(resuming.sidebar, true, '恢复工作台时隐藏步骤清单');
+    assert.ok(resuming.panel >= resuming.layout - 1, `恢复面板应占满宽度，实际 ${resuming.panel}/${resuming.layout}`);
+    await page.evaluate(() => window.setDesktopFixture({ phase: 'ready', busy: false }));
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `${width} ${colorScheme} viewport overflow`);
     assert.deepEqual(errors, []);
     await page.locator('[data-step-target="5"]').click();

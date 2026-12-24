@@ -44,6 +44,20 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Every modal opens centered on both axes. antd places modals at top:100px by
+   default; `margin: auto` inside a flex wrap centers when there is room and
+   falls back to top-aligned scrolling when the dialog is taller than the
+   viewport (unlike align-items:center, which would clip the header). */
+.ant-modal-root .ant-modal-wrap {
+  display: flex;
+}
+.ant-modal-root .ant-modal-wrap::before { display: none; }
+.ant-modal-root .ant-modal {
+  top: 0;
+  margin: auto;
+  padding-bottom: 0;
+}
+
 /* All long dialogs scroll inside the dialog instead of moving the page. */
 .ant-modal .ant-modal-body {
   max-height: calc(100vh - 220px);
