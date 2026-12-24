@@ -430,7 +430,15 @@ function SchemaRecordPicker({
 export function paramInitialValues(schema: ParamSchema, schemaResolver?: (ref: { name: string; version?: number }) => ParamSchemaFragment | null): Record<string, unknown> {
   // Dynamic defaults are intentionally omitted from the form. They are
   // resolved once by the execution boundary with real run/plan identities.
-  return resolveParamDefaults(schema, {}, undefined, schemaResolver);
+  const values = resolveParamDefaults(schema, {}, undefined, schemaResolver);
+  // An optional registry-backed param without an explicit top-level default
+  // keeps its omission visible: the server fills it from the archived record,
+  // and nested schema defaults here would look like a deliberate choice and
+  // shadow that record. The user can still pick a record explicitly.
+  for (const p of schema) {
+    if (p.schemaRef && !p.required && p.default === undefined && p.defaultTemplate === undefined) delete values[p.name];
+  }
+  return values;
 }
 
 /** Render the form items for a schema. `namePrefix` nests the fields under a

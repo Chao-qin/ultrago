@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { NotFoundException } from "@nestjs/common";
 import type { FlowGraph, FlowNode, ParamSchemaFragment, ParamSpec } from "@bcp/shared";
-import { separateShopPolicy, applyPreprocessConfigDefault, FlowsService, validateMaps } from "./flows.service.js";
+import { preferTopLevelSchemaParams, applySchemaRecordDefaults, rejectPlaceholderParams, FlowsService, validateMaps } from "./flows.service.js";
 
 /**
  * Where the derived contracts actually LAND.
@@ -29,21 +29,27 @@ const outputNode = (id: string, label: string, schema: ParamSchemaFragment): Flo
 
 const KEYWORD: ParamSpec = { name: "keyword", required: true };
 
-test("missing preprocessConfig is filled from the selected SchemaRecord payload", () => {
+const configSchema = {
+  type: 'object',
+  properties: {
+    pricing: { type: 'object' },
+    shopProfile: { 'x-bcp-schema-ref': { name: 'shop-profile', version: 2 } },
+  },
+};
+const configResolver = (ref?: { name: string; version?: number }) => ref?.name === 'product-preprocess-config' ? configSchema : null;
+
+test("an omitted optional SchemaRecord-backed parameter is filled from the single record", async () => {
   const specs: ParamSpec[] = [{
     name: "preprocessConfig",
     required: false,
     schemaRef: { name: "product-preprocess-config", version: 2 },
   }];
   const record = { data: JSON.stringify({ configId: "cfg-1", shopProfile: {}, pricing: { markup: 12 } }) };
-
-  assert.deepEqual(
-    applyPreprocessConfigDefault(specs, {}, record),
-    { preprocessConfig: { configId: "cfg-1", shopProfile: {}, pricing: { markup: 12 } } },
-  );
+  const filled = await applySchemaRecordDefaults(specs, {}, async (name) => name === 'product-preprocess-config' ? [record] : []);
+  assert.deepEqual(filled, { preprocessConfig: { configId: "cfg-1", shopProfile: {}, pricing: { markup: 12 } } });
 });
 
-test("an explicit preprocessConfig is never overwritten by the default record", () => {
+test("an explicit value is never overwritten by the default record", async () => {
   const specs: ParamSpec[] = [{
     name: "preprocessConfig",
     required: false,
@@ -51,8 +57,17 @@ test("an explicit preprocessConfig is never overwritten by the default record", 
   }];
   const explicit = { configId: "chosen", shopProfile: {} };
   const record = { data: JSON.stringify({ configId: "fallback", shopProfile: {} }) };
+  assert.deepEqual(await applySchemaRecordDefaults(specs, { preprocessConfig: explicit }, async () => [record]), { preprocessConfig: explicit });
+});
 
-  assert.deepEqual(applyPreprocessConfigDefault(specs, { preprocessConfig: explicit }, record), { preprocessConfig: explicit });
+test("an ambiguous set of records is refused rather than guessed", async () => {
+  const specs: ParamSpec[] = [{ name: "cfg", required: false, schemaRef: { name: "product-preprocess-config", version: 2 } }];
+  await assert.rejects(() => applySchemaRecordDefaults(specs, {}, async () => [{ data: "{}" }, { data: "{}" }]), /存在多条/);
+});
+
+test("a required parameter is not silently filled from a record", async () => {
+  const specs: ParamSpec[] = [{ name: "cfg", required: true, schemaRef: { name: "product-preprocess-config", version: 2 } }];
+  assert.deepEqual(await applySchemaRecordDefaults(specs, {}, async () => [{ data: '{"a":1}' }]), {});
 });
 
 const inputNode = (id: string, label: string): FlowNode => ({
@@ -875,19 +890,24 @@ test("getRun returns nodes in actual execution-time order, not alphabetical", as
   );
 });
 
-test('dual-input flow keeps the chosen shop and only takes strategy from the policy', () => {
+test('a nested property citing the same schema as a top-level parameter yields to the top-level value', () => {
   const specs: ParamSpec[] = [
     { name: 'profile', required: true, schemaRef: { name: 'shop-profile' } },
     { name: 'preprocessConfig', required: false, schemaRef: { name: 'product-preprocess-config', version: 2 } },
   ];
   const profile = { profileId: 'selected' };
   const config = { shopProfile: { profileId: 'other' }, pricing: { markup: 12 } };
-  const explicit = { profile, preprocessConfig: config };
-  const fallback = applyPreprocessConfigDefault(specs, { profile }, { data: JSON.stringify(config) });
-  for (const input of [explicit, fallback]) {
-    assert.deepEqual(separateShopPolicy(specs, input), { profile, preprocessConfig: { pricing: config.pricing } });
-  }
-  assert.deepEqual(separateShopPolicy(specs.slice(1), explicit), explicit);
-  assert.equal(config.shopProfile.profileId, 'other');
-  assert.throws(() => separateShopPolicy(specs, { profile: { profileId: 'TODO-shop-id' } }), /占位/);
+  const out = preferTopLevelSchemaParams(specs, { profile, preprocessConfig: config }, configResolver);
+  assert.deepEqual(out, { profile, preprocessConfig: { pricing: { markup: 12 } } });
+  assert.equal(config.shopProfile.profileId, 'other', 'input object is not mutated');
+  // Without the top-level parameter the nested value is left alone.
+  assert.deepEqual(preferTopLevelSchemaParams(specs.slice(1), { preprocessConfig: config }, configResolver), { preprocessConfig: config });
+  // A nested property with no matching top-level parameter is also left alone.
+  assert.deepEqual(preferTopLevelSchemaParams([specs[1]], { preprocessConfig: { pricing: { markup: 3 } } }, configResolver), { preprocessConfig: { pricing: { markup: 3 } } });
+});
+
+test('placeholder literals in structured parameters are rejected with their path', () => {
+  assert.doesNotThrow(() => rejectPlaceholderParams({ profileId: '123', listing: { serviceMobile: '4000000000' } }, 'profile'));
+  assert.throws(() => rejectPlaceholderParams({ profileId: 'TODO-shop-id' }, 'profile'), /profile\.profileId/);
+  assert.throws(() => rejectPlaceholderParams({ listing: { serviceMobile: ' todo-phone' } }, 'profile'), /profile\.listing\.serviceMobile/);
 });

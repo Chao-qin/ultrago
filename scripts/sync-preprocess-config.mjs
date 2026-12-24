@@ -6,7 +6,7 @@
  * `register-schemas.mjs` 是 BOOTSTRAP：它只在「该 name 一条有效记录都没有」时，用
  * `product-preprocess-config.example.json` 建一条初始记录。所以那份文件改过之后，
  * **已经有记录的机器（任何跑过一段时间的机器）不会更新** —— 配置于是分裂成
- * 「仓库里的一份」和「DB 里的一份」，而运行时只认 DB 那份（`applyPreprocessConfigDefault`
+ * 「仓库里的一份」和「DB 里的一份」，而运行时只认 DB 那份（`applySchemaRecordDefaults`
  * 按 (schemaName, schemaVersion) 精确查）。本脚本补的就是这个缺口。
  *
  * 语义与两个 flow 的 sync 脚本一致：**仓库文件是权威源，跑一次就把它对齐进 DB**，幂等。

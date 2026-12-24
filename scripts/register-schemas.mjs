@@ -186,7 +186,7 @@ const DEFAULT_SCHEMA_RECORDS = [
     // 版本必须与上面 SCHEMAS 里的那一行一致：flows.service.ts 是按
     // (schemaName, schemaVersion) 精确匹配这条记录来实现"省略参数就填默认策略"的，
     // 版本对不上等同于"没有记录"，运行会静默回落到 Python 的内置策略 —— 正是
-    // applyPreprocessConfigDefault 注释里要避免的那件事。
+    // applySchemaRecordDefaults 注释里要避免的那件事。
     schemaVersion: 2,
     file: ".claude/skills/product-preprocess/product-preprocess-config.example.json",
   },
