@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { NotFoundException } from "@nestjs/common";
 import type { FlowGraph, FlowNode, ParamSchemaFragment, ParamSpec } from "@bcp/shared";
-import { applyPreprocessConfigDefault, FlowsService, validateMaps } from "./flows.service.js";
+import { separateShopPolicy, applyPreprocessConfigDefault, FlowsService, validateMaps } from "./flows.service.js";
 
 /**
  * Where the derived contracts actually LAND.
@@ -873,4 +873,21 @@ test("getRun returns nodes in actual execution-time order, not alphabetical", as
     ["flow-input", "book-capture", "script-preprocess", "deliver"],
     "execution timeline must reflect actual start time, with pending rows last",
   );
+});
+
+test('dual-input flow keeps the chosen shop and only takes strategy from the policy', () => {
+  const specs: ParamSpec[] = [
+    { name: 'profile', required: true, schemaRef: { name: 'shop-profile' } },
+    { name: 'preprocessConfig', required: false, schemaRef: { name: 'product-preprocess-config', version: 2 } },
+  ];
+  const profile = { profileId: 'selected' };
+  const config = { shopProfile: { profileId: 'other' }, pricing: { markup: 12 } };
+  const explicit = { profile, preprocessConfig: config };
+  const fallback = applyPreprocessConfigDefault(specs, { profile }, { data: JSON.stringify(config) });
+  for (const input of [explicit, fallback]) {
+    assert.deepEqual(separateShopPolicy(specs, input), { profile, preprocessConfig: { pricing: config.pricing } });
+  }
+  assert.deepEqual(separateShopPolicy(specs.slice(1), explicit), explicit);
+  assert.equal(config.shopProfile.profileId, 'other');
+  assert.throws(() => separateShopPolicy(specs, { profile: { profileId: 'TODO-shop-id' } }), /占位/);
 });

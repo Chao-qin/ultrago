@@ -30,9 +30,11 @@ Flow 使用 `scripts/preprocess_wrapper.py`，从 stdin 接收 JSON，从 stdout
 Console 的 flow 只继承 PATH/HOME 等系统变量，不继承 `.env`，所以流程里要换模型
 只能传 `model` 入参；终端直跑时用环境变量即可。
 
-`raw` 必须传完整采集对象。店铺配置应选现有 `shop-profile` 记录；也可以选择包含
-`shopProfile` 的 `product-preprocess-config@1` SchemaRecord，由该记录同时决定店铺字段
-和预处理策略。编辑或新建 SchemaRecord 即可改变后续运行，不需要修改 Python。`category`
+`raw` 必须传完整采集对象。运行 `doudian-shopprofile` 后，在「选择店铺」中选择
+`doudian-shop-profile@1` 快照，确认客服电话和运费，保存为 `shop-profile@2`。
+组合发布流程的 `profile` 决定店铺，`product-preprocess-config@2` 只提供定价、文案、
+库存和图片策略。旧策略里的店铺可以单独选用。仅接收策略的独立流程仍支持内嵌
+`shopProfile`。`category`
 可省略，或指定 `{ "kind": "fixed", "leafId": 123 }`；固定类目仍需通过商品适配检查。
 
 | 输出 | 内容 |

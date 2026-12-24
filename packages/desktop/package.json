@@ -54,6 +54,8 @@
       { "from": "build/app-icon.png", "to": "branding/app-icon.png" },
       { "from": "templates", "to": "templates" },
       { "from": "../../resource/playbooks/baidu-hot-search.json", "to": "templates/baidu-hot-search.json" },
+      { "from": "../../resource/playbooks/doudian-shopprofile.json", "to": "templates/doudian-shopprofile.json" },
+      { "from": "../../.claude/skills/product-preprocess", "to": "contracts", "filter": ["doudian-shop-profile.schema.json", "shop-profile.schema.json", "product-preprocess-config.schema.json"] },
       { "from": "../../resource/playbooks/1688-offer-snatch.json", "to": "templates/1688-offer-snatch.json" },
       { "from": "../../.claude/skills/product-preprocess/raw-1688-offer.schema.json", "to": "contracts/raw-1688-offer@2.json" }
     ],

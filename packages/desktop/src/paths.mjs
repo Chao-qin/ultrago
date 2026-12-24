@@ -40,6 +40,7 @@ export function applicationPaths(userData, resources, packaged, platform = proce
     schema: packaged ? join(root, 'prisma/schema.prisma') : join(root, '../console/prisma/schema.prisma'),
     templates: join(root, 'templates'),
     library: packaged ? join(root, 'templates') : join(root, '../../resource/playbooks'),
+    shopContracts: packaged ? join(root, 'contracts') : join(root, '../../.claude/skills/product-preprocess'),
     rawOfferSchema: packaged ? join(root, 'contracts/raw-1688-offer@2.json') : join(root, '../../.claude/skills/product-preprocess/raw-1688-offer.schema.json'),
     ...nativeLayout(platform, arch, packaged, root),
     entries: {

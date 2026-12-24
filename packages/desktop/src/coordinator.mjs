@@ -1,3 +1,4 @@
+import { installShopBook, shopContracts } from './shop-book.mjs';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { mkdir, readFile, readdir, writeFile, rename, access, cp, copyFile, rm } from 'node:fs/promises';
@@ -327,6 +328,7 @@ export class Coordinator extends EventEmitter {
       await cp(this.paths.templates, join(this.paths.userData, 'resource/playbooks'), { recursive: true, force: false, errorOnExist: false });
       const validDemo = await upgradeBundledDemo(join(this.paths.templates, 'desktop-readonly-demo.json'), join(this.paths.userData, 'resource/playbooks/desktop-readonly-demo.json'));
       if (!validDemo) this.recordLog({ service: 'desktop', text: '用户目录中的示例模板不是有效 JSON，已保留原文件并跳过升级；首次只读体验仍使用随包模板。' });
+      if (this.paths.shopContracts) await installShopBook(this.paths.library, join(this.paths.userData, 'resource/playbooks'));
       for (const name of DESKTOP_BOOK_NAMES) {
         const destination = join(this.paths.userData, 'resource/playbooks', `${name}.json`);
         try { await copyFile(join(this.paths.library, `${name}.json`), destination, constants.COPYFILE_EXCL); }
@@ -348,6 +350,13 @@ export class Coordinator extends EventEmitter {
       this.update('registering', '服务已启动，正在检查内置示例模板…');
       for (const schema of await desktopBookSchemas(this.paths.library, this.paths.rawOfferSchema)) await this.api('/api/schemas', { method: 'POST', body: JSON.stringify(schema) });
       await this.api('/api/schemas', { method: 'POST', body: JSON.stringify({ name: 'desktop-readonly-demo-output', kind: 'book_output', version: 1, jsonSchema: { type: 'object' }, source: 'desktop-bundled' }) });
+      if (this.paths.shopContracts) {
+        const registered = await this.api('/api/schemas?includeInactive=true&includeDeleted=true');
+        for (const schema of await shopContracts(this.paths.shopContracts)) {
+          if (registered.some(row => row.name === schema.name && row.version === schema.version)) continue;
+          await this.api('/api/schemas', { method: 'POST', body: JSON.stringify({ ...schema, source: 'desktop-bundled' }) });
+        }
+      }
       await this.api('/api/books/rescan', { method: 'POST', body: '{}' });
       // A service that failed meanwhile has already reported the root cause and stopped the group.
       if (this.failures === failures) this.update('ready', '工作台已启动，请安装扩展并确认要使用的浏览器。');

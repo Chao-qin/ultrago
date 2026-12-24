@@ -22,6 +22,23 @@ export interface UpsertFlowInput {
 
 const PREPROCESS_CONFIG_SCHEMA = { name: "product-preprocess-config", version: 2 } as const;
 
+// Dual-input flows have one shop authority. Do not let an archived policy
+// silently replace the selected store. Policy-only flows keep the legacy shape.
+export function separateShopPolicy(specs: ParamSpec[], params: ParamMap): ParamMap {
+  if (!specs.some(p => p.name === 'profile' && p.schemaRef?.name === 'shop-profile')
+    || !specs.some(p => p.name === 'preprocessConfig' && p.schemaRef?.name === PREPROCESS_CONFIG_SCHEMA.name
+      && p.schemaRef.version === PREPROCESS_CONFIG_SCHEMA.version)) return params;
+  const profile = params.profile as { profileId?: unknown; listing?: { serviceMobile?: unknown } } | undefined;
+  if (!profile) return params;
+  if ([profile.profileId, profile.listing?.serviceMobile].some(v => typeof v === 'string' && /^TODO/i.test(v.trim()))) {
+    throw new BadRequestException('请补全店铺配置中的店铺标识和客服电话，不能使用示例占位值。');
+  }
+  const policy = params.preprocessConfig;
+  if (!policy || typeof policy !== 'object' || Array.isArray(policy) || !('shopProfile' in policy)) return params;
+  const { shopProfile: _embedded, ...strategy } = policy;
+  return { ...params, preprocessConfig: strategy };
+}
+
 /** Fill the product preprocessing policy only when the caller omitted it.
  * Explicit trigger values always win; the record is merely the flow's stable
  * default so a run cannot silently fall back to Python's legacy policy. */
@@ -587,13 +604,14 @@ export class FlowsService {
       effectiveParams = applyPreprocessConfigDefault(specs, params, records[0] ?? null);
     }
     const resolver = await this.paramResolver(specs);
-    const resolved = normalizeParams(specs, resolveParamDefaults(specs, effectiveParams, {
+    const normalized = normalizeParams(specs, resolveParamDefaults(specs, effectiveParams, {
       bookName: flow.name,
       runId,
       planId: `flow_${runId}`,
       uuid: randomUUID(),
-     }, resolver), resolver);
-     const problems = validateParams(specs, resolved, resolver);
+    }, resolver), resolver);
+    const resolved = separateShopPolicy(specs, normalized);
+    const problems = validateParams(specs, resolved, resolver);
     if (problems.length > 0) throw new BadRequestException(problems.join("; "));
 
     try {

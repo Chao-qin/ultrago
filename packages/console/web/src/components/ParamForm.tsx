@@ -7,6 +7,7 @@ import type { DefaultOptionType } from "antd/es/select";
 import type { ParamSchema } from "../lib/types";
 import type { AttachmentParamShape, ParamSchemaFragment } from "@bcp/shared";
 import { attachmentParamShape, resolveParamDefaults, resolveParamSchema, validateParams } from "@bcp/shared";
+import { PublishingInput, ShopProfilePicker } from "./ShopProfilePicker";
 import { AttachmentField } from "./AttachmentField";
 import { BcpSelect } from "./BcpSelect";
 import { EnumValueInput, JsonValueInput } from './typed-value-input';
@@ -314,7 +315,9 @@ type PickerOptions = DefaultOptionType[];
 function SchemaRecordPicker({
   citation,
   fieldPath,
+  strategyOnly,
 }: {
+  strategyOnly?: boolean;
   citation?: SchemaCitationInput;
   fieldPath: (string | number)[];
 }): JSX.Element {
@@ -325,7 +328,8 @@ function SchemaRecordPicker({
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const load = () => {
-    if (rows || loading) return;
+    if (loading) return;
+    setLoadError(null);
     setLoading(true);
     api
       .listSchemaRecords(citation ? { schemaName: citation.name } : {})
@@ -386,7 +390,11 @@ function SchemaRecordPicker({
               const parsed = parseRecordData(row);
               // Stored directly as the parsed object — see the component
               // comment for why this bypasses the event round-trip.
-              form.setFieldValue(fieldPath, parsed.ok ? parsed.value : row.data);
+              const value = parsed.ok ? parsed.value : row.data;
+              if (strategyOnly && value && typeof value === 'object' && 'shopProfile' in value) {
+                const { shopProfile: _embedded, ...strategy } = value;
+                form.setFieldValue(fieldPath, strategy);
+              } else form.setFieldValue(fieldPath, value);
               setOpen(false);
             }}
             options={options}
@@ -429,7 +437,15 @@ function SchemaRecordPicker({
 export function paramInitialValues(schema: ParamSchema, schemaResolver?: (ref: { name: string; version?: number }) => ParamSchemaFragment | null): Record<string, unknown> {
   // Dynamic defaults are intentionally omitted from the form. They are
   // resolved once by the execution boundary with real run/plan identities.
-  return resolveParamDefaults(schema, {}, undefined, schemaResolver);
+  const values = resolveParamDefaults(schema, {}, undefined, schemaResolver);
+  // Nested pricing defaults are not a user's choice of policy. Keep omission
+  // visible to the server so it can load the saved strategy (or report ambiguity).
+  if (schema.some(p => p.name === 'profile' && p.schemaRef?.name === 'shop-profile')
+    && schema.some(p => p.name === 'preprocessConfig' && p.schemaRef?.name === 'product-preprocess-config'
+      && p.schemaRef.version === 2 && !p.required && p.default === undefined)) {
+    delete values.preprocessConfig;
+  }
+  return values;
 }
 
 /** Render the form items for a schema. `namePrefix` nests the fields under a
@@ -465,6 +481,9 @@ export function ParamFields({ schema, namePrefix = [], excludeNames = [], schema
             ? p.schemaRef
             : undefined;
         const withPicker = json;
+        const shop = citation?.name === 'shop-profile' && (citation.version === undefined || citation.version === 2);
+        const strategy = p.name === 'preprocessConfig' && citation?.name === 'product-preprocess-config' && citation.version === 2
+          && schema.some(field => field.name === 'profile' && field.schemaRef?.name === 'shop-profile');
         const desc = p.description ?? (s as JsSchema & { description?: string }).description;
         return (
           <Form.Item
@@ -482,25 +501,27 @@ export function ParamFields({ schema, namePrefix = [], excludeNames = [], schema
                   style={{ display: "flex", width: "100%", alignItems: "center", justifyContent: "space-between", gap: 8 }}
                 >
                   <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                    {labelFor(p.name)}
+                    {shop ? "店铺发布配置" : strategy ? "预处理策略" : labelFor(p.name)}
                     {desc && (
                       <Tooltip title={desc}>
                         <QuestionCircleOutlined style={{ color: "var(--c-ink-3)", fontSize: 13 }} />
                       </Tooltip>
                     )}
                   </span>
-                  <SchemaRecordPicker citation={citation} fieldPath={[...namePrefix, p.name]} />
+                  {shop ? <ShopProfilePicker version={citation.version} fieldPath={[...namePrefix, p.name]} />
+                    : <SchemaRecordPicker citation={citation} fieldPath={[...namePrefix, p.name]} strategyOnly={strategy} />}
                 </span>
               ) : (
                 labelFor(p.name)
               )
             }
+            extra={strategy ? '定价、文案、库存和图片处理。店铺信息以上方配置为准。' : undefined}
             tooltip={withPicker ? undefined : desc}
             required={p.required}
             rules={rulesFor(p, schemaResolver)}
             valuePropName={s.type === 'boolean' && !s.enum?.length ? 'checked' : 'value'}
           >
-            {controlFor(effective, attachment, s)}
+            {shop || strategy ? <PublishingInput strategy={strategy} /> : controlFor(effective, attachment, s)}
           </Form.Item>
         );
       })}
