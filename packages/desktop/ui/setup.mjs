@@ -341,20 +341,19 @@ async function openExtensionInstaller(assist) {
   status.textContent = '';
   try {
     if (!bridge) throw new Error('此页面需要在 Electron 客户端内打开。');
-    await bridge.action('openExtensionInstaller', assist ? 'picker' : 'drag');
+    if (assist) status.textContent = '正在打开扩展页，请保持 Chrome 在前台…';
+    const result = await bridge.action('openExtensionInstaller', assist ? 'picker' : 'drag');
     if (!assist) {
       if (!current.browserReady) status.textContent = '等待扩展连接…若 Chrome 提示选择用户，请选常用用户。';
       return;
     }
-    status.textContent = '若提示选择用户，请先选择。请在 25 秒内到 chrome://extensions/ 点“加载已解压的扩展程序”。';
-    const result = await bridge.action('assistExtensionPicker');
     if (result === 'positioned') status.textContent = onMac
       ? '已在 Mac 文件选择器定位扩展目录，请核对后点“选择”。'
       : '已填入扩展目录，请核对后点“选择文件夹”。';
     else if (result === 'permission') status.textContent = '请在 macOS「隐私与安全性」中允许 UltraGo 使用辅助功能和自动化，再重试。也可在选择窗口按 ⌘⇧G 粘贴目录。';
     else status.textContent = onMac
-      ? '未能自动定位。请在 Chrome 的选目录窗口按 ⌘⇧G，粘贴已复制的目录，回车后点“选择”。'
-      : '未能填入目录。请将已复制的路径粘贴到选目录窗口，再点“选择文件夹”。';
+      ? '请开启开发者模式，点「加载已解压的扩展程序」，按 ⌘⇧G，粘贴已复制的目录，回车后点“选择”。'
+      : '请开启开发者模式，点「加载已解压的扩展程序」，将已复制的路径粘贴到选目录窗口，再点“选择文件夹”。';
   } catch (error) {
     status.textContent = `无法完成引导：${error.message} 可仅复制目录，再手动打开 chrome://extensions。`;
   } finally {

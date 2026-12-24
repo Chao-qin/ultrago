@@ -68,3 +68,30 @@ test('Windows navigation passes guide and Chrome identity outside the script', a
   assert.ok(!script.includes('*chrome-install.html'));
   assert.ok(!script.includes(chrome));
 });
+
+test('assistance uses only the tab returned by Chrome and never runs after failed navigation', async () => {
+  const { navigateGuide } = await import('../src/chrome-navigation.mjs');
+  for (const id of ['', '471']) {
+    const calls = [];
+    const result = await navigateGuide({ title: 'guide', url: 'file:///guide', assist: true }, '/chrome', 'darwin', async (_, args) => {
+      calls.push(args);
+      return { stdout: calls.length === 1 ? id : 'opened\n' };
+    });
+    assert.equal(result, id ? 'opened' : 'manual');
+    assert.equal(calls.length, id ? 2 : 1);
+    if (id) assert.equal(calls[1].at(-1), id);
+  }
+});
+
+test('Windows manual and drag launches never toggle developer mode', async () => {
+  const { navigateGuide } = await import('../src/chrome-navigation.mjs');
+  for (const assist of [false, true]) {
+    const result = await navigateGuide({ title: 'guide', url: 'file:///guide', assist }, 'chrome.exe', 'win32', async (_, args) => {
+      const script = Buffer.from(args.at(-1), 'base64').toString('utf16le');
+      assert.equal(script.includes('$pattern.Toggle()'), assist);
+      assert.equal(script.includes('InvokePattern'), assist);
+      return { stdout: assist ? 'opened\r\n' : '' };
+    }, 'C:\\Windows');
+    assert.equal(result, assist ? 'opened' : 'manual');
+  }
+});

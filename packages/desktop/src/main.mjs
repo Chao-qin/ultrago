@@ -209,17 +209,16 @@ else {
               resolve();
             });
           });
-          // The local guide remains usable if OS automation is denied.
+          if (mode !== 'drag') clipboard.writeText(folder);
+          if (mode === 'picker') {
+            const result = await navigateGuide({ ...guide, assist: true }, executable)
+              .catch(error => /-1743|-25211/.test(error.stderr ?? '') ? 'permission' : 'manual');
+            if (result !== 'opened') return result;
+            return mac ? positionMacExtensionPicker(folder)
+              : positionWindowsExtensionPicker(folder, executable, process.env.SystemRoot);
+          }
           void navigateGuide(guide, executable).catch(() => {});
           if (mode === 'drag') await showExtensionDrag(folder, iconPath, coordinator, window);
-          else clipboard.writeText(folder);
-        },
-        assistExtensionPicker: async () => {
-          const folder = await coordinator.extensionForChrome();
-          if (mac) return positionMacExtensionPicker(folder);
-          const chrome = process.platform === 'win32' && chromeExecutable(process.env);
-          if (!chrome) return 'manual';
-          return positionWindowsExtensionPicker(folder, chrome, process.env.SystemRoot);
         },
         extensions: () => shell.openExternal('https://support.google.com/chrome_webstore/answer/2664769?hl=zh-Hans'),
         chromeDownload: () => shell.openExternal('https://www.google.com/chrome/'),

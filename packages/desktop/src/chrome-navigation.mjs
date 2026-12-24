@@ -1,3 +1,5 @@
+import { run as macControls } from './mac-extension-controls.mjs';
+import { windowsControls } from './windows-extension-controls.mjs';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
@@ -34,8 +36,9 @@ export const macScript = `on run argv
         if (count of windows) > 0 then
           set targetTab to active tab of front window
           if title of targetTab is expectedTitle and URL of targetTab is expectedURL then
+            set targetId to id of targetTab
             set URL of targetTab to "chrome://extensions/"
-            return
+            return targetId
           end if
         end if
       end tell
@@ -75,18 +78,25 @@ for ($i = 0; $i -lt 60; $i++) {
     $value.SetValue('chrome://extensions/')
     if ((IsGuide) -and $edit.Current.HasKeyboardFocus -and $value.Current.Value -eq 'chrome://extensions/') {
         [Windows.Forms.SendKeys]::SendWait('{ENTER}')
+        # ASSIST_CONTROLS
     }
     return
 }`;
 
-export async function navigateGuide({ title, url }, executable, platform = process.platform, run = execute, systemRoot = process.env.SystemRoot) {
+export async function navigateGuide({ title, url, assist = false }, executable, platform = process.platform, run = execute, systemRoot = process.env.SystemRoot) {
   const options = { timeout: 16000, windowsHide: true };
   if (platform === 'darwin') {
-    await run('/usr/bin/osascript', ['-e', macScript, title, url], options);
+    const result = await run('/usr/bin/osascript', ['-e', macScript, title, url], options);
+    const tabId = result?.stdout?.trim();
+    if (!assist || !/^\d+$/.test(tabId)) return 'manual';
+    const controls = await run('/usr/bin/osascript', ['-l', 'JavaScript', '-e', macControls.toString(), tabId], options);
+    return controls.stdout.trim();
   } else if (platform === 'win32' && systemRoot) {
     const shell = win32.join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-    await run(shell, ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(windowsScript, 'utf16le').toString('base64')], {
+    const script = windowsScript.replace('# ASSIST_CONTROLS', () => assist ? windowsControls : '');
+    const result = await run(shell, ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], {
       ...options, env: { ...process.env, UG_TITLE: title, UG_URL: url, UG_CHROME: executable },
     });
+    return result?.stdout?.trim() === 'opened' ? 'opened' : 'manual';
   }
 }
