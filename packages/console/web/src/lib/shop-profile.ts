@@ -1,3 +1,4 @@
+import { getValue } from './record-editor-model';
 import type { SchemaRecordRow } from './types';
 import { parseRecordData, recordVerdict } from './schema-record-options';
 
@@ -24,4 +25,16 @@ export function shopProfile(fields: ShopFields) {
     listing: { productType: 0, reduceType: 1, commit: false, serviceMobile, startSaleType: 1, pickupMethod: '0' },
     shipping: { freightTemplateId, presellType: 0, deliveryDelayDay: 2 },
   };
+}
+
+export function savedShopLabel(data: unknown) {
+  const id = getValue(data, ['profileId']);
+  const phone = getValue(data, ['listing', 'serviceMobile']);
+  const freight = getValue(data, ['shipping', 'freightTemplateId']);
+  const commit = getValue(data, ['listing', 'commit']);
+  const name = getValue(data, ['shopName']);
+  if ([id, phone].some(v => typeof v !== 'string' || !v.trim() || /^TODO/i.test(v.trim()))
+    || typeof freight !== 'number' || !Number.isSafeInteger(freight) || freight < 0 || typeof commit !== 'boolean') return;
+  return [typeof name === 'string' && name ? name : null, id, freight === 0 ? '包邮' : `运费模板 ${freight}`,
+    commit ? '保存并提审' : '仅存草稿'].filter(Boolean).join(' · ');
 }

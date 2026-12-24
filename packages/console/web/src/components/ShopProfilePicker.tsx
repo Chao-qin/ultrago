@@ -1,46 +1,37 @@
-import { Alert, Button, Form, Input, InputNumber, Modal, Select, Typography } from 'antd';
+import { Alert, Button, Form, Input, Modal, Select, Typography } from 'antd';
 import { DatabaseOutlined } from '@ant-design/icons';
 import { useState } from 'react';
 import { JsonValueInput } from './typed-value-input';
 import { getValue } from '../lib/record-editor-model';
 import { api } from '../lib/api';
 import { parseRecordData, recordVerdict } from '../lib/schema-record-options';
-import { shopProfile, snapshotFields, type ShopFields } from '../lib/shop-profile';
+import { savedShopLabel, shopProfile, snapshotFields, type ShopFields } from '../lib/shop-profile';
 
 type Choice = { id: string; label: string; data?: object; fields?: ReturnType<typeof snapshotFields> };
 
 async function loadChoices(version?: number) {
   const [profiles, snapshots, policies] = await Promise.all(['shop-profile', 'doudian-shop-profile', 'product-preprocess-config'].map(schemaName => api.listSchemaRecords({ schemaName })));
   const choices: Choice[] = [];
-  for (const row of profiles) {
-    if ((version && row.schemaVersion !== version) || recordVerdict(row) === 'violated') continue;
+  for (const row of [...profiles, ...policies]) {
+    const legacy = row.schemaName === 'product-preprocess-config';
+    if ((!legacy && version && row.schemaVersion !== version) || recordVerdict(row) === 'violated') continue;
     const parsed = parseRecordData(row);
-    if (!parsed.ok || !parsed.value || typeof parsed.value !== 'object') continue;
-    const data = parsed.value as Record<string, unknown>;
-    if (typeof data.profileId !== 'string' || /^TODO/i.test(data.profileId)) continue;
-    choices.push({ id: row.id, label: `${data.shopName || data.profileId} · ${data.profileId} · ${row.createdAt.slice(0, 10)}`, data });
-  }
-  // Older installations may only have a shop embedded in a policy.
-  for (const row of policies) {
-    const parsed = parseRecordData(row);
-    if (!parsed.ok || recordVerdict(row) === 'violated') continue;
-    const data = getValue(parsed.value, ['shopProfile']);
-    const id = getValue(data, ['profileId']);
-    const phone = getValue(data, ['listing', 'serviceMobile']);
-    if (!data || typeof data !== 'object' || typeof id !== 'string' || typeof phone !== 'string'
-      || !id.trim() || !phone.trim() || /^TODO/i.test(id.trim()) || /^TODO/i.test(phone.trim())) continue;
-    choices.push({ id: row.id, label: `${getValue(data, ['shopName']) || id} · ${id} · 来自旧策略`, data });
+    if (!parsed.ok) continue;
+    const data = legacy ? getValue(parsed.value, ['shopProfile']) : parsed.value;
+    const label = savedShopLabel(data);
+    if (!label || !data || typeof data !== 'object') continue;
+    choices.push({ id: row.id, label: `${label} · ${legacy ? '旧策略 · ' : ''}#${row.id.slice(-6)}`, data });
   }
   for (const row of snapshots) {
     const fields = snapshotFields(row);
-    if (fields) choices.push({ id: row.id, label: `${fields.shopName} · ${fields.profileId} · ${new Date(row.createdAt).toLocaleString()}`, fields });
+    if (fields) choices.push({ id: row.id, label: `${fields.shopName} · ${fields.profileId} · ${new Date(row.createdAt).toLocaleString('zh-CN')}`, fields });
   }
   return choices;
 }
 
 export function ShopProfilePicker({ fieldPath, version }: { fieldPath: (string | number)[]; version?: number }) {
   const parent = Form.useFormInstance();
-  const [form] = Form.useForm<ShopFields & { shipping: 'free' | 'template' }>();
+  const [form] = Form.useForm<Omit<ShopFields, 'freightTemplateId'> & { freightTemplateId: string; shipping: 'free' | 'template' }>();
   const [open, setOpen] = useState(false);
   const [choices, setChoices] = useState<Choice[]>([]);
   const [selected, setSelected] = useState<string>();
@@ -73,8 +64,8 @@ export function ShopProfilePicker({ fieldPath, version }: { fieldPath: (string |
     setError('');
     try {
       const values = await form.validateFields();
-      if (values.shipping === 'template' && !(values.freightTemplateId > 0)) throw new Error('请填写大于 0 的运费模板 ID');
-      const data = shopProfile({ ...values, freightTemplateId: values.shipping === 'free' ? 0 : values.freightTemplateId });
+      if (values.shipping === 'template' && !/^[1-9]\d*$/.test(values.freightTemplateId)) throw new Error('请填写大于 0 的运费模板 ID');
+      const data = shopProfile({ ...values, freightTemplateId: values.shipping === 'free' ? 0 : Number(values.freightTemplateId) });
       await api.createSchemaRecord({ schemaName: 'shop-profile', schemaVersion: 2, data });
       parent.setFieldValue(fieldPath, data);
       setOpen(false);
@@ -103,6 +94,8 @@ export function ShopProfilePicker({ fieldPath, version }: { fieldPath: (string |
               { value: 'manual', label: '手动新建店铺配置' },
             ]} />
         </Form.Item>
+        {choice?.data && <Alert type={getValue(choice.data, ['listing', 'commit']) === true ? 'warning' : 'info'}
+          showIcon message={choice.label} />}
         {creating && <>
           <Form.Item name="profileId" label="店铺 ID" rules={[{ required: true, whitespace: true }]}><Input readOnly={!!choice?.fields} /></Form.Item>
           <Form.Item name="shopName" label="店铺名称" rules={[{ required: true, whitespace: true }]}><Input /></Form.Item>
@@ -112,7 +105,7 @@ export function ShopProfilePicker({ fieldPath, version }: { fieldPath: (string |
           </Form.Item>
           <Form.Item noStyle shouldUpdate>{() => form.getFieldValue('shipping') === 'template' &&
             <Form.Item name="freightTemplateId" label="运费模板 ID" rules={[{ required: true }]}>
-              <InputNumber min={1} precision={0} style={{ width: '100%' }} />
+              <Input inputMode="numeric" />
             </Form.Item>}
           </Form.Item>
           <Typography.Text type="secondary">普通商品，48 小时发货，仅保存草稿。填入后可调整。</Typography.Text>
