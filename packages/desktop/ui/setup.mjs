@@ -336,7 +336,7 @@ async function openExtensionInstaller(assist) {
   try {
     if (!bridge) throw new Error('此页面需要在 Electron 客户端内打开。');
     await bridge.action('openExtensionInstaller');
-    status.textContent = '已请求打开 Chrome，扩展目录已复制。';
+    status.textContent = '已请求打开 Chrome，扩展目录已复制。若旧条目仍报路径错误，请先移除旧条目，再加载这个目录。';
     if (!assist) return;
     status.textContent = '正在等待 Chrome 的扩展目录选择窗口，请在 25 秒内点“加载已解压的扩展程序”。';
     const result = await bridge.action('assistExtensionPicker');

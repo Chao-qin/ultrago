@@ -10,6 +10,7 @@ import { cleanEnvironment, selectedBrowser } from './runtime-state.mjs';
 import { stripVTControlCharacters } from 'node:util';
 import { constants } from 'node:fs';
 import { DESKTOP_BOOK_NAMES, desktopBookSchemas } from '@bcp/backend/dist/desktop-books.js';
+import { installExtension } from './extension-installation.mjs';
 import { registerNativeHost } from './native-registration.mjs';
 import { createAgentConnections } from './agent-connections.mjs';
 import { LOCAL_MODEL, detectOllama, pullModel, startOllama } from './local-model.mjs';
@@ -48,7 +49,7 @@ export async function upgradeBundledDemo(source, destination) {
 }
 
 export class Coordinator extends EventEmitter {
-  constructor({ paths, fork, forkJob, safeStorage, registerBridge = () => registerNativeHost(paths), readMigrations = appliedMigrations, openConnections, ollama = { detect: detectOllama, start: startOllama, pull: pullModel } }) {
+  constructor({ paths, fork, forkJob, safeStorage, registerBridge = () => registerNativeHost({ ...paths, extension: paths.installedExtension ?? paths.extension }, { persistHost: !!paths.installedExtension }), readMigrations = appliedMigrations, openConnections, ollama = { detect: detectOllama, start: startOllama, pull: pullModel } }) {
     super();
     Object.assign(this, { paths, fork, forkJob, safeStorage, registerBridge, readMigrations, openConnections, ollama });
     this.localModel = { checked: false, installed: false, running: false, hasModel: false, version: '', pull: null };
@@ -91,10 +92,21 @@ export class Coordinator extends EventEmitter {
     catch (error) { if (error.code !== 'ENOENT') throw new Error('用户配置无法读取，请检查数据目录。'); }
     // Lets an already-loaded unpacked extension notice that this client shipped a different build.
     if (this.paths.extension) {
-      try { this.extensionVersion = JSON.parse(await readFile(join(this.paths.extension, 'manifest.json'), 'utf8')).version; }
-      catch (error) { this.recordLog({ service: 'desktop', text: `随包扩展版本读取失败，升级后需在 chrome://extensions 手动重新加载：${error.message}` }); }
+      try {
+        if (this.paths.installedExtension) await this.extensionForChrome();
+        else this.extensionVersion = JSON.parse(await readFile(join(this.paths.extension, 'manifest.json'), 'utf8')).version;
+      }
+      catch (error) { this.recordLog({ service: 'desktop', text: `随包扩展无法复制到浏览器连接目录：${error.message}` }); }
     }
     await this.openIngress();
+  }
+
+  async extensionForChrome() {
+    if (!this.paths.installedExtension) return this.paths.extension;
+    this.extensionInstall ??= installExtension(this.paths.extension, this.paths.installedExtension)
+      .then((version) => { this.extensionVersion = version; return this.paths.installedExtension; })
+      .finally(() => { this.extensionInstall = undefined; });
+    return this.extensionInstall;
   }
 
   async openIngress() {
@@ -219,6 +231,7 @@ export class Coordinator extends EventEmitter {
     this.bridgeBusy = true;
     this.emit('change');
     try {
+      if (this.paths.installedExtension) await this.extensionForChrome();
       await this.registerBridge();
       this.bridgeReady = true;
       this.recordLog({ service: 'desktop', text: '浏览器连接组件已自动注册。' });

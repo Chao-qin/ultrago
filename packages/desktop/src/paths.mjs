@@ -34,6 +34,7 @@ export function applicationPaths(userData, resources, packaged, platform = proce
   return {
     userData, db: join(userData, 'resource', 'db', 'console.db'),
     settings: join(userData, 'settings.json'), descriptor: join(userData, 'runtime.json'),
+    installedExtension: join(userData, 'browser-bridge', 'extension'),
     extension: packaged ? join(root, 'extension') : join(root, '../extension/.output/chrome-mv3'),
     web: packaged ? join(root, 'console-web') : join(root, '../console/dist-web'),
     schema: packaged ? join(root, 'prisma/schema.prisma') : join(root, '../console/prisma/schema.prisma'),

@@ -24,5 +24,5 @@ test('the primary installer opens Chrome and retains directory fallbacks', () =>
   assert.match(ui, /\$\('extension-copy'\)\.addEventListener\('click'/, '复制按钮没有接线');
   assert.ok(actions.has('openExtensionInstaller'), '客户端没有实现 openExtensionInstaller');
   assert.ok(actions.has('copyExtensionFolder'), '客户端没有实现 copyExtensionFolder');
-  assert.match(main, /clipboard\.writeText\(paths\.extension\)/, '没有把扩展目录写进剪贴板');
+  assert.match(main, /clipboard\.writeText\(folder\)/, '没有把扩展目录写进剪贴板');
 });

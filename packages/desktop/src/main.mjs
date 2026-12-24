@@ -181,12 +181,14 @@ else {
         ollamaDownload: () => shell.openExternal(OLLAMA_DOWNLOAD),
         demo: async () => { await coordinator.runDemo(); return coordinator.snapshot(); },
         repairBridge: async () => { await coordinator.prepareBridge(); return coordinator.snapshot(); },
-        extensionFolder: () => shell.openPath(paths.extension),
-        copyExtensionFolder: () => {
-          clipboard.writeText(paths.extension);
-          return paths.extension;
+        extensionFolder: async () => shell.openPath(await coordinator.extensionForChrome()),
+        copyExtensionFolder: async () => {
+          const folder = await coordinator.extensionForChrome();
+          clipboard.writeText(folder);
+          return folder;
         },
         openExtensionInstaller: async () => {
+          const folder = await coordinator.extensionForChrome();
           const chromeApp = mac ? macChromeApp(app.getPath('home')) : null;
           const executable = mac
             ? chromeApp && join(chromeApp, 'Contents', 'MacOS', 'Google Chrome')
@@ -200,13 +202,14 @@ else {
               resolve();
             });
           });
-          clipboard.writeText(paths.extension);
+          clipboard.writeText(folder);
         },
         assistExtensionPicker: async () => {
-          if (mac) return positionMacExtensionPicker(paths.extension);
+          const folder = await coordinator.extensionForChrome();
+          if (mac) return positionMacExtensionPicker(folder);
           const chrome = process.platform === 'win32' && chromeExecutable(process.env);
           if (!chrome) return 'manual';
-          return positionWindowsExtensionPicker(paths.extension, chrome, process.env.SystemRoot);
+          return positionWindowsExtensionPicker(folder, chrome, process.env.SystemRoot);
         },
         extensions: () => shell.openExternal('https://support.google.com/chrome_webstore/answer/2664769?hl=zh-Hans'),
         chromeDownload: () => shell.openExternal('https://www.google.com/chrome/'),
