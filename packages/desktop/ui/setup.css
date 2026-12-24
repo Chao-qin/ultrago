@@ -52,6 +52,7 @@ details[open]>summary::before{transform:rotate(90deg)}
 #error{display:block;padding:12px 16px;border:1px solid var(--error-line);border-radius:10px;background:var(--error-bg);color:var(--error);margin-bottom:18px;font-size:13px;overflow-wrap:anywhere;white-space:pre-wrap}
 .layout{display:grid;grid-template-columns:280px minmax(0,1fr);gap:32px;align-items:start}
 .layout:has(>.sidebar[hidden]){grid-template-columns:minmax(0,1fr)}
+.layout:has(>.sidebar[hidden]) .wizard-panel,.layout:has(>.sidebar[hidden]) .wizard-footer{max-width:none}
 
 /* Checklist */
 .sidebar{display:grid;gap:18px;position:sticky;top:16px}

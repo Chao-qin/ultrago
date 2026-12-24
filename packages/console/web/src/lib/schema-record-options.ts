@@ -7,6 +7,7 @@
  * 不要手写 JSON，从该 schema 已存档的 SchemaRecord 里选一条直接填入」所需要
  * 的三个问题：哪些行可选、一行显示成什么、选中后往表单里填什么。
  */
+import { splitOutputProblems } from "@bcp/shared";
 import type { SchemaCitationInput, SchemaRecordRow } from "@bcp/shared";
 
 /** 从按 schemaName 拉回的行里筛出**可选**的那些：
@@ -38,7 +39,11 @@ export function recordVerdict(row: SchemaRecordRow): RecordVerdict {
   if (row.schemaErrors === null) return "unchecked";
   try {
     const errors = JSON.parse(row.schemaErrors);
-    return Array.isArray(errors) && errors.length === 0 ? "ok" : "violated";
+    if (!Array.isArray(errors)) return "violated";
+    // Only actual violations count: the validator's own "not fully checked"
+    // notice is about the CHECK, not the data, and must not turn a record into
+    // a rejected one (PayloadView splits the list the same way).
+    return splitOutputProblems(errors.map(String)).violations.length === 0 ? "ok" : "violated";
   } catch {
     return "violated";
   }

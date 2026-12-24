@@ -20,49 +20,93 @@ export interface UpsertFlowInput {
   expectedUpdatedAt?: string;
 }
 
-const PREPROCESS_CONFIG_SCHEMA = { name: "product-preprocess-config", version: 2 } as const;
-
-// Dual-input flows have one shop authority. Do not let an archived policy
-// silently replace the selected store. Policy-only flows keep the legacy shape.
-export function separateShopPolicy(specs: ParamSpec[], params: ParamMap): ParamMap {
-  if (!specs.some(p => p.name === 'profile' && p.schemaRef?.name === 'shop-profile')
-    || !specs.some(p => p.name === 'preprocessConfig' && p.schemaRef?.name === PREPROCESS_CONFIG_SCHEMA.name
-      && p.schemaRef.version === PREPROCESS_CONFIG_SCHEMA.version)) return params;
-  const profile = params.profile as { profileId?: unknown; listing?: { serviceMobile?: unknown } } | undefined;
-  if (!profile) return params;
-  if ([profile.profileId, profile.listing?.serviceMobile].some(v => typeof v === 'string' && /^TODO/i.test(v.trim()))) {
-    throw new BadRequestException('请补全店铺配置中的店铺标识和客服电话，不能使用示例占位值。');
+/** When a top-level parameter and a nested property of another parameter cite
+ *  the same registry schema, the top-level parameter is the authority. The
+ *  nested copy is dropped so an archived record cannot silently override the
+ *  value the caller chose. Generic rule: no schema names are hardcoded. */
+export function preferTopLevelSchemaParams(specs: ParamSpec[], params: ParamMap, resolveCitation: ParamSchemaResolver): ParamMap {
+  const topLevel = new Map<string, ParamSpec>();
+  for (const spec of specs) if (spec.schemaRef?.name) topLevel.set(spec.schemaRef.name, spec);
+  if (topLevel.size === 0) return params;
+  const out: ParamMap = { ...params };
+  for (const spec of specs) {
+    const value = out[spec.name];
+    if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
+    const schema = resolveParamSchema(spec, resolveCitation).schema;
+    const properties = schema && typeof schema === 'object' && !Array.isArray(schema)
+      && schema.properties && typeof schema.properties === 'object' && !Array.isArray(schema.properties)
+      ? schema.properties as Record<string, unknown> : null;
+    if (!properties) continue;
+    let merged: Record<string, unknown> | null = null;
+    for (const [key, childSchema] of Object.entries(properties)) {
+      const childValue = (value as Record<string, unknown>)[key];
+      if (childValue === undefined || childValue === null) continue;
+      if (!childSchema || typeof childSchema !== 'object' || Array.isArray(childSchema)) continue;
+      const child = childSchema as Record<string, unknown>;
+      const citation = child['x-bcp-schema-ref'];
+      const citedName = citation && typeof citation === 'object' && !Array.isArray(citation) && typeof (citation as { name?: unknown }).name === 'string'
+        ? (citation as { name: string }).name : null;
+      const owner = citedName ? topLevel.get(citedName) : null;
+      if (!owner || owner === spec) continue;
+      if (!merged) merged = { ...(value as Record<string, unknown>) };
+      delete merged[key];
+    }
+    if (merged) out[spec.name] = merged;
   }
-  const policy = params.preprocessConfig;
-  if (!policy || typeof policy !== 'object' || Array.isArray(policy) || !('shopProfile' in policy)) return params;
-  const { shopProfile: _embedded, ...strategy } = policy;
-  return { ...params, preprocessConfig: strategy };
+  return out;
 }
 
-/** Fill the product preprocessing policy only when the caller omitted it.
- * Explicit trigger values always win; the record is merely the flow's stable
- * default so a run cannot silently fall back to Python's legacy policy. */
-export function applyPreprocessConfigDefault(
+/** Fill an omitted optional object parameter from the one live SchemaRecord
+ *  of the schema it cites, when the parameter declares no default of its own.
+ *  Explicit trigger values always win; the record is only a stable default so
+ *  a run does not silently fall back to an empty object. */
+export async function applySchemaRecordDefaults(
   specs: ParamSpec[],
   params: ParamMap,
-  record: { data: string | null } | null,
-): ParamMap {
-  const spec = specs.find((candidate) =>
-    candidate.name === "preprocessConfig"
-    && candidate.schemaRef?.name === PREPROCESS_CONFIG_SCHEMA.name
-    && candidate.schemaRef.version === PREPROCESS_CONFIG_SCHEMA.version,
-  );
-  if (!spec || params.preprocessConfig !== undefined || !record) return params;
-  if (typeof record.data !== "string" || !record.data.trim()) {
-    throw new BadRequestException("product-preprocess-config SchemaRecord 没有 JSON payload");
+  recordsFor: (schemaName: string, schemaVersion?: number) => Promise<Array<{ data: string | null }>>,
+): Promise<ParamMap> {
+  let out = params;
+  for (const spec of specs) {
+    if (spec.required || spec.default !== undefined || spec.defaultTemplate !== undefined) continue;
+    const ref = spec.schemaRef;
+    if (!ref?.name) continue;
+    if (out[spec.name] !== undefined) continue;
+    const records = await recordsFor(ref.name, ref.version);
+    if (records.length > 1) {
+      throw new BadRequestException(`存在多条 ${ref.name} SchemaRecord，请在流程参数中明确选择一条`);
+    }
+    const record = records[0];
+    if (!record) continue;
+    if (typeof record.data !== 'string' || !record.data.trim()) {
+      throw new BadRequestException(`${ref.name} SchemaRecord 没有 JSON payload`);
+    }
+    let data: unknown;
+    try {
+      data = JSON.parse(record.data);
+    } catch (error) {
+      throw new BadRequestException(`${ref.name} SchemaRecord 不是合法 JSON：${error instanceof Error ? error.message : String(error)}`);
+    }
+    out = { ...out, [spec.name]: data };
   }
-  let data: unknown;
-  try {
-    data = JSON.parse(record.data);
-  } catch (error) {
-    throw new BadRequestException(`product-preprocess-config SchemaRecord 不是合法 JSON：${error instanceof Error ? error.message : String(error)}`);
+  return out;
+}
+
+/** Reject placeholder literals (values starting with TODO) anywhere in the
+ *  resolved params. Generic: no schema names, applies to every flow. */
+export function rejectPlaceholderParams(value: unknown, path = ''): void {
+  if (typeof value === 'string') {
+    if (/^TODO/i.test(value.trim())) throw new BadRequestException(`参数 ${path || 'params'} 仍是示例占位值，请先替换为真实值。`);
+    return;
   }
-  return { ...params, preprocessConfig: data };
+  if (Array.isArray(value)) {
+    value.forEach((item, index) => rejectPlaceholderParams(item, `${path}[${index}]`));
+    return;
+  }
+  if (value && typeof value === 'object') {
+    for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
+      rejectPlaceholderParams(child, path ? `${path}.${key}` : key);
+    }
+  }
 }
 
 const MAX_FLOW_NAME = 60;
@@ -581,36 +625,27 @@ export class FlowsService {
     const graph = parseFlowGraph(flow.graphJson);
     const bodyNodes = new Set(mapOwners(graph).keys());
     const specs = deriveInputSchema(graph, await this.flowInputRefs(graph));
-    const preprocessSpec = specs.find((candidate) =>
-      candidate.name === "preprocessConfig"
-      && candidate.schemaRef?.name === PREPROCESS_CONFIG_SCHEMA.name
-      && candidate.schemaRef.version === PREPROCESS_CONFIG_SCHEMA.version,
-    );
-    let effectiveParams = params;
-    if (preprocessSpec && params.preprocessConfig === undefined) {
-      const records = await this.prisma.schemaRecord.findMany({
-        where: {
-          schemaName: PREPROCESS_CONFIG_SCHEMA.name,
-          schemaVersion: PREPROCESS_CONFIG_SCHEMA.version,
-          deletedAt: null,
-        },
+    const resolver = await this.paramResolver(specs);
+    const effectiveParams = await applySchemaRecordDefaults(specs, params, async (schemaName, schemaVersion) =>
+      this.prisma.schemaRecord.findMany({
+        where: { schemaName, ...(schemaVersion === undefined ? {} : { schemaVersion }), deletedAt: null },
         orderBy: { createdAt: "desc" },
         take: 2,
         select: { data: true },
-      });
-      if (records.length > 1) {
-        throw new BadRequestException("存在多条 product-preprocess-config SchemaRecord，请在流程参数中明确选择一条");
-      }
-      effectiveParams = applyPreprocessConfigDefault(specs, params, records[0] ?? null);
-    }
-    const resolver = await this.paramResolver(specs);
+      }),
+    );
     const normalized = normalizeParams(specs, resolveParamDefaults(specs, effectiveParams, {
       bookName: flow.name,
       runId,
       planId: `flow_${runId}`,
       uuid: randomUUID(),
     }, resolver), resolver);
-    const resolved = separateShopPolicy(specs, normalized);
+    const resolved = preferTopLevelSchemaParams(specs, normalized, resolver);
+    // Placeholder literals live in structured config objects; top-level free-text
+    // params (a URL, a goal) are the caller's own words and are not inspected.
+    for (const [name, value] of Object.entries(resolved)) {
+      if (value && typeof value === 'object') rejectPlaceholderParams(value, name);
+    }
     const problems = validateParams(specs, resolved, resolver);
     if (problems.length > 0) throw new BadRequestException(problems.join("; "));
 

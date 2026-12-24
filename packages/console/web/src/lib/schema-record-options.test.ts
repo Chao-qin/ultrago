@@ -66,6 +66,14 @@ test("recordVerdict reads the stored schemaErrors tri-state", () => {
   assert.equal(recordVerdict(row({ schemaErrors: "not json" })), "violated", "解析不了的一律按违约显示，宁错报不漏报");
 });
 
+test("recordVerdict does not treat an unchecked notice as a violation", () => {
+  // The validator stores "not fully checked" entries beside real problems;
+  // only real violations make a record violated (see splitOutputProblems).
+  const notice = JSON.stringify(["not fully checked: this schema uses format, which the validator does not implement — the value was NOT verified against those constraints"]);
+  assert.equal(recordVerdict(row({ schemaErrors: notice })), "ok");
+  assert.equal(recordVerdict(row({ schemaErrors: JSON.stringify([...JSON.parse(notice), "/ x must be string"]) })), "violated");
+});
+
 test("recordOptionLabel marks violations and only spells the version when the citation has none", () => {
   const cited = recordOptionLabel(row(), { name: "shop-profile", version: 2 });
   assert.match(cited, /^#cmtooy98 · 2026-09-05 18:03 · 2B$/);
