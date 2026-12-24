@@ -9,6 +9,7 @@ import { agentSetup, checkMcpStdio, connectAgent, detectAgents } from './agent-s
 import { createShellControls } from './shell-controls.mjs';
 import { positionWindowsExtensionPicker } from './windows-extension-picker.mjs';
 import { positionMacExtensionPicker } from './mac-extension-picker.mjs';
+import { createDownloadHistory } from './downloads.mjs';
 import { createTrayImage } from './tray-icon.mjs';
 import { OLLAMA_DOWNLOAD } from './local-model.mjs';
 
@@ -72,6 +73,13 @@ else {
       webPreferences: { preload: fileURLToPath(new URL('./preload.cjs', import.meta.url)), contextIsolation: true, nodeIntegration: false, sandbox: true },
     });
     window.setMenu(null);
+    const downloadHistory = createDownloadHistory({
+      window, ipcMain, shell, dataDirectory: app.getPath('userData'), coordinator: () => coordinator,
+      openModels: async () => {
+        await showSetup();
+        window.webContents.send('desktop:state', { ...coordinator.snapshot(), openPanel: 'model' });
+      },
+    });
     const zoom = (delta) => window.webContents.setZoomFactor(Math.max(.5, Math.min(2, window.webContents.getZoomFactor() + delta)));
     window.webContents.on('before-input-event', (event, input) => {
       if (input.type !== 'keyDown' || (!input.control && !input.meta) || input.alt) return;
@@ -140,6 +148,7 @@ else {
           stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
         }),
       });
+      coordinator.on('model-download', downloadHistory.recordModel);
       await coordinator.load();
       shellControls.restorePosition(coordinator.settings.shellPosition);
       resumePending = !!coordinator.settings.setupCompleted;
@@ -275,7 +284,7 @@ else {
           // Chrome is not required: records and reports are readable without it, and a run without one says so itself.
           if (coordinator.phase !== 'ready' || !coordinator.supervisor?.endpoints.console) throw new Error('请先完成工作台准备。');
           coordinator.supervisor.activate();
-          await window.loadURL(coordinator.ingress.origin + (destination === 'books' ? '/#/books' : ''));
+          await window.loadURL(coordinator.ingress.origin + (destination === 'books' ? '/#/books' : destination === 'downloads' ? '/#/?downloads=1' : ''));
           await coordinator.completeSetup();
           resumePending = false;
         },

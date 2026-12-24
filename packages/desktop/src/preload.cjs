@@ -7,3 +7,5 @@ contextBridge.exposeInMainWorld('desktop', {
     return () => ipcRenderer.removeListener('desktop:state', listener);
   },
 });
+
+contextBridge.exposeInMainWorld('desktopDownloads', (action, id) => ipcRenderer.invoke('desktop:downloads', action, id));

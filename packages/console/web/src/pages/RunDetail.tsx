@@ -1,3 +1,4 @@
+import { downloadFile } from '../lib/downloads';
 import { useEffect, useState } from 'react';
 import { useParams, Link } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -243,14 +244,7 @@ export function RunDetail() {
                       actions={[{
                         key: "download",
                         label: "下载",
-                        onClick: () => {
-                          const a = document.createElement("a");
-                          a.href = rec.url!;
-                          a.download = "";
-                          document.body.appendChild(a);
-                          a.click();
-                          a.remove();
-                        },
+                        onClick: () => downloadFile(rec.url!, rec.fileName ?? ''),
                       }]}
                     />
                   ) : <Typography.Text type="secondary">—</Typography.Text>,

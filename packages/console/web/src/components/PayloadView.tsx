@@ -1,3 +1,4 @@
+import { DownloadLink } from './DownloadLink';
 import { Space, Tag, Tooltip, Typography } from "antd";
 import { ExportOutlined, FileOutlined } from "@ant-design/icons";
 import dayjs from "dayjs";
@@ -80,7 +81,7 @@ export function PayloadView({ record, chrome = 'stacked' }: {
           {/* No preview on purpose — see the component comment. The link is the
               product; guessing at a size that is safe to inline would be a
               second rule to keep in sync with the one that put it here. */}
-          <a href={record.url ?? undefined} download>{record.fileName}</a>
+          <DownloadLink href={record.url ?? undefined} name={record.fileName}>{record.fileName}</DownloadLink>
         </div>
       )}
     </>
@@ -98,7 +99,7 @@ function ArtifactFileRow({ record }: { record: SchemaRecordRow }) {
     <div className='frd-output-file'>
       <span className='frd-output-file-icon'><FileOutlined /></span>
       <div className='frd-output-file-main'>
-        <a className='frd-output-file-name' href={href} download>{record.fileName ?? '未命名产出'}</a>
+        <DownloadLink className='frd-output-file-name' href={href} name={record.fileName}>{record.fileName ?? '未命名产出'}</DownloadLink>
         <span className='frd-output-file-meta'>
           {/* 大小只在卡片头部出现一次。头部对「载荷支」也成立，行本身只有文件支
               才会渲染 —— 把大小放头部，两支都不会漏，也不会重复。 */}

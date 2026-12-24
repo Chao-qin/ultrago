@@ -897,9 +897,35 @@ export default defineBackground(() => {
           cx.webNavigation.onCommitted.removeListener(onCommit);
         }
       }
+      case RpcMethod.ManageDownload: {
+        const { id, action } = params as RpcContracts[typeof RpcMethod.ManageDownload]["params"];
+        const [item] = await cx.downloads.search({ id });
+        if (!item || item.byExtensionId !== cx.runtime.id) return { ok: false };
+        if (action === "cancel" && item.state === "in_progress") await cx.downloads.cancel(id);
+        else if (action === "retry" && item.state === "interrupted" && item.canResume) await cx.downloads.resume(id);
+        else return { ok: false };
+        return { ok: true };
+      }
+      case RpcMethod.ListDownloads: {
+        const owned = (await cx.downloads.search({ orderBy: ["-startTime"] })).filter((item) => item.byExtensionId === cx.runtime.id);
+        const entries = owned.slice(0, 200);
+        const keys = entries.map((item) => `download-source:${item.id}`);
+        const sources = keys.length ? await cx.storage.local.get(keys) : {};
+        const obsolete = owned.slice(200).map((item) => `download-source:${item.id}`);
+        if (obsolete.length) await cx.storage.local.remove(obsolete).catch(() => {});
+        return entries.map((item) => {
+          const source = sources[`download-source:${item.id}`];
+          return {
+            id: item.id, path: item.filename, state: item.state, started: item.startTime,
+            received: item.bytesReceived, total: item.totalBytes, canResume: item.canResume, error: item.error,
+            sourceRunId: typeof source === "string" ? source : undefined,
+          };
+        });
+      }
       case RpcMethod.Download: {
-        const { url, filename } = params as RpcContracts[typeof RpcMethod.Download]["params"];
+        const { url, filename, sourceRunId } = params as RpcContracts[typeof RpcMethod.Download]["params"];
         const downloadId = await cx.downloads.download({ url, filename, conflictAction: "uniquify" });
+        if (sourceRunId) await cx.storage.local.set({ [`download-source:${downloadId}`]: sourceRunId }).catch(() => {});
         // A downloadId only says the request was ACCEPTED. The name reported back was
         // GUESSED from the url — Content-Disposition and conflictAction:"uniquify"
         // both rename the file — and a 404, a DNS failure or a full disk all arrived

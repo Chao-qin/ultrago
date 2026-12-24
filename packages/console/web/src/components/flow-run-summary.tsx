@@ -1,3 +1,4 @@
+import { downloadBlob } from '../lib/downloads';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Alert, Button, Tag, Tooltip, Typography } from 'antd';
@@ -279,17 +280,16 @@ export function FlowRunDiagnosisPanel({ model, highlight = false }: { model: Dia
       <div className='frd-diag-footer'>
         <Button size='small' onClick={() => window.print()}>打印页面</Button>
         <Button size='small' icon={<DownloadOutlined />} onClick={() => {
-          const archive = exportFlowDiagnostics(run);
-          const url = URL.createObjectURL(new Blob([archive], { type: 'application/json;charset=utf-8' }));
-          const anchor = document.createElement('a');
-          anchor.href = url;
-          anchor.download = `flow-${run.id.replace(/[^a-zA-Z0-9_-]/g, '_')}-diagnostics-redacted.json`;
-          anchor.click();
-          setTimeout(() => URL.revokeObjectURL(url), 0);
+          downloadDiagnostics(run.id, exportFlowDiagnostics(run));
         }}>下载诊断归档</Button>
       </div>
     </div>
   );
+}
+
+function downloadDiagnostics(runId: string, archive: string) {
+  const name = `flow-${runId.replace(/[^a-zA-Z0-9_-]/g, '_')}-diagnostics-redacted.json`;
+  downloadBlob(new Blob([archive], { type: 'application/json;charset=utf-8' }), name);
 }
 
 /** 完整诊断摘要（供 flow 编辑器侧边栏使用） */
@@ -300,14 +300,7 @@ export function FlowRunSummary({ run }: { run: FlowRunRow }) {
   const businessTone = business ? (BUSINESS_TONE[business.level ?? 'info'] ?? BUSINESS_TONE.info) : null;
   const BusinessIcon = businessTone?.icon ?? InfoCircleOutlined;
 
-  const download = () => {
-    const url = URL.createObjectURL(new Blob([archive], { type: 'application/json;charset=utf-8' }));
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = `flow-${run.id.replace(/[^a-zA-Z0-9_-]/g, '_')}-diagnostics-redacted.json`;
-    anchor.click();
-    setTimeout(() => URL.revokeObjectURL(url), 0);
-  };
+  const download = () => downloadDiagnostics(run.id, archive);
 
   return <section className='frd-summary' aria-label='运行结果与诊断'>
     <div className='frd-diag-banner' style={{ ['--tone' as string]: businessTone?.color ?? 'var(--c-ink-3)' }}>
