@@ -183,7 +183,7 @@ test('Schema form keeps Save visible while the body scrolls in a short desktop w
     await page.getByRole('button', { name: '注册 Schema', exact: true }).first().click();
     const dialog = page.getByRole('dialog');
     await dialog.waitFor();
-    const save = dialog.getByRole('button', { name: '保存', exact: true });
+    const save = dialog.getByRole('button', { name: /^保\s*存$/ });
     const body = dialog.locator('.ant-modal-body');
     assert.ok(await body.evaluate(el => el.scrollHeight > el.clientHeight));
     const before = await save.boundingBox();
