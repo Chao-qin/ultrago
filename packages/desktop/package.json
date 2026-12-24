@@ -15,12 +15,14 @@
     "native:build": "node scripts/build-native.mjs",
     "windows:engines": "node scripts/prepare-engines.mjs",
     "windows:python": "node scripts/prepare-python.mjs",
-    "package:win:zip": "pnpm workspace:build && pnpm native:build && pnpm windows:engines && pnpm windows:python && pnpm check && electron-builder --win --x64 --dir --publish never && node scripts/audit-package.mjs && node scripts/audit-runtime.mjs && electron-builder --win zip --x64 --publish never --prepackaged release/win-unpacked",
-    "package:win": "pnpm workspace:build && pnpm native:build && pnpm windows:engines && pnpm windows:python && pnpm check && node scripts/package-windows.mjs",
+    "package:win:zip": "pnpm workspace:build && pnpm native:build && pnpm windows:engines && pnpm windows:python && pnpm preprocess:prepare && pnpm check && electron-builder --win --x64 --dir --publish never && node scripts/audit-package.mjs && node scripts/audit-runtime.mjs && electron-builder --win zip --x64 --publish never --prepackaged release/win-unpacked",
+    "package:win": "pnpm workspace:build && pnpm native:build && pnpm windows:engines && pnpm windows:python && pnpm preprocess:prepare && pnpm check && node scripts/package-windows.mjs",
     "mac:native": "node scripts/build-native.mjs mac",
     "mac:engines": "node scripts/prepare-engines.mjs mac",
     "mac:python": "node scripts/prepare-python.mjs mac",
-    "package:mac": "pnpm workspace:build && pnpm mac:native && pnpm mac:engines && pnpm mac:python && node scripts/check.mjs --mac && node scripts/package-mac.mjs"
+    "preprocess:prepare": "node scripts/prepare-preprocess.mjs",
+    "preprocess:check": "node scripts/test-preprocess-runtime.mjs",
+    "package:mac": "pnpm workspace:build && pnpm mac:native && pnpm mac:engines && pnpm mac:python && pnpm preprocess:prepare && node scripts/check.mjs --mac && node scripts/package-mac.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.29.0",
@@ -55,7 +57,9 @@
       { "from": "templates", "to": "templates" },
       { "from": "../../resource/playbooks/baidu-hot-search.json", "to": "templates/baidu-hot-search.json" },
       { "from": "../../resource/playbooks/doudian-shopprofile.json", "to": "templates/doudian-shopprofile.json" },
-      { "from": "../../.claude/skills/product-preprocess", "to": "contracts", "filter": ["doudian-shop-profile.schema.json", "shop-profile.schema.json", "product-preprocess-config.schema.json"] },
+      { "from": "../../.claude/skills/product-preprocess", "to": "contracts", "filter": ["doudian-shop-profile.schema.json", "shop-profile.schema.json", "product-preprocess-config.schema.json", "canonical.schema.json"] },
+      { "from": "native/preprocess/skills", "to": "skills", "filter": ["**/*", "!**/__pycache__/**", "!**/*.pyc", "!**/eval/**", "!**/test_*.py", "!**/canonical.schema.v2.draft.json"] },
+      { "from": "native/preprocess/reports", "to": "reports", "filter": ["*.json.gz"] },
       { "from": "../../resource/playbooks/1688-offer-snatch.json", "to": "templates/1688-offer-snatch.json" },
       { "from": "../../.claude/skills/product-preprocess/raw-1688-offer.schema.json", "to": "contracts/raw-1688-offer@2.json" }
     ],

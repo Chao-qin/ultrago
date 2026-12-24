@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { ImageBedConfigService } from "./image-bed.config.js";
 import {
@@ -337,4 +337,32 @@ test("配置：只读取 IMAGE_BED_* 环境变量", () => {
 test("配置：describe 不泄露完整 token", () => {
   const d = new ImageBedConfigService().describe();
   assert.ok(d.tokenHint === "" || d.tokenHint.startsWith("…"), "token 只留掩码");
+});
+
+test("配置：桌面端可从 IMAGE_BED_CONFIG_PATH 文件读取并在每次请求时生效", () => {
+  const saved = { ...process.env };
+  const directory = mkdtempSync(path.join(tmpdir(), "bcp-image-bed-config-"));
+  const file = path.join(directory, "image-bed.json");
+  try {
+    delete process.env.IMAGE_BED_TOKEN;
+    delete process.env.IMAGE_BED_OWNER;
+    delete process.env.IMAGE_BED_REPO;
+    process.env.IMAGE_BED_CONFIG_PATH = file;
+    const svc = new ImageBedConfigService();
+    assert.equal(svc.tryGet(), null, "文件不存在时视为未配置");
+    writeFileSync(file, JSON.stringify({ token: "tok", owner: "acme", repo: "bed", branch: "dev", pathPrefix: "/products/", customDomain: "https://cdn.acme.com/" }));
+    const first = svc.tryGet();
+    assert.equal(first?.token, "tok");
+    assert.equal(first?.owner, "acme");
+    assert.equal(first?.branch, "dev");
+    assert.equal(first?.pathPrefix, "products");
+    assert.equal(first?.customDomain, "https://cdn.acme.com");
+    assert.equal(svc.describe().source, "file");
+    assert.equal(svc.describe().tokenHint, "…tok");
+    writeFileSync(file, JSON.stringify({ token: "tok2", owner: "other", repo: "bed2" }));
+    assert.equal(svc.tryGet()?.owner, "other", "每次读取现读文件，无需重启");
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+    process.env = saved;
+  }
 });

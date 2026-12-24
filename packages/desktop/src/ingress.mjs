@@ -16,7 +16,7 @@ function stripPrefix(path, prefix) {
   return path.startsWith(prefix) ? path.slice(prefix.length) : null;
 }
 
-export async function createIngress({ token, nativeToken, resolve, discover, sample, target: selectedTarget, status, agentEvent, openConnections }) {
+export async function createIngress({ token, nativeToken, scriptToken, resolve, discover, sample, target: selectedTarget, status, agentEvent, openConnections }) {
   let origin;
   const server = createServer((req, res) => {
     const host = req.headers.host;
@@ -58,7 +58,18 @@ export async function createIngress({ token, nativeToken, resolve, discover, sam
     // That key only opens the /v1 surface; every other route (and admin) still requires the desktop token.
     const llmV1 = service === 'llm' && (policyPath === '/__bcp/llm/v1' || policyPath.startsWith('/__bcp/llm/v1/'));
     const bcpKey = llmV1 && /^Bearer\s+bcp-[A-Za-z0-9_-]+$/i.test(bearer);
-    if (!desktopAuthorized && !bcpKey) {
+    // Flow scripts get a separate credential that opens only the console/LLM endpoints preprocessing needs.
+    // It is forwarded upstream as the desktop token, so the services themselves stay unchanged.
+    const scriptAuthorized = Boolean(scriptToken) && authorized(req.headers.authorization, scriptToken);
+    // Only the preprocessing script's surface: schema lookup, image-bed upload and the LLM /v1 API.
+    // Keep in step with the paths flow scripts actually call (build_canonical / build_doudian_product / llm_client).
+    const scriptAllowed = scriptAuthorized && (
+      (service === 'console' && req.method === 'GET' && /^\/api\/schemas\/by-name\/[^/]+$/.test(incoming.pathname))
+      || (service === 'console' && req.method === 'POST' && incoming.pathname === '/api/files/upload')
+      || (service === 'console' && req.method === 'POST' && incoming.pathname === '/api/uploads')
+      || llmV1
+    );
+    if (!desktopAuthorized && !bcpKey && !scriptAllowed) {
       if (llmV1) {
         sendError(res, 401,
           bearer ? 'invalid API key — use a bcp-… key issued in UltraGo (访问与限流)' : 'missing API key — send `Authorization: Bearer bcp-…` (issue one in UltraGo 访问与限流)',
@@ -103,7 +114,7 @@ export async function createIngress({ token, nativeToken, resolve, discover, sam
     target.search = incoming.search;
     // Never forward caller-selected hosts, hop-by-hop headers or stale origins.
     // A gateway API key stays on the request so the gateway can validate/scope it; internal callers get the desktop token.
-    const headers = { ...req.headers, host: target.host, authorization: desktopAuthorized ? `Bearer ${token}` : bearer };
+    const headers = { ...req.headers, host: target.host, authorization: desktopAuthorized || scriptAllowed ? `Bearer ${token}` : bearer };
     delete headers.origin;
     delete headers.connection;
     delete headers['proxy-authorization'];

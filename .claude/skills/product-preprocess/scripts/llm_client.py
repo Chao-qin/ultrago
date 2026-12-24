@@ -40,7 +40,13 @@ import time
 import urllib.error
 import urllib.request
 import sys
+from pathlib import Path
 from typing import Any
+
+_SKILL_ROOT = Path(__file__).resolve().parent.parent
+if str(_SKILL_ROOT) not in sys.path:
+    sys.path.insert(0, str(_SKILL_ROOT))
+from runtime_env import auth_headers, llm_base_url  # noqa: E402
 
 try:
     # 同目录。与 projection/detect.py 共用同一套"送模型前压缩"策略 ——
@@ -51,7 +57,7 @@ except ImportError:  # pragma: no cover — 拿不到就退回"原样送"
 
 # 本机 LLM 网关（packages/llm）。它只讲 OpenAI 协议，背后是本地 Ollama /
 # LM Studio 还是某个云厂商由渠道表决定，这里不关心也不该关心。
-LOCAL_HOST = f"http://127.0.0.1:{os.environ.get('BCP_LLM_PORT', '11435')}"
+LOCAL_HOST = llm_base_url()
 
 # 默认模型 —— 直接写网关 /v1/models 里的 id。
 #
@@ -138,7 +144,7 @@ def list_models(timeout: float = 3.0, *, refresh: bool = False) -> list[str] | N
         return list(_model_list_cache[1])
     req = urllib.request.Request(
         f"{LOCAL_HOST}/v1/models",
-        headers={"Accept": "application/json"},
+        headers=auth_headers({"Accept": "application/json"}),
     )
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -267,8 +273,8 @@ def _ask_gateway(full_prompt: str, timeout: int, images: list[str] | None = None
     }, ensure_ascii=False).encode()
     req = urllib.request.Request(
         f"{LOCAL_HOST}/v1/chat/completions", data=body,
-        headers={'Content-Type': 'application/json',
-                 'X-BCP-Request-Timeout-Ms': str(max(1, math.ceil(timeout * 1_000)))})
+        headers=auth_headers({'Content-Type': 'application/json',
+                              'X-BCP-Request-Timeout-Ms': str(max(1, math.ceil(timeout * 1_000)))}))
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             payload = json.loads(r.read())

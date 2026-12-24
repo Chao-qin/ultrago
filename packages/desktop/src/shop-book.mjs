@@ -45,5 +45,7 @@ export async function shopContracts(directory) {
   ]) {
     contracts.push({ name, version, kind, entity, jsonSchema: JSON.parse(await readFile(join(directory, name + '.schema.json'), 'utf8')) });
   }
+  contracts.push({ name: 'canonical-product', version: 8, kind: 'canonical', entity: 'product',
+    jsonSchema: JSON.parse(await readFile(join(directory, 'canonical.schema.json'), 'utf8')) });
   return contracts;
 }

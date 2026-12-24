@@ -45,6 +45,7 @@ from preprocess_config import normalize_config
 from canonical_overlay import apply_attribute_overlay, deep_merge
 from validate_doudian_rules import load_rule_limits, validate as validate_publication
 from llm_client import ask_llm
+from runtime_env import auth_headers, console_url
 from phase_timings import PhaseTimings
 from execution_budget import announce_work
 
@@ -2409,7 +2410,7 @@ def build_doudian_product(
             upload_canonical_images(
                 canonical,
                 image_assets,
-                console_url or os.environ.get("CONSOLE_URL", "http://127.0.0.1:8790"),
+                console_url or console_url_from_env(),
             )
 
     timings.start_stage('result_assembly')
@@ -2424,6 +2425,10 @@ def build_doudian_product(
         "projection_verdict": projection_verdict,
         "projection_error": projection_error,
     }
+
+
+def console_url_from_env() -> str:
+    return console_url()
 
 
 def upload_canonical_images(canonical: dict, image_assets: dict[str, bytes], console_url: str) -> dict[str, int]:
@@ -2454,7 +2459,7 @@ def upload_canonical_images(canonical: dict, image_assets: dict[str, bytes], con
             f"{console_url.rstrip('/')}/api/files/upload?filename={quote(filename)}&subDir=products",
             data=data,
             method="POST",
-            headers={"Content-Type": "application/octet-stream"},
+            headers=auth_headers({"Content-Type": "application/octet-stream"}),
         )
         try:
             with urlopen(request, timeout=60) as response:

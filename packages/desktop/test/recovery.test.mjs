@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { access, mkdtemp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { access, mkdtemp, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -189,6 +189,22 @@ async function preparedFixture() {
   };
   return { coordinator, paths, children, live, count, migrations, database, policies, addMigration, prepare, setMigrateExit: (code) => { migrateExit = code; } };
 }
+
+test('only the console gets the scoped script token, and scripts see the desktop URLs', async () => {
+  const { coordinator, live, prepare } = await preparedFixture();
+  try {
+    await prepare();
+    const consoleEnv = live('console').env;
+    assert.equal(consoleEnv.BCP_SCRIPT_TOKEN, coordinator.scriptToken);
+    assert.equal(consoleEnv.BCP_CONSOLE_URL, coordinator.ingress.origin);
+    assert.equal(consoleEnv.BCP_LLM_URL, `${coordinator.ingress.origin}/__bcp/llm`);
+    assert.equal(consoleEnv.IMAGE_BED_CONFIG_PATH, join(coordinator.paths.userData, 'llm/image-bed.json'));
+    for (const service of ['backend', 'llm']) {
+      assert.equal(Object.hasOwn(live(service).env, 'BCP_SCRIPT_TOKEN'), false, `${service} 不需要脚本令牌`);
+    }
+    assert.notEqual(consoleEnv.BCP_SCRIPT_TOKEN, consoleEnv.BCP_DESKTOP_TOKEN, '脚本令牌与桌面端主令牌不同');
+  } finally { await coordinator.close(); }
+});
 
 test('the database’s own migration table decides, and each set of pending migrations is backed up once', async () => {
   const { coordinator, paths, migrations, database, addMigration, prepare, setMigrateExit } = await preparedFixture();
@@ -635,4 +651,66 @@ test('a packaged client points Prisma at the engine it ships for this system; fr
     await prepare();
     assert.equal(Object.hasOwn(live('backend').env, 'PRISMA_QUERY_ENGINE_LIBRARY'), false);
   } finally { await coordinator.close(); }
+});
+
+test('prepared workspace installs the preprocess skill and category data without overwriting user data', async (t) => {
+  const userData = await mkdtemp(join(tmpdir(), 'bcp-preprocess-'));
+  const bundle = await mkdtemp(join(tmpdir(), 'bcp-preprocess-bundle-'));
+  const repository = fileURLToPath(new URL('../../../', import.meta.url));
+  const dataSource = await mkdtemp(join(tmpdir(), 'bcp-preprocess-data-'));
+  t.after(() => rm(dataSource, { recursive: true, force: true }));
+  const { gzipSync } = await import('node:zlib');
+  for (const name of ['doudian-category-tree', 'doudian-category-properties', 'doudian-category-qualification']) {
+    await writeFile(join(dataSource, `${name}.json.gz`), gzipSync(JSON.stringify({ fixture: name })));
+  }
+  const paths = {
+    userData, db: join(userData, 'resource', 'db', 'console.db'), settings: join(userData, 'settings.json'), descriptor: join(userData, 'runtime.json'),
+    extension: join(bundle, 'extension'), web: join(bundle, 'web'), schema: join(bundle, 'schema.prisma'), engines: bundle, python: 'python',
+    templates: fileURLToPath(new URL('../templates', import.meta.url)), library: join(repository, 'resource/playbooks'),
+    rawOfferSchema: join(repository, '.claude/skills/product-preprocess/raw-1688-offer.schema.json'),
+    skills: join(repository, '.claude/skills'), preprocessData: dataSource,
+    entries: { backend: join(bundle, 'schema.prisma'), console: join(bundle, 'schema.prisma'), llm: join(bundle, 'schema.prisma'), migrate: join(bundle, 'schema.prisma') },
+  };
+  const { installPreprocessAssets } = await import('../src/preprocess-assets.mjs');
+  await installPreprocessAssets(paths, userData);
+  const installed = join(userData, '.claude/skills/product-preprocess');
+  assert.ok(await readFile(join(installed, 'scripts/preprocess_wrapper.py'), 'utf8'));
+  assert.ok(await readFile(join(installed, 'runtime_env.py'), 'utf8'));
+  await assert.rejects(access(join(installed, '__pycache__')), { code: 'ENOENT' });
+  await assert.rejects(access(join(installed, 'scripts/test_preprocess_wrapper.py')), { code: 'ENOENT' });
+  for (const name of ['doudian-category-tree', 'doudian-category-properties', 'doudian-category-qualification']) {
+    const gz = await readFile(join(userData, 'reports', `${name}.json.gz`));
+    assert.equal(gz[0], 0x1f);
+    assert.equal(gz[1], 0x8b);
+  }
+  const marker = join(userData, 'reports/doudian-category-tree.json.gz');
+  const original = await readFile(marker);
+  await writeFile(marker, 'user-collected');
+  await installPreprocessAssets(paths, userData);
+  assert.equal(await readFile(marker, 'utf8'), 'user-collected', '用户采集的数据不被覆盖');
+  assert.ok(original.length > 0);
+});
+
+test('saving image bed settings writes an owner-only config file the console reads', async () => {
+  const userData = await mkdtemp(join(tmpdir(), 'bcp-imagebed-'));
+  const coordinator = new Coordinator({ paths: { userData, settings: join(userData, 'settings.json'), descriptor: join(userData, 'runtime.json') }, safeStorage: { isEncryptionAvailable: () => true, encryptString: (value) => Buffer.from(value), decryptString: (value) => value.toString() } });
+  await coordinator.load();
+  await coordinator.saveImageBed({ owner: 'acme', repo: 'bed', branch: 'main', pathPrefix: 'images', customDomain: 'https://img.acme.com', token: 'ghp_secret_token' });
+  const config = JSON.parse(await readFile(join(userData, 'llm/image-bed.json'), 'utf8'));
+  assert.equal(config.token, 'ghp_secret_token');
+  assert.equal(config.owner, 'acme');
+  assert.equal(config.customDomain, 'https://img.acme.com');
+  const mode = (await stat(join(userData, 'llm/image-bed.json'))).mode & 0o777;
+  assert.equal(mode, 0o600);
+  assert.equal(coordinator.snapshot().imageBed.configured, true);
+  assert.equal(coordinator.snapshot().imageBed.tokenHint, '…oken');
+  assert.doesNotMatch(JSON.stringify(coordinator.snapshot()), /ghp_secret_token/);
+  // 留空 token 保留原值
+  await coordinator.saveImageBed({ owner: 'acme', repo: 'bed2', branch: 'dev', pathPrefix: '', customDomain: '', token: '' });
+  assert.equal(JSON.parse(await readFile(join(userData, 'llm/image-bed.json'), 'utf8')).token, 'ghp_secret_token');
+  await assert.rejects(coordinator.saveImageBed({ owner: '', repo: 'x', token: 't' }), /owner 和 repo/);
+  await assert.rejects(coordinator.saveImageBed({ owner: 'acme', repo: 'bed', customDomain: 'http://insecure', token: 't' }), /HTTPS/);
+  await coordinator.saveImageBed({ clear: true });
+  await assert.rejects(access(join(userData, 'llm/image-bed.json')), { code: 'ENOENT' });
+  await coordinator.close();
 });

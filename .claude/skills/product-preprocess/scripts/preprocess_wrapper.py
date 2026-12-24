@@ -23,10 +23,11 @@ from build_canonical import _normalize_raw_input  # noqa: E402
 from build_doudian_product import build_doudian_product  # noqa: E402
 from preprocess import load_json  # noqa: E402
 from preprocess_config import normalize_config  # noqa: E402
+from runtime_env import console_url  # noqa: E402
 
 
 REPO_ROOT = PACKAGE_DIR.parent.parent.parent
-CONSOLE_URL = __import__("os").environ.get("CONSOLE_URL", "http://127.0.0.1:8790")
+CONSOLE_URL = console_url()
 
 
 def decode_request(raw_input):

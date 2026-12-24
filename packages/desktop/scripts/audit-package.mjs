@@ -52,6 +52,9 @@ const shared = [
   'extension/manifest.json', 'mcp-entry.cjs', 'prisma/schema.prisma', 'console-web/index.html', 'templates/desktop-readonly-demo.json',
   'branding/app-icon.png', 'templates/baidu-hot-search.json', 'templates/1688-offer-snatch.json', 'contracts/raw-1688-offer@2.json',
   'runtime/python/runtime-manifest.json',
+  'skills/product-preprocess/scripts/preprocess_wrapper.py', 'skills/product-preprocess/build_canonical.py',
+  'skills/product-preprocess/runtime_env.py', 'skills/product-preprocess/projection/project.py',
+  'reports/doudian-category-tree.json.gz', 'reports/doudian-category-properties.json.gz', 'reports/doudian-category-qualification.json.gz',
 ];
 const own = mac ? [
   'native/bcp-native-host', `prisma-engines/libquery_engine-${engine}.dylib.node`, `prisma-engines/schema-engine-${engine}`,
@@ -92,13 +95,21 @@ if (mac) {
 const iconSource = await readFile(new URL('../ui/app-icon.png', import.meta.url));
 sameBytes(await readFile(new URL('../build/app-icon.png', import.meta.url)), iconSource, '安装器与页面图标源不一致');
 sameBytes(await readFile(join(resources, 'branding/app-icon.png')), iconSource, '窗口图标未更新');
-for (const file of ['src/main.mjs', 'src/shell-controls.mjs', 'src/shell-preload.cjs', 'src/tray-icon.mjs', 'src/agent-setup.mjs', 'src/coordinator.mjs', 'src/supervisor.mjs', 'src/log-redaction.mjs', 'src/paths.mjs', 'ui/index.html', 'ui/setup.mjs', 'ui/setup.css', 'ui/shell.html', 'ui/shell.mjs', 'ui/shell.css', 'ui/app-icon.png', 'ui/tray-icon.png']) {
+for (const file of ['src/main.mjs', 'src/shell-controls.mjs', 'src/shell-preload.cjs', 'src/tray-icon.mjs', 'src/agent-setup.mjs', 'src/coordinator.mjs', 'src/supervisor.mjs', 'src/preprocess-assets.mjs', 'src/log-redaction.mjs', 'src/paths.mjs', 'ui/index.html', 'ui/setup.mjs', 'ui/setup.css', 'ui/shell.html', 'ui/shell.mjs', 'ui/shell.css', 'ui/app-icon.png', 'ui/tray-icon.png']) {
   sameBytes(extractFile(join(resources, 'app.asar'), file), await readFile(new URL(`../${file}`, import.meta.url)), `包内文件不是当前版本：${file}`);
 }
 sameBytes(await readFile(join(resources, 'templates/desktop-readonly-demo.json')), await readFile(new URL('../templates/desktop-readonly-demo.json', import.meta.url)), '包内示例模板未更新');
 sameBytes(await readFile(join(resources, 'console-web/index.html')), await readFile(new URL('../../console/dist-web/index.html', import.meta.url)), '包内工作台页面未更新');
 for (const name of ['baidu-hot-search', '1688-offer-snatch', 'doudian-shopprofile']) sameBytes(await readFile(join(resources, 'templates', `${name}.json`)), await readFile(new URL(`../../../resource/playbooks/${name}.json`, import.meta.url)), `包内模板未更新：${name}`);
 sameBytes(await readFile(join(resources, 'contracts/raw-1688-offer@2.json')), await readFile(new URL('../../../.claude/skills/product-preprocess/raw-1688-offer.schema.json', import.meta.url)), '包内1688出参契约未更新');
+for (const file of ['scripts/preprocess_wrapper.py', 'scripts/build_doudian_product.py', 'build_canonical.py', 'runtime_env.py', 'projection/detect.py', 'projection/project.py']) {
+  sameBytes(await readFile(join(resources, 'skills/product-preprocess', file)), await readFile(new URL(`../../../.claude/skills/product-preprocess/${file}`, import.meta.url)), `包内预处理脚本未更新：${file}`);
+}
+for (const name of ['doudian-category-tree', 'doudian-category-properties', 'doudian-category-qualification']) {
+  const staged = await readFile(join(resources, 'reports', `${name}.json.gz`));
+  assert.ok(staged.length > 0 && staged[0] === 0x1f && staged[1] === 0x8b, `包内类目数据不是 gzip：${name}`);
+}
+assert.deepEqual(files.filter((file) => /^\/skills\/.*(__pycache__|\.pyc$|\/eval\/|\/test_[^/]*\.py$)/.test(file)), [], '安装包不应包含预处理测试或缓存文件');
 for (const name of ['manifest.json', 'background.js', 'sidepanel.html']) sameBytes(await readFile(join(resources, 'extension', name)), await readFile(new URL(`../../extension/.output/chrome-mv3/${name}`, import.meta.url)), `包内扩展未更新：${name}`);
 for (const folder of ['chunks', 'assets']) for (const name of await readdir(new URL(`../../extension/.output/chrome-mv3/${folder}`, import.meta.url))) sameBytes(await readFile(join(resources, 'extension', folder, name)), await readFile(new URL(`../../extension/.output/chrome-mv3/${folder}/${name}`, import.meta.url)), `包内扩展资源未更新：${name}`);
 for (const name of ['desktop-books', 'local-actions', 'delivery-executor', 'browser-read-dump', 'browser-mcp-tools-capture']) sameBytes(extractFile(join(resources, 'app.asar'), `node_modules/@bcp/backend/dist/${name}.js`), await readFile(new URL(`../../backend/dist/${name}.js`, import.meta.url)), `包内后端模块未更新：${name}`);
@@ -124,6 +135,7 @@ sameBytes(extractFile(join(resources, 'app.asar'), 'node_modules/@bcp/console/di
 for (const name of ['shop-profile', 'doudian-shop-profile', 'product-preprocess-config']) {
   sameBytes(await readFile(join(resources, 'contracts', name + '.schema.json')), await readFile(new URL(`../../../.claude/skills/product-preprocess/${name}.schema.json`, import.meta.url)), name + ' 契约未更新');
 }
+sameBytes(await readFile(join(resources, 'contracts/canonical.schema.json')), await readFile(new URL('../../../.claude/skills/product-preprocess/canonical.schema.json', import.meta.url)), 'canonical 契约未更新');
 process.stdout.write(mac
   ? `macOS ${arch} 包内容检查通过：${files.length} 个归档路径，运行资源齐全且可执行，应用标识正确。\n`
   : `Windows x64 包内容检查通过：${files.length} 个归档路径，运行资源齐全，主程序品牌图标和产品信息正确。\n`);

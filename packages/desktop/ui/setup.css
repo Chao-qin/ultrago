@@ -225,6 +225,9 @@ form input{width:100%;min-width:0}
 
 /* 权限与偏好 */
 .pref-list{padding:0}
+.image-bed-form{margin-top:12px;max-width:640px}
+.image-bed-form .field-row{margin-bottom:10px}
+.image-bed-form .form-actions small{flex:1;min-width:0}
 .pref{padding:16px 18px}
 .pref+.pref{border-top:1px solid var(--line-soft)}
 .pref-main{display:flex;align-items:center;justify-content:space-between;gap:16px;cursor:pointer}

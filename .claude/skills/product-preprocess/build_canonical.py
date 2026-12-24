@@ -38,8 +38,9 @@ from urllib.request import Request, urlopen
 from preprocess import BRAND_RISK_KEYWORDS, check_brand_risk, load_json, save_json
 from preprocess_config import apply_regex_rules, audit_config, normalize_config, select_image_urls
 from execution_budget import announce_work
+from runtime_env import auth_headers, console_url
 
-CONSOLE_URL = os.environ.get("CONSOLE_URL", "http://127.0.0.1:8790")
+CONSOLE_URL = console_url()
 CANONICAL_SCHEMA_NAME = "canonical-product"
 
 # Absolute superlatives banned by Article 9 of the PRC Advertising Law
@@ -85,7 +86,8 @@ def fetch_schema(name=CANONICAL_SCHEMA_NAME, base_url=None, version=None):
     if version is not None:
         url += f"?version={version}"
     try:
-        with urlopen(url, timeout=10) as res:
+        request = Request(url, headers=auth_headers({"Accept": "application/json"}))
+        with urlopen(request, timeout=10) as res:
             row = json.loads(res.read().decode("utf-8"))
         # The registry stores the document verbatim as text, so it needs a
         # second parse — `row` is the registration, `row["jsonSchema"]` is the

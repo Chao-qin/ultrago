@@ -1,9 +1,11 @@
 import { BadRequestException, Injectable } from "@nestjs/common";
+import { readFileSync } from "node:fs";
 import type { GitHubImageBedConfig } from "./image-bed.types.js";
 
 const DEFAULTS = { branch: "main", pathPrefix: "images", customDomain: "" };
 
-/** 图床配置的唯一读取口：仓库根目录 `.env` 的 `IMAGE_BED_*`。 */
+/** 图床配置的唯一读取口：仓库根目录 `.env` 的 `IMAGE_BED_*`，桌面端另读
+ *  `IMAGE_BED_CONFIG_PATH` 指向的用户数据文件（每次请求现读，改配置不必重启 Console）。 */
 @Injectable()
 export class ImageBedConfigService {
   get(): GitHubImageBedConfig {
@@ -13,22 +15,35 @@ export class ImageBedConfigService {
   }
 
   tryGet(): GitHubImageBedConfig | null {
+    const file = this.fileConfig();
     const config: GitHubImageBedConfig = {
-      token: (process.env.IMAGE_BED_TOKEN || "").trim(),
-      owner: (process.env.IMAGE_BED_OWNER || "").trim(),
-      repo: (process.env.IMAGE_BED_REPO || "").trim(),
-      branch: (process.env.IMAGE_BED_BRANCH || DEFAULTS.branch).trim() || DEFAULTS.branch,
-      pathPrefix: this.cleanPrefix(process.env.IMAGE_BED_PATH_PREFIX || DEFAULTS.pathPrefix),
-      customDomain: (process.env.IMAGE_BED_CUSTOM_DOMAIN || "").trim().replace(/\/+$/, ""),
+      token: (file?.token ?? process.env.IMAGE_BED_TOKEN ?? "").trim(),
+      owner: (file?.owner ?? process.env.IMAGE_BED_OWNER ?? "").trim(),
+      repo: (file?.repo ?? process.env.IMAGE_BED_REPO ?? "").trim(),
+      branch: (file?.branch ?? process.env.IMAGE_BED_BRANCH ?? DEFAULTS.branch).trim() || DEFAULTS.branch,
+      pathPrefix: this.cleanPrefix(file?.pathPrefix ?? process.env.IMAGE_BED_PATH_PREFIX ?? DEFAULTS.pathPrefix),
+      customDomain: (file?.customDomain ?? process.env.IMAGE_BED_CUSTOM_DOMAIN ?? "").trim().replace(/\/+$/, ""),
     };
     return config.token && config.owner && config.repo ? config : null;
   }
 
+  private fileConfig(): Partial<Record<keyof GitHubImageBedConfig, string>> | null {
+    const path = process.env.IMAGE_BED_CONFIG_PATH;
+    if (!path) return null;
+    try {
+      const parsed = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
+      const pick = (key: string) => (typeof parsed[key] === "string" ? (parsed[key] as string) : undefined);
+      return { token: pick("token"), owner: pick("owner"), repo: pick("repo"), branch: pick("branch"), pathPrefix: pick("pathPrefix"), customDomain: pick("customDomain") };
+    } catch {
+      return null;
+    }
+  }
+
   /** 当前生效配置，token 只留后四位。 */
-  describe(): { source: "env" | null; owner: string; repo: string; branch: string; pathPrefix: string; customDomain: string; tokenHint: string } {
+  describe(): { source: "env" | "file" | null; owner: string; repo: string; branch: string; pathPrefix: string; customDomain: string; tokenHint: string } {
     const config = this.tryGet();
     return {
-      source: config ? "env" : null,
+      source: config ? (process.env.IMAGE_BED_CONFIG_PATH ? "file" : "env") : null,
       owner: config?.owner ?? "",
       repo: config?.repo ?? "",
       branch: config?.branch ?? "",

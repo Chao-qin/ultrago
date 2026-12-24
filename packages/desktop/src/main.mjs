@@ -177,6 +177,8 @@ else {
         prepare: async () => { await coordinator.prepare(); return coordinator.snapshot(); },
         selectBrowser: async (input) => { await coordinator.chooseBrowser(input); return coordinator.snapshot(); },
         saveModel: async (input) => { await coordinator.saveModel(input); return coordinator.snapshot(); },
+        saveImageBed: async (input) => { await coordinator.saveImageBed(input); return coordinator.snapshot(); },
+        clearImageBed: async () => { await coordinator.saveImageBed({ clear: true }); return coordinator.snapshot(); },
         detectLocalModel: async () => { await coordinator.detectLocalModel(); return coordinator.snapshot(); },
         startLocalModel: async () => { await coordinator.startLocalModel(); return coordinator.snapshot(); },
         pullLocalModel: async () => { await coordinator.pullLocalModel(); return coordinator.snapshot(); },
