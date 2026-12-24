@@ -109,6 +109,22 @@ try {
     await page.locator('#repair-bridge').click();
     await page.locator('#bridge-repair').waitFor({ state: 'hidden' });
     assert.equal(await page.locator('#next-step').isDisabled(), true);
+    await page.keyboard.press('Tab');
+    await page.locator('#browser-select').focus();
+    const picker = await page.locator('#browser-select').evaluate((select) => {
+      const box = select.getBoundingClientRect();
+      const confirm = document.querySelector('#select-browser').getBoundingClientRect();
+      const style = getComputedStyle(select);
+      return {
+        gap: confirm.left - box.right,
+        heightDifference: Math.abs(confirm.height - box.height),
+        ring: parseFloat(style.outlineOffset) + parseFloat(style.outlineWidth),
+        padding: parseFloat(style.paddingInlineEnd),
+        arrowInset: parseFloat(getComputedStyle(select.parentElement, '::after').insetInlineEnd),
+      };
+    });
+    assert.ok(picker.ring > 3 && picker.gap - picker.ring >= 10, JSON.stringify(picker));
+    assert.ok(picker.heightDifference < 1 && picker.arrowInset >= 12 && picker.padding >= 32, JSON.stringify(picker));
     assert.equal(await page.locator('#browser-select option').first().textContent(), 'Chrome（已连接）', '唯一浏览器不显示内部 ID');
     assert.equal(await page.locator('#header-workbench').isVisible(), true, '服务就绪后每一步都能进入工作台');
     await page.locator('#select-browser').click();
