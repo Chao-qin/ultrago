@@ -343,10 +343,10 @@ async function openExtensionInstaller(assist) {
     if (!bridge) throw new Error('此页面需要在 Electron 客户端内打开。');
     await bridge.action('openExtensionInstaller', assist ? 'picker' : 'drag');
     if (!assist) {
-      if (!current.browserReady) status.textContent = '等待扩展连接…';
+      if (!current.browserReady) status.textContent = '等待扩展连接…若 Chrome 提示选择用户，请选常用用户。';
       return;
     }
-    status.textContent = '正在等待 Chrome 的扩展目录选择窗口，请在 25 秒内点“加载已解压的扩展程序”。';
+    status.textContent = '若提示选择用户，请先选择。请在 25 秒内到 chrome://extensions/ 点“加载已解压的扩展程序”。';
     const result = await bridge.action('assistExtensionPicker');
     if (result === 'positioned') status.textContent = onMac
       ? '已在 Mac 文件选择器定位扩展目录，请核对后点“选择”。'

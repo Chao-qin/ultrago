@@ -14,12 +14,15 @@ export async function showExtensionDrag(folder, iconPath, coordinator, owner) {
   }
   const area = screen.getDisplayMatching(owner.getBounds()).workArea;
   const guide = new BrowserWindow({
-    width: 320, height: 176, useContentSize: true, x: area.x + 24, y: area.y + Math.round((area.height - 204) / 2),
+    width: 336, height: 192, useContentSize: true, x: area.x + 24, y: area.y + Math.round((area.height - 204) / 2),
     show: false, alwaysOnTop: true, resizable: false, minimizable: false,
     maximizable: false, autoHideMenuBar: true, title: 'UltraGo · 安装扩展',
     webPreferences: { sandbox: true, contextIsolation: true, preload: fileURLToPath(new URL('./extension-drag-preload.cjs', import.meta.url)) },
   });
   panel = guide;
+  if (process.platform === 'darwin') {
+    guide.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
+  }
   const start = (event) => {
     if (event.sender !== guide.webContents || event.senderFrame !== guide.webContents.mainFrame) return;
     guide.webContents.startDrag({ file: folder, icon: nativeImage.createFromPath(iconPath).resize({ width: 48 }) });
