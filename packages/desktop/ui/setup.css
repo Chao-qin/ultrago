@@ -132,9 +132,11 @@ details[open]>summary::before{transform:rotate(90deg)}
 #install-guide summary{font-size:13px}
 .install-card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px}
 .install-main{display:flex;flex-direction:column;align-items:flex-start;gap:8px}
-.install-main strong{font-size:14px;font-weight:600}
+.drag-guide{padding:16px;text-align:center;font-size:13px}
+.drag-guide #folder{display:flex;align-items:center;justify-content:center;gap:10px;margin:12px 0;padding:14px 0;border:1px dashed var(--accent);border-radius:10px;background:var(--soft);color:var(--accent);cursor:grab;user-select:none}
+.install-more p{margin-bottom:10px}
 .install-main p,.install-more p{font-size:13px;color:var(--muted)}
-.folder-actions,.install-more-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.install-more-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
 .install-main small,.install-more small{overflow-wrap:anywhere}
 .install-main small:empty,.install-more small:empty{display:none}
 .install-more{margin-top:16px;padding-top:12px}

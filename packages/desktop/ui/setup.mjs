@@ -208,6 +208,7 @@ function render(state) {
   $('browser-status').classList.toggle('ok', !!state.browserReady);
   $('browser-status').classList.toggle('warn', state.phase === 'ready' && !state.browserReady);
   const browsers = (state.browsers || []).filter((b) => b.kind === 'chrome' && b.ready);
+  document.querySelector('.connection-box').hidden = browsers.length === 0;
   const selection = $('browser-select').value || state.browserId;
   $('browser-select').replaceChildren(...(browsers.length ? browsers.map((browser, index) => {
     const option = document.createElement('option'); option.value = browser.instanceId; option.title = browser.instanceId;
@@ -216,7 +217,11 @@ function render(state) {
   }) : [new Option('尚无已连接浏览器', '')]));
   if (browsers.some((b) => b.instanceId === selection)) $('browser-select').value = selection;
   $('select-browser').disabled = !!state.busy || browsers.length === 0;
-  if (!previouslyConnected && state.browserReady) $('install-guide').open = false;
+  if (!previouslyConnected && state.browserReady) {
+    $('install-guide').open = false;
+    $('extension-copy-status').textContent = '';
+  }
+  if (previouslyConnected && !state.browserReady) $('install-guide').open = true;
   document.querySelector('.connection-box').classList.toggle('waiting', state.phase === 'ready' && !state.browserReady);
   document.querySelector('.connection-box').classList.toggle('ok', !!state.browserReady);
   // One card per long-running service, from the services the client reports as up.
@@ -323,10 +328,10 @@ const extensionAssist = $('extension-assist');
 const onMac = navigator.platform.startsWith('Mac');
 const onWindows = navigator.platform.startsWith('Win');
 extensionAssist.hidden = !onMac && !onWindows;
-$('extension-install').hidden = onMac || onWindows;
+
 $('extension-picker-hint').textContent = onMac
-  ? '授权后自动定位目录，再点击「选择」。'
-  : '自动填入目录后，点击「选择文件夹」。';
+  ? '点「加载已解压的扩展程序」，按 ⌘⇧G 粘贴目录。'
+  : '点「加载已解压的扩展程序」，粘贴目录并确认。';
 
 async function openExtensionInstaller(assist) {
   const install = $('extension-install');
@@ -336,9 +341,11 @@ async function openExtensionInstaller(assist) {
   status.textContent = '';
   try {
     if (!bridge) throw new Error('此页面需要在 Electron 客户端内打开。');
-    await bridge.action('openExtensionInstaller');
-    status.textContent = '已请求打开 Chrome，扩展目录已复制。若旧条目仍报路径错误，请先移除旧条目，再加载这个目录。';
-    if (!assist) return;
+    await bridge.action('openExtensionInstaller', assist ? 'picker' : 'drag');
+    if (!assist) {
+      if (!current.browserReady) status.textContent = '等待扩展连接…';
+      return;
+    }
     status.textContent = '正在等待 Chrome 的扩展目录选择窗口，请在 25 秒内点“加载已解压的扩展程序”。';
     const result = await bridge.action('assistExtensionPicker');
     if (result === 'positioned') status.textContent = onMac

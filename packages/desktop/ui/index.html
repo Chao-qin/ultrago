@@ -34,26 +34,28 @@
         <details class="diagnostics"><summary>数据与运行环境</summary><p id="directory"></p><button data-action="dataFolder" class="secondary">打开数据目录</button><p>内置 Node.js、Python、Pillow 和 openpyxl。工作数据保存在本机。</p></details>
       </section>
       <section id="browser" class="wizard-panel" aria-labelledby="browser-title" hidden>
-        <div class="section-head"><div class="title-row"><h2 id="browser-title" tabindex="-1">连接 Chrome</h2><span id="browser-status" class="status">等待连接</span></div><p>装好扩展后，浏览器会自动出现在这里。</p></div>
+        <div class="section-head"><div class="title-row"><h2 id="browser-title" tabindex="-1">连接 Chrome</h2><span id="browser-status" class="status">等待连接</span></div><p>仅有一个可用浏览器时自动连接。</p></div>
         <div class="card connection-box"><label for="browser-select">选择浏览器</label><div class="actions"><span class="browser-picker"><select id="browser-select"><option value="">等待扩展连接…</option></select></span><button id="select-browser">确认连接</button><button data-action="state" class="secondary">刷新</button></div><small>只连接了一个 Chrome 时会自动确认；所选浏览器离线时不会切换到其他浏览器。</small></div>
         <div id="bridge-repair" class="inline-error" role="alert" hidden><p id="bridge-status"></p><button id="repair-bridge" data-action="repairBridge" class="secondary">修复连接组件</button></div>
         <details id="install-guide" open><summary>安装扩展</summary>
           <div class="install-card">
             <div class="install-main">
-              <strong>连接 Chrome</strong>
-              <p>在扩展页开启开发者模式，点击「加载已解压的扩展程序」。</p>
-              <p id="extension-picker-hint"></p>
-              <div class="folder-actions"><button id="extension-assist" hidden>打开 Chrome 并辅助安装</button><button id="extension-install">打开 Chrome 并复制目录</button></div>
+              <p>开启开发者模式，把浮窗里的 UltraGo 拖到扩展页。</p>
+              <button id="extension-install">打开 Chrome 安装扩展</button>
               <small id="extension-copy-status" role="status"></small>
             </div>
-            <details class="install-more"><summary>其他选项</summary>
+            <details class="install-more"><summary>无法拖入？手动加载</summary>
+              <p id="extension-picker-hint"></p>
               <div class="install-more-actions">
+                <button id="extension-assist" class="secondary" hidden>辅助选择目录</button>
                 <button id="extension-copy" class="secondary">复制扩展目录</button>
                 <button data-action="extensionFolder" class="secondary">打开扩展目录</button>
-                <button id="chrome-shortcut" class="secondary">创建 Chrome 快捷方式</button>
                 <button data-action="chromeDownload" class="text">下载 Chrome ↗</button>
               </div>
-              <p>使用快捷方式前，请先完全退出 Chrome。快捷方式可让被遮挡的任务窗口继续渲染。</p>
+            </details>
+            <details class="install-more"><summary>后台运行设置</summary>
+              <p>完全退出 Chrome 后使用快捷方式启动，让被遮挡的任务窗口继续渲染。</p>
+              <button id="chrome-shortcut" class="secondary">创建 Chrome 快捷方式</button>
               <small id="chrome-shortcut-status" role="status"></small>
             </details>
           </div>
