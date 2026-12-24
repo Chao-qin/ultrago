@@ -29,15 +29,17 @@ export const macScript = `on run argv
   set expectedTitle to item 1 of argv
   set expectedURL to item 2 of argv
   repeat 60 times
-    tell application id "com.google.Chrome"
-      if (count of windows) > 0 then
-        set targetTab to active tab of front window
-        if title of targetTab is expectedTitle and URL of targetTab is expectedURL then
-          set URL of targetTab to "chrome://extensions/"
-          return
+    if application id "com.google.Chrome" is running then
+      tell application id "com.google.Chrome"
+        if (count of windows) > 0 then
+          set targetTab to active tab of front window
+          if title of targetTab is expectedTitle and URL of targetTab is expectedURL then
+            set URL of targetTab to "chrome://extensions/"
+            return
+          end if
         end if
-      end if
-    end tell
+      end tell
+    end if
     delay 0.2
   end repeat
 end run`;
@@ -67,7 +69,9 @@ for ($i = 0; $i -lt 60; $i++) {
     $edit = [Windows.Automation.AutomationElement]::FocusedElement
     if (!(IsGuide) -or $edit.Current.ControlType -ne [Windows.Automation.ControlType]::Edit) { return }
     $value = $edit.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
-    if ($value.Current.Value -notlike '*chrome-install.html') { return }
+    $address = $value.Current.Value
+    if ($address -ne $env:UG_URL -and $address -ne [Uri]::UnescapeDataString($env:UG_URL)) { return }
+    if (!(IsGuide) -or !$edit.Current.HasKeyboardFocus -or $edit.Current.ProcessId -ne [Windows.Automation.AutomationElement]::FromHandle($handle).Current.ProcessId) { return }
     $value.SetValue('chrome://extensions/')
     if ((IsGuide) -and $edit.Current.HasKeyboardFocus -and $value.Current.Value -eq 'chrome://extensions/') {
         [Windows.Forms.SendKeys]::SendWait('{ENTER}')
@@ -82,7 +86,7 @@ export async function navigateGuide({ title, url }, executable, platform = proce
   } else if (platform === 'win32' && systemRoot) {
     const shell = win32.join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
     await run(shell, ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(windowsScript, 'utf16le').toString('base64')], {
-      ...options, env: { ...process.env, UG_TITLE: title, UG_CHROME: executable },
+      ...options, env: { ...process.env, UG_TITLE: title, UG_URL: url, UG_CHROME: executable },
     });
   }
 }

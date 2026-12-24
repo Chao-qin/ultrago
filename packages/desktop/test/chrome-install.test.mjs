@@ -54,13 +54,17 @@ test('Windows navigation passes guide and Chrome identity outside the script', a
   const { navigateGuide } = await import('../src/chrome-navigation.mjs');
   const chrome = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
   let invocation;
-  await navigateGuide({ title: 'UltraGo-test' }, chrome, 'win32', async (...args) => { invocation = args; }, 'C:\\Windows');
+  const url = 'file:///C:/User%20Data/chrome-install.html';
+  await navigateGuide({ title: 'UltraGo-test', url }, chrome, 'win32', async (...args) => { invocation = args; }, 'C:\\Windows');
   const [shell, args, options] = invocation;
   assert.ok(shell.endsWith('powershell.exe'));
   assert.equal(options.env.UG_CHROME, chrome);
+  assert.equal(options.env.UG_URL, url);
   assert.equal(options.env.UG_TITLE, 'UltraGo-test');
   const script = Buffer.from(args.at(-1), 'base64').toString('utf16le');
   assert.ok(script.includes('GetForegroundWindow'));
   assert.ok(script.includes('HasKeyboardFocus'));
+  assert.ok(script.includes('$env:UG_URL'));
+  assert.ok(!script.includes('*chrome-install.html'));
   assert.ok(!script.includes(chrome));
 });
