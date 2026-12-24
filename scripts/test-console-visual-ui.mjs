@@ -195,14 +195,19 @@ test('Schema form keeps Save visible while the body scrolls in a short desktop w
 });
 
 test('download history follows a Schema file across pages and reloads', async () => {
-  const file = { ...record, id: 'downloadable-file', fileName: 'result.txt', bytes: 11, url: '/api/records/result.txt', contentType: 'text/plain' };
+  const file = { ...record, id: 'downloadable-file', data: null, dataPreview: null, fileName: 'result.txt', bytes: 11, url: '/api/records/result.txt', contentType: 'text/plain' };
   await withPage('/schema-records', async page => {
-    await page.route('**/api/records/result.txt', route => route.fulfill({
-      contentType: 'text/plain', body: 'file result',
-    }));
-    const download = page.waitForEvent('download');
+    await page.evaluate(() => {
+      document.addEventListener('click', (event) => {
+        const link = event.target;
+        if (link instanceof HTMLAnchorElement && link.parentNode === document.body && link.download === 'result.txt') {
+          event.preventDefault();
+          document.body.dataset.downloadPath = new URL(link.href).pathname;
+        }
+      });
+    });
     await page.getByRole('link', { name: 'result.txt' }).click();
-    assert.equal((await download).suggestedFilename(), 'result.txt');
+    assert.equal(await page.locator('body').getAttribute('data-download-path'), '/api/records/result.txt');
     await page.getByRole('button', { name: '查看下载' }).click();
     const drawer = page.getByRole('dialog', { name: '下载与文件' });
     await drawer.getByText('result.txt', { exact: true }).waitFor();
