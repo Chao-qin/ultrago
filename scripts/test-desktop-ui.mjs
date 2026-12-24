@@ -18,14 +18,16 @@ try {
       if (!['index.html', 'setup.css', 'setup.mjs', 'app-icon.png'].includes(name)) return route.fulfill({ status: 404, body: '' });
       await route.fulfill({ contentType: { '.html': 'text/html', '.css': 'text/css', '.mjs': 'text/javascript', '.png': 'image/png' }[extname(name)], body: await readFile(new URL(`../packages/desktop/ui/${name}`, import.meta.url)) });
     });
-    await page.addInitScript(() => {
+    const platform = width === 1140 ? 'MacIntel' : 'Win32';
+    await page.addInitScript((platform) => {
+      Object.defineProperty(navigator, 'platform', { value: platform });
       let state = { phase: 'waiting', detail: '点击准备工作台，开始检查本地环境。', services: [], browsers: [], modelMode: 'skip', dataDirectory: 'C:\\Users\\卖家\\AppData\\Roaming\\UltraGoDesktop' };
       let listener;
       window.desktop = {
         subscribe: (fn) => { listener = fn; },
         action: async (name, input) => {
           (window.__bridgeCalls ??= []).push([name, input ?? null]);
-          if (name === 'assistMacExtensionPicker') return 'positioned';
+          if (name === 'assistExtensionPicker') return 'positioned';
           if (name === 'agentGuide') return { config: JSON.stringify(input === 'opencode' ? { mcp: { servers: { 'ultrago': { type: 'local', command: ['C:\\Program Files\\UltraGo Internal.exe', '--mcp-stdio'] } } } } : { mcpServers: { 'ultrago': { command: 'C:\\Program Files\\UltraGo Internal.exe', args: ['--mcp-stdio'] } } }), executable: 'C:\\Program Files\\UltraGo Internal.exe', args: ['--mcp-stdio'], steps: ['打开助手设置。', '合并配置。', '重新连接。'], download: input === 'generic' ? undefined : 'https://example.test/download' };
           if (name === 'detectAgents') return [
             { client: 'claude', name: 'Claude Desktop', via: 'config', detected: true, where: '', blocked: 'fixture: 检测到应用商店（MSIX）版 Claude Desktop，请复制配置' },
@@ -58,7 +60,7 @@ try {
         },
       };
       window.setDesktopFixture = (next) => { state = { ...state, ...next }; listener?.(state); };
-    });
+    }, platform);
     await page.goto('https://desktop.test/');
     await page.locator('#prepare-next').filter({ hasText: '点击准备工作台' }).waitFor();
     await page.locator('#agent-config').filter({ hasText: 'mcpServers' }).waitFor({ state: 'attached' });
@@ -95,13 +97,10 @@ try {
     await page.locator('#extension-install').click();
     await page.getByRole('status').filter({ hasText: '扩展目录已复制' }).waitFor();
     assert.equal(await page.evaluate(() => window.__bridgeCalls.filter(([name]) => name === 'openExtensionInstaller').length), 1);
-    if (await page.evaluate(() => navigator.platform.startsWith('Mac'))) {
-      await page.locator('#extension-assist-mac').click();
-      await page.getByRole('status').filter({ hasText: '已在 Mac 文件选择器定位扩展目录' }).waitFor();
-      assert.equal(await page.evaluate(() => window.__bridgeCalls.filter(([name]) => name === 'assistMacExtensionPicker').length), 1);
-    } else {
-      assert.equal(await page.locator('#extension-assist-mac').isVisible(), false);
-    }
+    await page.locator('#extension-assist').click();
+    const assisted = platform === 'MacIntel' ? '已在 Mac 文件选择器定位扩展目录' : '已填入扩展目录';
+    await page.getByRole('status').filter({ hasText: assisted }).waitFor();
+    assert.equal(await page.evaluate(() => window.__bridgeCalls.filter(([name]) => name === 'assistExtensionPicker').length), 1);
     assert.equal(await page.locator('#bridge-repair').isVisible(), false, '自动注册成功时不应显示额外注册入口');
     assert.equal(await page.locator('[data-step-target="1"] .step-status').textContent(), '等待确认 Chrome');
     assert.match(await page.locator('[data-step-target="1"]').getAttribute('class'), /attention/, '服务就绪后待办转到连接 Chrome');

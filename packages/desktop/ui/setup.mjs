@@ -317,18 +317,19 @@ async function action(name, input, background = name === 'state') {
 }
 document.querySelectorAll('[data-action]').forEach((button) => button.addEventListener('click', () => void action(button.dataset.action, button.dataset.input)));
 $('select-browser').addEventListener('click', () => void action('selectBrowser', $('browser-select').value));
-const macExtensionAssist = $('extension-assist-mac');
+const extensionAssist = $('extension-assist');
 const onMac = navigator.platform.startsWith('Mac');
-macExtensionAssist.hidden = !onMac;
+const onWindows = navigator.platform.startsWith('Win');
+extensionAssist.hidden = !onMac && !onWindows;
 $('extension-picker-hint').textContent = onMac
   ? 'Mac 可用自动定位。授权后，在 Chrome 点“加载已解压的扩展程序”，等待目录定位，再点“选择”。手动操作可按 ⌘⇧G 粘贴路径。'
-  : '在选目录窗口粘贴路径，然后确认选择。';
+  : '可让 UltraGo 填入目录，再点“选择文件夹”。也可手动粘贴路径。';
 
 async function openExtensionInstaller(assist) {
   const install = $('extension-install');
   const status = $('extension-copy-status');
   install.disabled = true;
-  macExtensionAssist.disabled = true;
+  extensionAssist.disabled = true;
   status.textContent = '';
   try {
     if (!bridge) throw new Error('此页面需要在 Electron 客户端内打开。');
@@ -336,20 +337,24 @@ async function openExtensionInstaller(assist) {
     status.textContent = '已请求打开 Chrome，扩展目录已复制。';
     if (!assist) return;
     status.textContent = '正在等待 Chrome 的扩展目录选择窗口，请在 25 秒内点“加载已解压的扩展程序”。';
-    const result = await bridge.action('assistMacExtensionPicker');
-    if (result === 'positioned') status.textContent = '已在 Mac 文件选择器定位扩展目录，请核对后点“选择”。';
+    const result = await bridge.action('assistExtensionPicker');
+    if (result === 'positioned') status.textContent = onMac
+      ? '已在 Mac 文件选择器定位扩展目录，请核对后点“选择”。'
+      : '已填入扩展目录，请核对后点“选择文件夹”。';
     else if (result === 'permission') status.textContent = '请在 macOS「隐私与安全性」中允许 UltraGo 使用辅助功能和自动化，再重试。也可在选择窗口按 ⌘⇧G 粘贴目录。';
-    else status.textContent = '未能自动定位。请在 Chrome 的选目录窗口按 ⌘⇧G，粘贴已复制的目录，回车后点“选择”。';
+    else status.textContent = onMac
+      ? '未能自动定位。请在 Chrome 的选目录窗口按 ⌘⇧G，粘贴已复制的目录，回车后点“选择”。'
+      : '未能填入目录。请将已复制的路径粘贴到选目录窗口，再点“选择文件夹”。';
   } catch (error) {
     status.textContent = `无法完成引导：${error.message} 可仅复制目录，再手动打开 chrome://extensions。`;
   } finally {
     install.disabled = false;
-    macExtensionAssist.disabled = false;
+    extensionAssist.disabled = false;
   }
 }
 
 $('extension-install').addEventListener('click', () => void openExtensionInstaller(false));
-macExtensionAssist.addEventListener('click', () => void openExtensionInstaller(true));
+extensionAssist.addEventListener('click', () => void openExtensionInstaller(true));
 $('extension-copy').addEventListener('click', async () => {
   $('extension-copy-status').textContent = '';
   try {
