@@ -25,6 +25,7 @@ try {
         subscribe: (fn) => { listener = fn; },
         action: async (name, input) => {
           (window.__bridgeCalls ??= []).push([name, input ?? null]);
+          if (name === 'assistMacExtensionPicker') return 'positioned';
           if (name === 'agentGuide') return { config: JSON.stringify(input === 'opencode' ? { mcp: { servers: { 'ultrago': { type: 'local', command: ['C:\\Program Files\\UltraGo Internal.exe', '--mcp-stdio'] } } } } : { mcpServers: { 'ultrago': { command: 'C:\\Program Files\\UltraGo Internal.exe', args: ['--mcp-stdio'] } } }), executable: 'C:\\Program Files\\UltraGo Internal.exe', args: ['--mcp-stdio'], steps: ['打开助手设置。', '合并配置。', '重新连接。'], download: input === 'generic' ? undefined : 'https://example.test/download' };
           if (name === 'detectAgents') return [
             { client: 'claude', name: 'Claude Desktop', via: 'config', detected: true, where: '', blocked: 'fixture: 检测到应用商店（MSIX）版 Claude Desktop，请复制配置' },
@@ -94,6 +95,13 @@ try {
     await page.locator('#extension-install').click();
     await page.getByRole('status').filter({ hasText: '扩展目录已复制' }).waitFor();
     assert.equal(await page.evaluate(() => window.__bridgeCalls.filter(([name]) => name === 'openExtensionInstaller').length), 1);
+    if (await page.evaluate(() => navigator.platform.startsWith('Mac'))) {
+      await page.locator('#extension-assist-mac').click();
+      await page.getByRole('status').filter({ hasText: '已在 Mac 文件选择器定位扩展目录' }).waitFor();
+      assert.equal(await page.evaluate(() => window.__bridgeCalls.filter(([name]) => name === 'assistMacExtensionPicker').length), 1);
+    } else {
+      assert.equal(await page.locator('#extension-assist-mac').isVisible(), false);
+    }
     assert.equal(await page.locator('#bridge-repair').isVisible(), false, '自动注册成功时不应显示额外注册入口');
     assert.equal(await page.locator('[data-step-target="1"] .step-status').textContent(), '等待确认 Chrome');
     assert.match(await page.locator('[data-step-target="1"]').getAttribute('class'), /attention/, '服务就绪后待办转到连接 Chrome');

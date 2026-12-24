@@ -7,6 +7,7 @@ import { Coordinator } from './coordinator.mjs';
 import { applicationPaths } from './paths.mjs';
 import { agentSetup, checkMcpStdio, connectAgent, detectAgents } from './agent-setup.mjs';
 import { createShellControls } from './shell-controls.mjs';
+import { positionMacExtensionPicker } from './mac-extension-picker.mjs';
 import { createTrayImage } from './tray-icon.mjs';
 import { OLLAMA_DOWNLOAD } from './local-model.mjs';
 
@@ -190,6 +191,10 @@ else {
             });
           });
           clipboard.writeText(paths.extension);
+        },
+        assistMacExtensionPicker: async () => {
+          if (!mac) throw new Error('自动定位目录仅适用于 macOS。');
+          return positionMacExtensionPicker(paths.extension);
         },
         extensions: () => shell.openExternal('https://support.google.com/chrome_webstore/answer/2664769?hl=zh-Hans'),
         chromeDownload: () => shell.openExternal('https://www.google.com/chrome/'),

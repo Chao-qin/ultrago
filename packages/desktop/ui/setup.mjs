@@ -317,23 +317,39 @@ async function action(name, input, background = name === 'state') {
 }
 document.querySelectorAll('[data-action]').forEach((button) => button.addEventListener('click', () => void action(button.dataset.action, button.dataset.input)));
 $('select-browser').addEventListener('click', () => void action('selectBrowser', $('browser-select').value));
-$('extension-picker-hint').textContent = navigator.platform.startsWith('Mac')
-  ? '在选目录窗口按 ⌘⇧G，粘贴路径，按回车后确认。'
+const macExtensionAssist = $('extension-assist-mac');
+const onMac = navigator.platform.startsWith('Mac');
+macExtensionAssist.hidden = !onMac;
+$('extension-picker-hint').textContent = onMac
+  ? 'Mac 可用自动定位。授权后，在 Chrome 点“加载已解压的扩展程序”，等待目录定位，再点“选择”。手动操作可按 ⌘⇧G 粘贴路径。'
   : '在选目录窗口粘贴路径，然后确认选择。';
-$('extension-install').addEventListener('click', async (event) => {
-  const button = event.currentTarget;
-  button.disabled = true;
-  $('extension-copy-status').textContent = '';
+
+async function openExtensionInstaller(assist) {
+  const install = $('extension-install');
+  const status = $('extension-copy-status');
+  install.disabled = true;
+  macExtensionAssist.disabled = true;
+  status.textContent = '';
   try {
     if (!bridge) throw new Error('此页面需要在 Electron 客户端内打开。');
     await bridge.action('openExtensionInstaller');
-    $('extension-copy-status').textContent = '已请求打开 Chrome，扩展目录已复制。';
+    status.textContent = '已请求打开 Chrome，扩展目录已复制。';
+    if (!assist) return;
+    status.textContent = '正在等待 Chrome 的扩展目录选择窗口，请在 25 秒内点“加载已解压的扩展程序”。';
+    const result = await bridge.action('assistMacExtensionPicker');
+    if (result === 'positioned') status.textContent = '已在 Mac 文件选择器定位扩展目录，请核对后点“选择”。';
+    else if (result === 'permission') status.textContent = '请在 macOS「隐私与安全性」中允许 UltraGo 使用辅助功能和自动化，再重试。也可在选择窗口按 ⌘⇧G 粘贴目录。';
+    else status.textContent = '未能自动定位。请在 Chrome 的选目录窗口按 ⌘⇧G，粘贴已复制的目录，回车后点“选择”。';
   } catch (error) {
-    $('extension-copy-status').textContent = `打开失败：${error.message} 可仅复制目录，再手动打开 chrome://extensions。`;
+    status.textContent = `无法完成引导：${error.message} 可仅复制目录，再手动打开 chrome://extensions。`;
   } finally {
-    button.disabled = false;
+    install.disabled = false;
+    macExtensionAssist.disabled = false;
   }
-});
+}
+
+$('extension-install').addEventListener('click', () => void openExtensionInstaller(false));
+macExtensionAssist.addEventListener('click', () => void openExtensionInstaller(true));
 $('extension-copy').addEventListener('click', async () => {
   $('extension-copy-status').textContent = '';
   try {
