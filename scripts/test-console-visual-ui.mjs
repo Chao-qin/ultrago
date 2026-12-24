@@ -550,3 +550,41 @@ test('ordinary Console HTML fallback does not appear as a failed desktop connect
     assert.equal(await page.locator('.mc-connection-help').count(), 0);
   }, { desktop: 'html' });
 });
+
+test('download drawer keeps long names searchable and actions available across widths', async () => {
+  for (const [width, mode] of [[1024, 'light'], [375, 'dark']]) {
+    await withPage('/flows', async page => {
+      await page.evaluate(() => {
+        const name = 'b389a74ac375213d-step-result-c2193d88-8687-4722-8193-356766efc6f7-ba9f6baf-02e9-4f5b-9526-62fa8fbae7e2.json';
+        const item = { kind: 'desktop', name, source: '#/schema-records', started: Date.now(), state: 'complete', canOpen: true, canPreview: true, path: '/Downloads/' + name };
+        window.desktopDownloads = async (action, id) => {
+          if (action !== 'list') { document.body.dataset.lastAction = action + id; return { text: 'example' }; }
+          return { warning: 'Chrome 下载状态暂不可用', items: [
+            { ...item, id: 'a' },
+            { ...item, id: 'b', name: '商品明细与库存统计.csv', path: '/Downloads/商品明细与库存统计.csv', started: item.started - 60000 },
+            { id: 'c', kind: 'desktop', name, state: 'interrupted', started: item.started - 80000, error: '已取消', canRetry: true },
+            { id: 'd', kind: 'chrome', name: '任务附件.zip', state: 'in_progress', started: item.started - 86400000, received: 35, total: 100, canCancel: true },
+          ] };
+        };
+      });
+      await page.getByRole('button', { name: '下载与文件' }).click();
+      const drawer = page.getByRole('dialog', { name: '下载与文件' });
+      await drawer.getByText('已取消').waitFor();
+      await screenshot(page, 'downloads-' + mode);
+      const search = drawer.getByLabel('搜索下载');
+      await search.fill('c2193d88');
+      assert.equal(await drawer.locator('article').count(), 2);
+      await drawer.locator('summary').first().click();
+      await drawer.getByText(/^\/Downloads\//).waitFor();
+      assert.ok(await drawer.locator('.dl-scroll').evaluate(el => el.scrollWidth <= el.clientWidth));
+      await drawer.getByRole('button', { name: '在文件夹中显示' }).click();
+      assert.equal(await page.locator('body').getAttribute('data-last-action'), 'reveala');
+      await drawer.getByRole('button', { name: /未完成/ }).click();
+      await drawer.getByRole('button', { name: '重新下载' }).click();
+      assert.equal(await page.locator('body').getAttribute('data-last-action'), 'retryc');
+      await search.fill('does-not-exist');
+      await drawer.getByText('清除筛选').click();
+      assert.equal(await drawer.locator('article').count(), 4);
+    }, { width, mode, height: 780 });
+  }
+});
