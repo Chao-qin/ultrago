@@ -1,3 +1,5 @@
+import { prepareGuide, navigateGuide } from './chrome-navigation.mjs';
+import { extensionArgs } from './chrome-install.mjs';
 import { app, clipboard, BrowserWindow, ipcMain, Menu, Tray, nativeImage, shell, session, utilityProcess, safeStorage, dialog } from 'electron';
 import { chromeExecutable, chromeShortcutSpec, macChromeApp, macChromeLauncher, writeMacChromeLauncher } from './chrome-shortcut.mjs';
 import { join } from 'node:path';
@@ -197,23 +199,26 @@ else {
             ? chromeApp && join(chromeApp, 'Contents', 'MacOS', 'Google Chrome')
             : process.platform === 'win32' && chromeExecutable(process.env);
           if (!executable) throw new Error('未找到 Chrome，请先安装 Chrome，或手动打开 chrome://extensions。');
+          const guide = await prepareGuide(app.getPath('userData'));
+          const args = await extensionArgs(process.platform, app.getPath('home'), process.env, guide.url);
           await new Promise((resolve, reject) => {
-            const chrome = spawn(executable, ['chrome://extensions'], { detached: true, stdio: 'ignore' });
+            const chrome = spawn(executable, args, { detached: true, stdio: 'ignore' });
             chrome.once('error', reject);
             chrome.once('spawn', () => {
               chrome.unref();
               resolve();
             });
           });
+          if (mode !== 'drag') clipboard.writeText(folder);
+          if (mode === 'picker') {
+            const result = await navigateGuide({ ...guide, assist: true }, executable)
+              .catch(error => /-1743|-25211/.test(error.stderr ?? '') ? 'permission' : 'manual');
+            if (result !== 'opened') return result;
+            return mac ? positionMacExtensionPicker(folder)
+              : positionWindowsExtensionPicker(folder, executable, process.env.SystemRoot);
+          }
+          void navigateGuide(guide, executable).catch(() => {});
           if (mode === 'drag') await showExtensionDrag(folder, iconPath, coordinator, window);
-          else clipboard.writeText(folder);
-        },
-        assistExtensionPicker: async () => {
-          const folder = await coordinator.extensionForChrome();
-          if (mac) return positionMacExtensionPicker(folder);
-          const chrome = process.platform === 'win32' && chromeExecutable(process.env);
-          if (!chrome) return 'manual';
-          return positionWindowsExtensionPicker(folder, chrome, process.env.SystemRoot);
         },
         extensions: () => shell.openExternal('https://support.google.com/chrome_webstore/answer/2664769?hl=zh-Hans'),
         chromeDownload: () => shell.openExternal('https://www.google.com/chrome/'),

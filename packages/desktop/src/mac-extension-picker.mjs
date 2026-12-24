@@ -12,7 +12,7 @@ const script = `on run argv
   tell application "System Events"
     if not UI elements enabled then error "Accessibility permission required" number 1001
     repeat while (current date) < deadline
-      tell application process id "com.google.Chrome"
+      tell (first application process whose bundle identifier is "com.google.Chrome")
         if frontmost and (exists window 1) then
           set chromeWindow to window 1
           set candidates to sheets of chromeWindow
@@ -20,7 +20,9 @@ const script = `on run argv
           repeat with candidate in candidates
             set isExtensionPicker to (name of candidate) is in pickerLabels
             if not isExtensionPicker then
-              repeat with labelElement in (static texts of candidate)
+              set labels to static texts of candidate
+              if exists splitter group 1 of candidate then set labels to labels & (static texts of splitter group 1 of candidate)
+              repeat with labelElement in labels
                 if (value of labelElement) is in pickerLabels then set isExtensionPicker to true
               end repeat
             end if

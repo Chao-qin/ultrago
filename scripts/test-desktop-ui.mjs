@@ -27,7 +27,7 @@ try {
         subscribe: (fn) => { listener = fn; },
         action: async (name, input) => {
           (window.__bridgeCalls ??= []).push([name, input ?? null]);
-          if (name === 'assistExtensionPicker') return 'positioned';
+          if (name === 'openExtensionInstaller' && input === 'picker') return 'positioned';
           if (name === 'agentGuide') return { config: JSON.stringify(input === 'opencode' ? { mcp: { servers: { 'ultrago': { type: 'local', command: ['C:\\Program Files\\UltraGo Internal.exe', '--mcp-stdio'] } } } } : { mcpServers: { 'ultrago': { command: 'C:\\Program Files\\UltraGo Internal.exe', args: ['--mcp-stdio'] } } }), executable: 'C:\\Program Files\\UltraGo Internal.exe', args: ['--mcp-stdio'], steps: ['打开助手设置。', '合并配置。', '重新连接。'], download: input === 'generic' ? undefined : 'https://example.test/download' };
           if (name === 'detectAgents') return [
             { client: 'claude', name: 'Claude Desktop', via: 'config', detected: true, where: '', blocked: 'fixture: 检测到应用商店（MSIX）版 Claude Desktop，请复制配置' },
@@ -94,13 +94,14 @@ try {
     if (screenshots) await page.screenshot({ path: join(screenshots, `${width}-${colorScheme}-workspace.png`), fullPage: true, animations: 'disabled' });
     await page.locator('#next-step').click();
     assert.equal(await page.locator('#browser').isVisible(), true);
-    await page.locator('#extension-install').click();
-    assert.ok(await page.evaluate(() => window.__bridgeCalls.some(([action, mode]) => action === 'openExtensionInstaller' && mode === 'drag')));
-    await page.getByText('无法拖入？手动加载').click();
     await page.locator('#extension-assist').click();
     const assisted = platform === 'MacIntel' ? '已在 Mac 文件选择器定位扩展目录' : '已填入扩展目录';
     await page.getByRole('status').filter({ hasText: assisted }).waitFor();
-    assert.equal(await page.evaluate(() => window.__bridgeCalls.filter(([name]) => name === 'assistExtensionPicker').length), 1);
+    assert.equal(await page.evaluate(() => window.__bridgeCalls.filter(([name, mode]) => name === 'openExtensionInstaller' && mode === 'picker').length), 1);
+    await page.getByText('手动安装', { exact: true }).click();
+    await page.locator('#extension-install').click();
+    assert.ok(await page.evaluate(() => window.__bridgeCalls.some(([action, mode]) => action === 'openExtensionInstaller' && mode === 'drag')));
+
     assert.equal(await page.locator('#bridge-repair').isVisible(), false, '自动注册成功时不应显示额外注册入口');
     assert.equal(await page.locator('[data-step-target="1"] .step-status').textContent(), '等待确认 Chrome');
     assert.match(await page.locator('[data-step-target="1"]').getAttribute('class'), /attention/, '服务就绪后待办转到连接 Chrome');
