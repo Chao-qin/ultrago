@@ -70,6 +70,7 @@ function renderWizard() {
   $('next-step').textContent = optional(activeStep) && !stepDone(activeStep, current) ? `跳过，下一步：${stepNames[next]} →` : `下一步：${stepNames[next]} →`;
   $('workbench').hidden = activeStep !== LAST;
   // Entering the workbench never waits for the last step: once the services run it is one click away on every step.
+  $('header-downloads').hidden = !ready;
   $('header-workbench').hidden = !ready || activeStep === LAST;
   $('header-workbench').title = current.browserReady ? '' : 'Chrome 尚未连接：可以查看数据和报告，任务要连接后才能运行。';
   $('step-help').textContent = activeStep === 0 ? (ready ? '' : '准备完成后进入下一步。')
@@ -300,6 +301,7 @@ function render(state) {
   // Confirming (or auto-confirming) the browser moves on to the next step in line; a page reload keeps the remembered step.
   if (previousPhase && !previouslyConnected && state.browserReady && activeStep === 1) activeStep = state.setupCompleted ? LAST : 2;
   if (state.openPanel === 'agents') activeStep = 3;
+  if (state.openPanel === 'model') activeStep = 2;
   if (!canOpen(activeStep, state)) activeStep = Math.min(activeStep, reachable(state));
   renderWizard();
 }
@@ -317,6 +319,44 @@ async function action(name, input, background = name === 'state') {
 }
 document.querySelectorAll('[data-action]').forEach((button) => button.addEventListener('click', () => void action(button.dataset.action, button.dataset.input)));
 $('select-browser').addEventListener('click', () => void action('selectBrowser', $('browser-select').value));
+const extensionAssist = $('extension-assist');
+const onMac = navigator.platform.startsWith('Mac');
+const onWindows = navigator.platform.startsWith('Win');
+extensionAssist.hidden = !onMac && !onWindows;
+$('extension-picker-hint').textContent = onMac
+  ? 'Mac 可用自动定位。授权后，在 Chrome 点“加载已解压的扩展程序”，等待目录定位，再点“选择”。手动操作可按 ⌘⇧G 粘贴路径。'
+  : '可让 UltraGo 填入目录，再点“选择文件夹”。也可手动粘贴路径。';
+
+async function openExtensionInstaller(assist) {
+  const install = $('extension-install');
+  const status = $('extension-copy-status');
+  install.disabled = true;
+  extensionAssist.disabled = true;
+  status.textContent = '';
+  try {
+    if (!bridge) throw new Error('此页面需要在 Electron 客户端内打开。');
+    await bridge.action('openExtensionInstaller');
+    status.textContent = '已请求打开 Chrome，扩展目录已复制。';
+    if (!assist) return;
+    status.textContent = '正在等待 Chrome 的扩展目录选择窗口，请在 25 秒内点“加载已解压的扩展程序”。';
+    const result = await bridge.action('assistExtensionPicker');
+    if (result === 'positioned') status.textContent = onMac
+      ? '已在 Mac 文件选择器定位扩展目录，请核对后点“选择”。'
+      : '已填入扩展目录，请核对后点“选择文件夹”。';
+    else if (result === 'permission') status.textContent = '请在 macOS「隐私与安全性」中允许 UltraGo 使用辅助功能和自动化，再重试。也可在选择窗口按 ⌘⇧G 粘贴目录。';
+    else status.textContent = onMac
+      ? '未能自动定位。请在 Chrome 的选目录窗口按 ⌘⇧G，粘贴已复制的目录，回车后点“选择”。'
+      : '未能填入目录。请将已复制的路径粘贴到选目录窗口，再点“选择文件夹”。';
+  } catch (error) {
+    status.textContent = `无法完成引导：${error.message} 可仅复制目录，再手动打开 chrome://extensions。`;
+  } finally {
+    install.disabled = false;
+    extensionAssist.disabled = false;
+  }
+}
+
+$('extension-install').addEventListener('click', () => void openExtensionInstaller(false));
+extensionAssist.addEventListener('click', () => void openExtensionInstaller(true));
 $('extension-copy').addEventListener('click', async () => {
   $('extension-copy-status').textContent = '';
   try {

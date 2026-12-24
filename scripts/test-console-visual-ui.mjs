@@ -78,7 +78,7 @@ async function withPage(path, exercise, { width = 1440, height = 960, mode = 'li
   });
   try {
     await page.goto(`${buildDir ? TEST_ORIGIN : process.env.CONSOLE_URL}/#${path}`);
-    await page.locator('.console-toolbar').waitFor();
+    await page.locator('.console-toolbar').getByRole('button', { name: '下载与文件' }).waitFor();
     await exercise(page);
     assert.deepEqual(errors, [], `Runtime errors on ${path}`);
     assert.deepEqual(writes, [], `Unexpected write attempts on ${path}`);
@@ -176,6 +176,48 @@ for (const [path, button, sections] of [
     assert.ok(box.y >= 0 && box.y + box.height <= 640, JSON.stringify(box));
     await screenshot(page, `${path.slice(1)}-form-${mode}`);
   }, { width: 390, height: 640, mode });
+});
+
+test('Schema form keeps Save visible while the body scrolls in a short desktop window', async () => {
+  await withPage('/schemas', async page => {
+    await page.getByRole('button', { name: '注册 Schema', exact: true }).first().click();
+    const dialog = page.getByRole('dialog');
+    await dialog.waitFor();
+    const save = dialog.getByRole('button', { name: /^保\s*存$/ });
+    const body = dialog.locator('.ant-modal-body');
+    assert.ok(await body.evaluate(el => el.scrollHeight > el.clientHeight));
+    const before = await save.boundingBox();
+    assert.ok(before.y >= 0 && before.y + before.height <= 560, JSON.stringify(before));
+    await body.evaluate(el => { el.scrollTop = el.scrollHeight; });
+    assert.ok(await body.evaluate(el => el.scrollTop > 0));
+    assert.deepEqual(await save.boundingBox(), before);
+  }, { width: 1200, height: 560 });
+});
+
+test('download history follows a Schema file across pages and reloads', async () => {
+  const file = { ...record, id: 'downloadable-file', data: null, dataPreview: null, fileName: 'result.txt', bytes: 11, url: '/api/records/result.txt', contentType: 'text/plain' };
+  await withPage('/schema-records', async page => {
+    await page.evaluate(() => {
+      document.addEventListener('click', (event) => {
+        const link = event.target;
+        if (link instanceof HTMLAnchorElement && link.parentNode === document.body && link.download === 'result.txt') {
+          event.preventDefault();
+          document.body.dataset.downloadPath = new URL(link.href).pathname;
+        }
+      });
+    });
+    await page.getByRole('link', { name: 'result.txt' }).click();
+    assert.equal(await page.locator('body').getAttribute('data-download-path'), '/api/records/result.txt');
+    await page.getByRole('button', { name: '查看下载' }).click();
+    const drawer = page.getByRole('dialog', { name: '下载与文件' });
+    await drawer.getByText('result.txt', { exact: true }).waitFor();
+    await page.goto(new URL('/#/flows', page.url()).href);
+    await page.reload();
+    await page.getByRole('button', { name: '下载与文件' }).click();
+    await drawer.getByText('result.txt', { exact: true }).waitFor();
+    await drawer.getByRole('link', { name: '回到来源' }).click();
+    assert.equal(new URL(page.url()).hash, '#/schema-records');
+  }, { width: 780, overrides: { '/api/schema-records': [file] } });
 });
 
 test('record editor and script workbench fit mobile widths without submitting data', async () => {

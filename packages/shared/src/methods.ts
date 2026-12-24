@@ -30,6 +30,8 @@ export const RpcMethod = {
   WaitSignal: "browser.waitSignal",
   Eval: "browser.eval",
   Download: "browser.download",
+  ListDownloads: "browser.listDownloads",
+  ManageDownload: "browser.manageDownload",
   SwitchTab: "browser.switchTab",
   SelectOption: "browser.selectOption",
   PressKey: "browser.pressKey",

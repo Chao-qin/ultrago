@@ -52,6 +52,26 @@
   padding-right: 12px;
 }
 
+.ant-modal.schema-form-modal {
+  padding-bottom: 0;
+}
+
+.ant-modal.schema-form-modal .ant-modal-container {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 32px);
+}
+
+.ant-modal.schema-form-modal .ant-modal-header,
+.ant-modal.schema-form-modal .ant-modal-footer {
+  flex-shrink: 0;
+}
+
+.ant-modal.schema-form-modal .ant-modal-body {
+  min-height: 0;
+  max-height: none;
+}
+
 .ant-popover.ant-popover,
 .ant-select-dropdown.ant-select-dropdown,
 .ant-dropdown.ant-dropdown {

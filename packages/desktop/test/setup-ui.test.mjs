@@ -16,12 +16,13 @@ test('every action the setup page asks for exists in the client', () => {
   for (const name of used) assert.ok(actions.has(name), `准备页调用了客户端没有的 action：${name}`);
 });
 
-test('the extension folder can be copied as well as opened', () => {
+test('the primary installer opens Chrome and retains directory fallbacks', () => {
   // Chrome's “加载已解压的扩展程序” dialog asks for a folder path the user cannot paste from an opened Finder window.
-  assert.match(page, /<button id="extension-copy">复制扩展目录<\/button>/, '复制按钮应是实心主按钮');
-  assert.match(page, /<button id="extension-copy">[^<]*<\/button>[^<]*<button data-action="extensionFolder" class="secondary">/, '复制与打开并排');
+  assert.match(page, /<button id="extension-install">打开 Chrome 并复制目录<\/button>/, '安装引导应是实心主按钮');
+  assert.match(page, /<button id="extension-copy" class="secondary">[^<]*<\/button>[^<]*<button data-action="extensionFolder" class="secondary">/, '复制与打开并排');
   assert.match(page, /<small id="extension-copy-status" role="status"><\/small>/, '复制结果需要回显');
   assert.match(ui, /\$\('extension-copy'\)\.addEventListener\('click'/, '复制按钮没有接线');
+  assert.ok(actions.has('openExtensionInstaller'), '客户端没有实现 openExtensionInstaller');
   assert.ok(actions.has('copyExtensionFolder'), '客户端没有实现 copyExtensionFolder');
   assert.match(main, /clipboard\.writeText\(paths\.extension\)/, '没有把扩展目录写进剪贴板');
 });

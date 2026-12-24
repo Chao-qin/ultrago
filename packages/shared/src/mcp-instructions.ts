@@ -258,6 +258,8 @@ export const MCP_TOOL_INSTRUCTIONS = {
       frameId: 'Run in this frame instead of the top frame: the number before "_" in a frame-prefixed ref (42 for "42_e3")',
     },
   },
+  [RpcMethod.ManageDownload]: null,
+  [RpcMethod.ListDownloads]: null,
   [RpcMethod.Download]: {
     name: "download",
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },

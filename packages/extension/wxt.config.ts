@@ -18,7 +18,7 @@ export default defineConfig({
   }),
   manifest: ({ browser }) => ({
     name: "UltraGo",
-    version: '0.1.7',
+    version: '0.1.8',
     description:
       "Browser executor for an MCP-driven agent: a local Node MCP server drives this browser via WS-RPC.",
     icons: {

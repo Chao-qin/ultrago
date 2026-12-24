@@ -53,6 +53,8 @@ export const RPC_TRAITS = {
   // Page JS can do anything, so a resend must not run it again; it is not a recorded action (RECORDABLE_READS
   // captures it), so `mutating` stays false.
   [RpcMethod.Eval]: act({ mutating: false }),
+  [RpcMethod.ManageDownload]: act({ mutating: false, tabScoped: false }),
+  [RpcMethod.ListDownloads]: read({ tabScoped: false }),
   [RpcMethod.Download]: act({ mutating: false, tabScoped: false }),
   [RpcMethod.SwitchTab]: act({ mutating: false, unsafeToRepeat: false, tabScoped: false }),
   [RpcMethod.SelectOption]: act({ domOp: "select" }),

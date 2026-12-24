@@ -78,6 +78,9 @@ export async function createIngress({ token, nativeToken, resolve, discover, sam
       void Promise.resolve().then(openConnections).then(() => res.writeHead(204).end()).catch(() => res.writeHead(500).end('Connection page unavailable'));
       return;
     }
+    if (service === 'backend' && policyPath.replace(/\/+$/, '') === '/__bcp/backend/internal/browsers/downloads') {
+      res.writeHead(403).end('Desktop download history requires native access'); return;
+    }
     // The coordinator switches browser-tool policy on the backend directly; a proxied caller never may.
     if (service === 'backend' && policyPath.startsWith('/__bcp/backend/internal/browsers/policy')) {
       res.writeHead(403, { 'Content-Type': 'application/json' }).end(JSON.stringify({ message: '浏览器能力只能在客户端的准备与连接页面修改。' }));

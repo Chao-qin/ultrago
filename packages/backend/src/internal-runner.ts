@@ -506,7 +506,8 @@ export class InternalRunner {
         : null;
       let result: unknown;
       if (!sourceAttachments) {
-        result = await this.dispatcher.dispatch(target, method as RpcMethod, uploadParams);
+        const browserParams = method === RpcMethod.Download ? { ...uploadParams, sourceRunId: run.runId } : uploadParams;
+        result = await this.dispatcher.dispatch(target, method as RpcMethod, browserParams);
       } else if (!sourceAttachments.length) {
         result = { ok: true, files: [], skipped: true };
       } else {

@@ -459,19 +459,28 @@ export class Coordinator extends EventEmitter {
 
   async runPull(baseUrl) {
     const controller = this.pullController = new AbortController();
+    const entry = { id: randomUUID(), kind: 'model', name: LOCAL_MODEL, started: Date.now() };
+    const report = (state, error) => {
+      const progress = this.localModel.pull;
+      this.emit('model-download', { ...entry, state, error, received: progress?.completed, total: progress?.total });
+    };
     this.localModel.pull = { status: 'running', completed: 0, total: 0, error: '' };
+    report('in_progress');
     this.emit('change');
     try {
       await this.ollama.pull({ baseUrl, model: LOCAL_MODEL, signal: controller.signal, onProgress: ({ completed, total }) => {
         this.localModel.pull = { status: 'running', completed, total, error: '' };
+        report('in_progress');
         this.emit('change');
       } });
       // Re-checked before the progress is cleared, so the page never flashes the download button back.
       await this.detectLocalModel();
+      report('complete');
       this.localModel.pull = null;
       this.recordLog({ service: 'desktop', text: `本机模型 ${LOCAL_MODEL} 已下载。` });
     } catch (error) {
       const cancelled = controller.signal.aborted;
+      report('interrupted', cancelled ? '已取消' : stripVTControlCharacters(error.message).slice(0, 300));
       this.localModel.pull = cancelled ? null : { ...this.localModel.pull, status: 'failed', error: error.message };
       if (!cancelled) this.recordLog({ service: 'desktop', text: `本机模型下载失败：${error.message}` });
     } finally {

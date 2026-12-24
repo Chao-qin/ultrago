@@ -1,3 +1,4 @@
+import { DownloadLink } from '../components/DownloadLink';
 import { useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
@@ -242,5 +243,5 @@ function FileCell({ row }: { row: SchemaRecordListRow }) {
       </Space>
     );
   }
-  return <a href={row.url ?? undefined} download>{row.fileName}</a>;
+  return <DownloadLink href={row.url ?? undefined} name={row.fileName}>{row.fileName}</DownloadLink>;
 }

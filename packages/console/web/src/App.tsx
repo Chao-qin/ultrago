@@ -27,6 +27,7 @@ import { useTheme } from "./theme";
 import { UnsavedChangesProvider } from './components/unsaved-changes-guard';
 import { BorderBeam } from './components/magicui/border-beam';
 import { ConsoleCommandMenu } from './components/console-command-menu';
+import { DownloadCenter } from "./components/DownloadCenter";
 import { ConsoleRefreshButton } from './components/console-refresh-button';
 import { ConsoleBreadcrumb } from './components/console-breadcrumb';
 import { EmptyState } from './components/EmptyState';
@@ -207,6 +208,7 @@ function AppContent() {
           </div>
           <div className="console-toolbar-actions">
             <button type="button" className="console-command-trigger" aria-label="搜索工作区" aria-keyshortcuts="Control+k Meta+k" onClick={() => setCommandOpen(true)}><SearchOutlined aria-hidden="true" /><span>前往工作区</span><kbd>⌘ / Ctrl K</kbd></button>
+            <DownloadCenter />
             <ConsoleRefreshButton />
             <Tooltip title={mode === 'dark' ? '切换到日间模式' : '切换到夜间模式'}>
               <Button type="text" icon={mode === 'dark' ? <SunOutlined /> : <MoonOutlined />} onClick={toggleMode} aria-label={mode === 'dark' ? '切换到日间模式' : '切换到夜间模式'} />

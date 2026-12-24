@@ -7,7 +7,7 @@
 import { isAbsolute } from "node:path";
 import { timingSafeEqual } from "node:crypto";
 import { Router, type Request, type Response } from "express";
-import { isValidInstanceId, type BrowserSelector, type BrowserSetupRequest } from "@bcp/shared";
+import { RpcMethod, isValidInstanceId, type BrowserSelector, type BrowserSetupRequest } from "@bcp/shared";
 import { config } from "./config.js";
 import { BrowserSetupService } from "./browser-setup-service.js";
 import { BrowserDispatcher } from "./browser-dispatcher.js";
@@ -42,6 +42,34 @@ export function createBrowserHttpRouter(setup: BrowserSetupService, dispatcher: 
   };
 
   router.get('/connected', (_req, res) => res.json(ws?.listBrowsers() ?? []));
+  router.get('/downloads', requireToken, async (_req, res) => {
+    const browsers = (ws?.listBrowsers() ?? []).filter((browser) => browser.kind === 'chrome' && browser.ready);
+    const results = await Promise.all(browsers.map(async ({ instanceId }) => {
+      try {
+        const entries = await dispatcher.dispatchRpc({ kind: 'chrome', instanceId }, RpcMethod.ListDownloads, {});
+        return { instanceId, entries };
+      } catch {
+        return { instanceId, entries: null };
+      }
+    }));
+    res.json(results);
+  });
+
+  router.post('/downloads', requireToken, async (req, res) => {
+    const { instanceId, id, action } = req.body ?? {};
+    if (!isValidInstanceId(instanceId) || !Number.isSafeInteger(id) || id < 0 || (action !== 'cancel' && action !== 'retry')) {
+      res.status(400).json({ error: 'invalid download action' }); return;
+    }
+    if (!ws?.listBrowsers().some((browser) => browser.kind === 'chrome' && browser.instanceId === instanceId && browser.ready)) {
+      res.status(409).json({ error: 'browser is disconnected' }); return;
+    }
+    try {
+      res.json(await dispatcher.dispatchRpc({ kind: 'chrome', instanceId }, RpcMethod.ManageDownload, { id, action }));
+    } catch {
+      res.status(409).json({ error: 'download action unavailable' });
+    }
+  });
+
   router.post('/probe', requireToken, async (req, res) => {
     const { instanceId } = req.body ?? {};
     if (!isValidInstanceId(instanceId) || !ws?.listBrowsers().some((b) => b.kind === 'chrome' && b.instanceId === instanceId && b.ready)) {

@@ -330,6 +330,8 @@ function SchemaEditor({
   return (
     <Modal
       open
+      centered
+      className="schema-form-modal"
       width={760}
       title={title}
       onCancel={onClose}

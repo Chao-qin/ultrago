@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'"><title>UltraGo · 准备与连接</title><link rel="stylesheet" href="setup.css"></head>
 <body><div class="app">
-  <header class="app-header"><div class="brand"><img class="brand-icon" src="app-icon.png" alt=""><strong>UltraGo</strong><span class="brand-sub">准备与连接</span></div><div class="header-actions"><span id="overall" class="status">等待准备</span><button data-action="workbench" id="header-workbench" hidden>进入工作台 →</button></div></header>
+  <header class="app-header"><div class="brand"><img class="brand-icon" src="app-icon.png" alt=""><strong>UltraGo</strong><span class="brand-sub">准备与连接</span></div><div class="header-actions"><span id="overall" class="status">等待准备</span><button id="header-downloads" data-action="workbench" data-input="downloads" class="secondary" hidden>下载与文件</button><button data-action="workbench" id="header-workbench" hidden>进入工作台 →</button></div></header>
   <main>
     <div id="error" role="alert" hidden></div>
     <div class="layout">
@@ -34,13 +34,12 @@
         <details class="diagnostics"><summary>数据与运行环境</summary><p id="directory"></p><button data-action="dataFolder" class="secondary">打开数据目录</button><p>内置 Node.js、Python、Pillow 和 openpyxl。工作数据保存在本机。</p></details>
       </section>
       <section id="browser" class="wizard-panel" aria-labelledby="browser-title" hidden>
-        <div class="section-head"><div class="title-row"><h2 id="browser-title" tabindex="-1">连接 Chrome</h2><span id="browser-status" class="status">等待连接</span></div><p>按下面三步装好扩展，浏览器会自动出现在这里。</p></div>
+        <div class="section-head"><div class="title-row"><h2 id="browser-title" tabindex="-1">连接 Chrome</h2><span id="browser-status" class="status">等待连接</span></div><p>装好扩展后，浏览器会自动出现在这里。</p></div>
         <div class="card connection-box"><label for="browser-select">选择浏览器</label><div class="actions"><select id="browser-select"><option value="">等待扩展连接…</option></select><button id="select-browser">确认连接</button><button data-action="state" class="secondary">刷新</button></div><small>只连接了一个 Chrome 时会自动确认；所选浏览器离线时不会切换到其他浏览器。</small></div>
         <div id="bridge-repair" class="inline-error" role="alert" hidden><p id="bridge-status"></p><button id="repair-bridge" data-action="repairBridge" class="secondary">修复连接组件</button></div>
         <details id="install-guide" open><summary>安装扩展</summary><ol class="install-steps">
-          <li><span class="step-no">01</span><strong>开启开发者模式</strong><span>打开 <code>chrome://extensions</code>，开启“开发者模式”。</span></li>
-          <li><span class="step-no">02</span><strong>加载扩展目录</strong><span>点击“加载已解压的扩展程序”，选择扩展目录。</span><span class="folder-actions"><button id="extension-copy">复制扩展目录</button><button data-action="extensionFolder" class="secondary">打开扩展目录</button></span><small id="extension-copy-status" role="status"></small></li>
-          <li><span class="step-no">03 · 建议</span><strong>以后从专用快捷方式打开</strong><span>以后用桌面上的「Chrome（UltraGo）」打开 Chrome：后台任务窗口被其他窗口挡住时仍会继续渲染。先彻底退出 Chrome（Windows：任务栏里不剩 Chrome；macOS：按 ⌘Q 退出），再用它打开。</span><button id="chrome-shortcut" class="secondary">在桌面创建快捷方式</button><small id="chrome-shortcut-status" role="status"></small></li>
+          <li><strong>在 Chrome 中加载扩展</strong><span>按钮会打开 Chrome 扩展页并复制扩展目录。首次请开启“开发者模式”，再点“加载已解压的扩展程序”。</span><span id="extension-picker-hint"></span><span class="folder-actions"><button id="extension-install">打开 Chrome 并复制目录</button><button id="extension-copy" class="secondary">仅复制目录</button><button data-action="extensionFolder" class="secondary">打开扩展目录</button></span><button id="extension-assist" class="secondary" hidden>打开 Chrome 并辅助填入目录</button><small id="extension-copy-status" role="status"></small></li>
+          <li><strong>以后从专用快捷方式打开</strong><span>以后用桌面上的「Chrome（UltraGo）」打开 Chrome：后台任务窗口被其他窗口挡住时仍会继续渲染。先彻底退出 Chrome（Windows：任务栏里不剩 Chrome；macOS：按 ⌘Q 退出），再用它打开。</span><button id="chrome-shortcut" class="secondary">在桌面创建快捷方式</button><small id="chrome-shortcut-status" role="status"></small></li>
         </ol><button data-action="chromeDownload" class="text">还没有 Chrome？下载安装 ↗</button></details>
       </section>
       <section id="model" class="wizard-panel" aria-labelledby="model-title" hidden>

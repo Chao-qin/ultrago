@@ -412,9 +412,17 @@ export interface RpcContracts {
      *  truncated is set when the serialized result exceeded the size cap. */
     result: { value: unknown; truncated?: boolean };
   };
+  [RpcMethod.ManageDownload]: {
+    params: { id: number; action: "cancel" | "retry" };
+    result: { ok: boolean };
+  };
+  [RpcMethod.ListDownloads]: {
+    params: Record<string, never>;
+    result: Array<{ id: number; path: string; state: "in_progress" | "complete" | "interrupted"; started: string; received: number; total: number; canResume: boolean; error?: string; sourceRunId?: string }>;
+  };
   [RpcMethod.Download]: {
     /** filename is relative to the browser's Downloads directory (chrome API limit). */
-    params: { url: string; filename?: string };
+    params: { url: string; filename?: string; sourceRunId?: string };
     /** `state` is the download's TERMINAL state when one was reached inside the
      *  call's short wait ("complete" | "interrupted"), otherwise "in_progress".
      *  The old shape reported an id and nothing else, so a download that Chrome
