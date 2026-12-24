@@ -97,7 +97,7 @@ for (const file of ['src/main.mjs', 'src/shell-controls.mjs', 'src/shell-preload
 }
 sameBytes(await readFile(join(resources, 'templates/desktop-readonly-demo.json')), await readFile(new URL('../templates/desktop-readonly-demo.json', import.meta.url)), '包内示例模板未更新');
 sameBytes(await readFile(join(resources, 'console-web/index.html')), await readFile(new URL('../../console/dist-web/index.html', import.meta.url)), '包内工作台页面未更新');
-for (const name of ['baidu-hot-search', '1688-offer-snatch']) sameBytes(await readFile(join(resources, 'templates', `${name}.json`)), await readFile(new URL(`../../../resource/playbooks/${name}.json`, import.meta.url)), `包内模板未更新：${name}`);
+for (const name of ['baidu-hot-search', '1688-offer-snatch', 'doudian-shopprofile']) sameBytes(await readFile(join(resources, 'templates', `${name}.json`)), await readFile(new URL(`../../../resource/playbooks/${name}.json`, import.meta.url)), `包内模板未更新：${name}`);
 sameBytes(await readFile(join(resources, 'contracts/raw-1688-offer@2.json')), await readFile(new URL('../../../.claude/skills/product-preprocess/raw-1688-offer.schema.json', import.meta.url)), '包内1688出参契约未更新');
 for (const name of ['manifest.json', 'background.js', 'sidepanel.html']) sameBytes(await readFile(join(resources, 'extension', name)), await readFile(new URL(`../../extension/.output/chrome-mv3/${name}`, import.meta.url)), `包内扩展未更新：${name}`);
 for (const folder of ['chunks', 'assets']) for (const name of await readdir(new URL(`../../extension/.output/chrome-mv3/${folder}`, import.meta.url))) sameBytes(await readFile(join(resources, 'extension', folder, name)), await readFile(new URL(`../../extension/.output/chrome-mv3/${folder}/${name}`, import.meta.url)), `包内扩展资源未更新：${name}`);
@@ -121,6 +121,9 @@ if (mac) {
 } else sameBytes(packagedHost, await readFile(new URL(host[1], import.meta.url)), '包内原生宿主与 MCP 启动器未更新');
 for (const name of ['delivery-executor', 'delivery-ingest.service']) sameBytes(extractFile(join(resources, 'app.asar'), `node_modules/@bcp/console/dist/runs/${name}.js`), await readFile(new URL(`../../console/dist/runs/${name}.js`, import.meta.url)), `包内工作台模块未更新：${name}`);
 sameBytes(extractFile(join(resources, 'app.asar'), 'node_modules/@bcp/console/dist/flows/flow-runner.service.js'), await readFile(new URL('../../console/dist/flows/flow-runner.service.js', import.meta.url)), '包内脚本执行器不是当前编译版本');
+for (const name of ['shop-profile', 'doudian-shop-profile', 'product-preprocess-config']) {
+  sameBytes(await readFile(join(resources, 'contracts', name + '.schema.json')), await readFile(new URL(`../../../.claude/skills/product-preprocess/${name}.schema.json`, import.meta.url)), name + ' 契约未更新');
+}
 process.stdout.write(mac
   ? `macOS ${arch} 包内容检查通过：${files.length} 个归档路径，运行资源齐全且可执行，应用标识正确。\n`
   : `Windows x64 包内容检查通过：${files.length} 个归档路径，运行资源齐全，主程序品牌图标和产品信息正确。\n`);

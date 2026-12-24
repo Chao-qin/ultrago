@@ -69,7 +69,7 @@ const CONFIG_FIELDS: Record<string, FieldPresentation> = {
 };
 const PRESENTATIONS: Record<string, { versions: number[]; fields: Record<string, FieldPresentation> }> = {
   'shop-profile': { versions: [1, 2], fields: SHOP_FIELDS },
-  'product-preprocess-config': { versions: [1], fields: CONFIG_FIELDS },
+  'product-preprocess-config': { versions: [1, 2], fields: CONFIG_FIELDS },
   'canonical-product': { versions: [1, 2, 3, 6, 7], fields: SHOP_FIELDS },
 };
 

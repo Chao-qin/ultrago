@@ -24,6 +24,7 @@ test('actual shop enum fields have a business name and an explanation for every 
 test('pricing strategies explain each formula without changing the contract or source schema', () => {
   const before = JSON.stringify(CONFIG);
   const result = presentRecordSchema(CONFIG, 'product-preprocess-config', 1);
+  assert.deepEqual(presentRecordSchema(CONFIG, 'product-preprocess-config', 2), result);
   const options = editorEnumOptions(getValue(result, ['properties', 'pricing', 'properties', 'strategy']) as EditorSchema);
   assert.equal(options?.length, 4);
   assert.ok(options?.find((option) => option.value === 'percentage_plus_fixed')?.description?.includes('百分比'));
