@@ -1,8 +1,8 @@
-import { app, BrowserWindow, ipcMain, Menu, Tray, nativeImage, shell, session, utilityProcess, safeStorage, dialog } from 'electron';
-import { chromeShortcutSpec, macChromeLauncher, writeMacChromeLauncher } from './chrome-shortcut.mjs';
+import { app, clipboard, BrowserWindow, ipcMain, Menu, Tray, nativeImage, shell, session, utilityProcess, safeStorage, dialog } from 'electron';
+import { chromeExecutable, chromeShortcutSpec, macChromeApp, macChromeLauncher, writeMacChromeLauncher } from './chrome-shortcut.mjs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { fork as forkNode } from 'node:child_process';
+import { fork as forkNode, spawn } from 'node:child_process';
 import { Coordinator } from './coordinator.mjs';
 import { applicationPaths } from './paths.mjs';
 import { agentSetup, checkMcpStdio, connectAgent, detectAgents } from './agent-setup.mjs';
@@ -171,11 +171,25 @@ else {
         demo: async () => { await coordinator.runDemo(); return coordinator.snapshot(); },
         repairBridge: async () => { await coordinator.prepareBridge(); return coordinator.snapshot(); },
         extensionFolder: () => shell.openPath(paths.extension),
-        // Chrome's “加载已解压的扩展程序” dialog needs the folder typed in, so offer the path itself as well.
-        copyExtensionFolder: async () => {
-          const { clipboard } = await import('electron');
-          await clipboard.writeText(paths.extension);
+        copyExtensionFolder: () => {
+          clipboard.writeText(paths.extension);
           return paths.extension;
+        },
+        openExtensionInstaller: async () => {
+          const chromeApp = mac ? macChromeApp(app.getPath('home')) : null;
+          const executable = mac
+            ? chromeApp && join(chromeApp, 'Contents', 'MacOS', 'Google Chrome')
+            : process.platform === 'win32' && chromeExecutable(process.env);
+          if (!executable) throw new Error('未找到 Chrome，请先安装 Chrome，或手动打开 chrome://extensions。');
+          await new Promise((resolve, reject) => {
+            const chrome = spawn(executable, ['chrome://extensions'], { detached: true, stdio: 'ignore' });
+            chrome.once('error', reject);
+            chrome.once('spawn', () => {
+              chrome.unref();
+              resolve();
+            });
+          });
+          clipboard.writeText(paths.extension);
         },
         extensions: () => shell.openExternal('https://support.google.com/chrome_webstore/answer/2664769?hl=zh-Hans'),
         chromeDownload: () => shell.openExternal('https://www.google.com/chrome/'),

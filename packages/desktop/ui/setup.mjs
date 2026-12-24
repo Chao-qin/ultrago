@@ -317,6 +317,23 @@ async function action(name, input, background = name === 'state') {
 }
 document.querySelectorAll('[data-action]').forEach((button) => button.addEventListener('click', () => void action(button.dataset.action, button.dataset.input)));
 $('select-browser').addEventListener('click', () => void action('selectBrowser', $('browser-select').value));
+$('extension-picker-hint').textContent = navigator.platform.startsWith('Mac')
+  ? '在选目录窗口按 ⌘⇧G，粘贴路径，按回车后确认。'
+  : '在选目录窗口粘贴路径，然后确认选择。';
+$('extension-install').addEventListener('click', async (event) => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  $('extension-copy-status').textContent = '';
+  try {
+    if (!bridge) throw new Error('此页面需要在 Electron 客户端内打开。');
+    await bridge.action('openExtensionInstaller');
+    $('extension-copy-status').textContent = '已请求打开 Chrome，扩展目录已复制。';
+  } catch (error) {
+    $('extension-copy-status').textContent = `打开失败：${error.message} 可仅复制目录，再手动打开 chrome://extensions。`;
+  } finally {
+    button.disabled = false;
+  }
+});
 $('extension-copy').addEventListener('click', async () => {
   $('extension-copy-status').textContent = '';
   try {

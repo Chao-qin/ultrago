@@ -91,6 +91,9 @@ try {
     if (screenshots) await page.screenshot({ path: join(screenshots, `${width}-${colorScheme}-workspace.png`), fullPage: true, animations: 'disabled' });
     await page.locator('#next-step').click();
     assert.equal(await page.locator('#browser').isVisible(), true);
+    await page.locator('#extension-install').click();
+    await page.getByRole('status').filter({ hasText: '扩展目录已复制' }).waitFor();
+    assert.equal(await page.evaluate(() => window.__bridgeCalls.filter(([name]) => name === 'openExtensionInstaller').length), 1);
     assert.equal(await page.locator('#bridge-repair').isVisible(), false, '自动注册成功时不应显示额外注册入口');
     assert.equal(await page.locator('[data-step-target="1"] .step-status').textContent(), '等待确认 Chrome');
     assert.match(await page.locator('[data-step-target="1"]').getAttribute('class'), /attention/, '服务就绪后待办转到连接 Chrome');

@@ -178,6 +178,22 @@ for (const [path, button, sections] of [
   }, { width: 390, height: 640, mode });
 });
 
+test('Schema form keeps Save visible while the body scrolls in a short desktop window', async () => {
+  await withPage('/schemas', async page => {
+    await page.getByRole('button', { name: '注册 Schema', exact: true }).first().click();
+    const dialog = page.getByRole('dialog');
+    await dialog.waitFor();
+    const save = dialog.getByRole('button', { name: '保存', exact: true });
+    const body = dialog.locator('.ant-modal-body');
+    assert.ok(await body.evaluate(el => el.scrollHeight > el.clientHeight));
+    const before = await save.boundingBox();
+    assert.ok(before.y >= 0 && before.y + before.height <= 560, JSON.stringify(before));
+    await body.evaluate(el => { el.scrollTop = el.scrollHeight; });
+    assert.ok(await body.evaluate(el => el.scrollTop > 0));
+    assert.deepEqual(await save.boundingBox(), before);
+  }, { width: 1200, height: 560 });
+});
+
 test('record editor and script workbench fit mobile widths without submitting data', async () => {
   await withPage('/schema-records', async page => {
     await page.getByRole('button', { name: '新增记录', exact: true }).click();
