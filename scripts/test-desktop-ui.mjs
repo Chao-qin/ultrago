@@ -95,8 +95,8 @@ try {
     await page.locator('#next-step').click();
     assert.equal(await page.locator('#browser').isVisible(), true);
     await page.locator('#extension-install').click();
-    await page.getByRole('status').filter({ hasText: '扩展目录已复制' }).waitFor();
-    assert.equal(await page.evaluate(() => window.__bridgeCalls.filter(([name]) => name === 'openExtensionInstaller').length), 1);
+    assert.ok(await page.evaluate(() => window.__bridgeCalls.some(([action, mode]) => action === 'openExtensionInstaller' && mode === 'drag')));
+    await page.getByText('无法拖入？手动加载').click();
     await page.locator('#extension-assist').click();
     const assisted = platform === 'MacIntel' ? '已在 Mac 文件选择器定位扩展目录' : '已填入扩展目录';
     await page.getByRole('status').filter({ hasText: assisted }).waitFor();

@@ -10,6 +10,7 @@ import { createShellControls } from './shell-controls.mjs';
 import { positionWindowsExtensionPicker } from './windows-extension-picker.mjs';
 import { positionMacExtensionPicker } from './mac-extension-picker.mjs';
 import { createDownloadHistory } from './downloads.mjs';
+import { closeExtensionDrag, showExtensionDrag } from './extension-drag.mjs';
 import { createTrayImage } from './tray-icon.mjs';
 import { OLLAMA_DOWNLOAD } from './local-model.mjs';
 
@@ -52,6 +53,7 @@ else {
   };
   const hideToTray = () => {
     if (closing || !tray || tray.isDestroyed()) return;
+    closeExtensionDrag();
     window.hide();
     if (process.platform === 'win32' && !trayNoticeShown) {
       trayNoticeShown = true;
@@ -187,7 +189,8 @@ else {
           clipboard.writeText(folder);
           return folder;
         },
-        openExtensionInstaller: async () => {
+        openExtensionInstaller: async (mode) => {
+          if (mode !== 'drag') closeExtensionDrag();
           const folder = await coordinator.extensionForChrome();
           const chromeApp = mac ? macChromeApp(app.getPath('home')) : null;
           const executable = mac
@@ -202,7 +205,8 @@ else {
               resolve();
             });
           });
-          clipboard.writeText(folder);
+          if (mode === 'drag') await showExtensionDrag(folder, iconPath, coordinator, window);
+          else clipboard.writeText(folder);
         },
         assistExtensionPicker: async () => {
           const folder = await coordinator.extensionForChrome();
