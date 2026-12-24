@@ -94,10 +94,8 @@ try {
     if (screenshots) await page.screenshot({ path: join(screenshots, `${width}-${colorScheme}-workspace.png`), fullPage: true, animations: 'disabled' });
     await page.locator('#next-step').click();
     assert.equal(await page.locator('#browser').isVisible(), true);
-    await page.locator('#extension-install').click();
-    await page.getByRole('status').filter({ hasText: '扩展目录已复制' }).waitFor();
-    assert.equal(await page.evaluate(() => window.__bridgeCalls.filter(([name]) => name === 'openExtensionInstaller').length), 1);
     await page.locator('#extension-assist').click();
+    assert.equal(await page.locator('#extension-install').isVisible(), false);
     const assisted = platform === 'MacIntel' ? '已在 Mac 文件选择器定位扩展目录' : '已填入扩展目录';
     await page.getByRole('status').filter({ hasText: assisted }).waitFor();
     assert.equal(await page.evaluate(() => window.__bridgeCalls.filter(([name]) => name === 'assistExtensionPicker').length), 1);

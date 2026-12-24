@@ -130,14 +130,16 @@ details[open]>summary::before{transform:rotate(90deg)}
 .connection-box.ok>label::before{background:var(--ok)}
 @keyframes listen{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--warn) 45%,transparent)}100%{box-shadow:0 0 0 9px transparent}}
 #install-guide summary{font-size:13px}
-.install-steps{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-.install-steps li{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;display:flex;flex-direction:column;align-items:flex-start;gap:8px;min-width:0;font-size:13px;color:var(--muted)}
-.install-steps li>strong{color:var(--text);font-weight:500;font-size:14px}
-.install-steps li>button,.install-steps .folder-actions{margin-top:auto}
-.install-steps .folder-actions{display:flex;flex-wrap:wrap;gap:8px}
-.install-steps li small{overflow-wrap:anywhere}
-.install-steps small:empty{display:none}
-#install-guide>.text{font-size:13px;margin-top:14px}
+.install-card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px}
+.install-main{display:flex;flex-direction:column;align-items:flex-start;gap:8px}
+.install-main strong{font-size:14px;font-weight:600}
+.install-main p,.install-more p{font-size:13px;color:var(--muted)}
+.folder-actions,.install-more-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.install-main small,.install-more small{overflow-wrap:anywhere}
+.install-main small:empty,.install-more small:empty{display:none}
+.install-more{margin-top:16px;padding-top:12px}
+.install-more[open]>summary{margin-bottom:10px}
+.install-more p{margin-top:10px}
 
 /* AI 模型 */
 .model-why{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:18px}
@@ -247,7 +249,6 @@ div.pref-main{cursor:default}
   .checklist-head p{display:none}
   .sidebar-foot{padding-top:10px}
   .model-why,.model-options{grid-template-columns:minmax(0,1fr)}
-  .install-steps{grid-template-columns:minmax(0,1fr)}
 }
 @media(max-width:640px){
   .service-grid,.connection-summary,.book-grid,.field-row{grid-template-columns:minmax(0,1fr)}

@@ -323,9 +323,10 @@ const extensionAssist = $('extension-assist');
 const onMac = navigator.platform.startsWith('Mac');
 const onWindows = navigator.platform.startsWith('Win');
 extensionAssist.hidden = !onMac && !onWindows;
+$('extension-install').hidden = onMac || onWindows;
 $('extension-picker-hint').textContent = onMac
-  ? 'Mac 可用自动定位。授权后，在 Chrome 点“加载已解压的扩展程序”，等待目录定位，再点“选择”。手动操作可按 ⌘⇧G 粘贴路径。'
-  : '可让 UltraGo 填入目录，再点“选择文件夹”。也可手动粘贴路径。';
+  ? '授权后自动定位目录，再点击「选择」。'
+  : '自动填入目录后，点击「选择文件夹」。';
 
 async function openExtensionInstaller(assist) {
   const install = $('extension-install');
