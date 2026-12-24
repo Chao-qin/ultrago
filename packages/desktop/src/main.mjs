@@ -1,6 +1,7 @@
+import { installWorkbenchAuth } from './workbench-auth.mjs';
 import { prepareGuide, navigateGuide } from './chrome-navigation.mjs';
 import { extensionArgs } from './chrome-install.mjs';
-import { app, clipboard, BrowserWindow, ipcMain, Menu, Tray, nativeImage, shell, session, utilityProcess, safeStorage, dialog } from 'electron';
+import { app, clipboard, BrowserWindow, ipcMain, Menu, Tray, nativeImage, shell, utilityProcess, safeStorage, dialog } from 'electron';
 import { chromeExecutable, chromeShortcutSpec, macChromeApp, macChromeLauncher, writeMacChromeLauncher } from './chrome-shortcut.mjs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -30,6 +31,7 @@ else {
   let window;
   let coordinator;
   let polling;
+  let disposeAuth;
   let shellControls;
   let tray;
   let trayNoticeShown = false;
@@ -81,7 +83,7 @@ else {
       window, ipcMain, shell, dataDirectory: app.getPath('userData'), coordinator: () => coordinator,
       openModels: async () => {
         await showSetup();
-        window.webContents.send('desktop:state', { ...coordinator.snapshot(), openPanel: 'model' });
+        if (!closing && !window.isDestroyed()) window.webContents.send('desktop:state', { ...coordinator.snapshot(), openPanel: 'model' });
       },
     });
     const zoom = (delta) => window.webContents.setZoomFactor(Math.max(.5, Math.min(2, window.webContents.getZoomFactor() + delta)));
@@ -144,7 +146,7 @@ else {
     try {
       const paths = applicationPaths(app.getPath('userData'), process.resourcesPath, app.isPackaged);
       coordinator = new Coordinator({ paths, fork: utilityProcess.fork, safeStorage,
-        openConnections: async () => { await showSetup(); window.webContents.send('desktop:state', { ...coordinator.snapshot(), openPanel: 'agents' }); },
+        openConnections: async () => { await showSetup(); if (!closing && !window.isDestroyed()) window.webContents.send('desktop:state', { ...coordinator.snapshot(), openPanel: 'agents' }); },
         forkJob: (entry, args, options) => forkNode(entry, args, {
           ...options, execPath: process.execPath,
           execArgv: ['--require', fileURLToPath(new URL('./job-guard.cjs', import.meta.url))],
@@ -154,11 +156,13 @@ else {
       });
       coordinator.on('model-download', downloadHistory.recordModel);
       await coordinator.load();
+      if (closing || window.isDestroyed()) { finishInitialization(); return; }
       shellControls.restorePosition(coordinator.settings.shellPosition);
       resumePending = !!coordinator.settings.setupCompleted;
       // A login launch stays in the tray only when there is a tray and nothing left to set up.
       if (launchedAtLogin && !(tray && resumePending)) showWindow();
       coordinator.on('change', () => {
+        if (closing || window.isDestroyed()) return;
         shellControls?.update();
         if (!window.isDestroyed()) window.setTitle(`UltraGo · ${coordinator.snapshot().browserReady ? '已连接' : coordinator.phase === 'ready' ? '等待浏览器连接' : '准备与连接'}`);
         if (!window.isDestroyed() && window.webContents.getURL() === setupUrl.href) window.webContents.send('desktop:state', coordinator.snapshot());
@@ -166,12 +170,7 @@ else {
         // A restore that fails right after a login launch must not stay invisible in the tray.
         if (hiddenSinceLogin && coordinator.phase === 'failed') showWindow();
       });
-      session.defaultSession.webRequest.onBeforeSendHeaders((details, callback) => {
-        if (new URL(details.url).origin === coordinator.ingress.origin && details.webContentsId === window.webContents.id) {
-          details.requestHeaders.Authorization = `Bearer ${coordinator.token}`;
-        }
-        callback({ requestHeaders: details.requestHeaders });
-      });
+      disposeAuth = installWorkbenchAuth(window.webContents, coordinator);
       const guide = (client = 'generic') => agentSetup(client, app.isPackaged ? paths.native : process.execPath, app.isPackaged ? ['--mcp-stdio'] : [app.getAppPath(), '--mcp-stdio']);
       actions = {
         state: () => coordinator.refreshBrowsers(),
@@ -307,6 +306,7 @@ else {
       const refresh = async () => {
         if (coordinator.busy || closing) return;
         await coordinator.refreshBrowsers();
+        if (closing) return;
         if (resumePending && coordinator.phase === 'ready' && coordinator.snapshot().browserReady) {
           resumePending = false;
           await actions.workbench();
@@ -319,6 +319,7 @@ else {
       initializationError = error;
       showWindow();
       finishInitialization();
+      if (closing || window.isDestroyed()) return;
       window.webContents.send('desktop:state', { phase: 'failed', detail: `客户端资源未准备：${error.message}`, services: [], browsers: [] });
     }
   }).catch((error) => { process.stderr.write(`${error.message}\n`); app.quit(); });
@@ -329,6 +330,7 @@ else {
     if (closing) return;
     closing = true;
     clearInterval(polling);
+    disposeAuth?.();
     void Promise.resolve(coordinator?.close()).catch((error) => process.stderr.write(`退出清理失败：${error.message}\n`)).finally(() => { shellControls?.dispose(); cleanupComplete = true; app.quit(); });
   });
   app.on('will-quit', () => { if (tray && !tray.isDestroyed()) tray.destroy(); });

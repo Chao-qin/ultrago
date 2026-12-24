@@ -46,11 +46,12 @@ test('repeated quit waits for pending owned-service cleanup and starts it only o
   const app = new EventEmitter();
   let quitCalls = 0;
   let cleanupCalls = 0;
+  let detached = 0;
   let finishCleanup;
   const pending = new Promise((done) => { finishCleanup = done; });
   app.quit = () => { quitCalls++; };
   runInNewContext(`let closing = false; let cleanupComplete = false; const polling = undefined; ${registration[0]}`, {
-    app, shellControls: undefined, coordinator: { close: () => { cleanupCalls++; return pending; } }, clearInterval,
+    app, disposeAuth: () => { detached++; }, shellControls: undefined, coordinator: { close: () => { assert.equal(detached, 1); cleanupCalls++; return pending; } }, clearInterval,
     process: { stderr: { write: (message) => assert.fail(message) } },
   });
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -59,6 +60,7 @@ test('repeated quit waits for pending owned-service cleanup and starts it only o
     assert.equal(prevented, true, 'every quit must be blocked while cleanup is pending');
   }
   assert.equal(cleanupCalls, 1);
+  assert.equal(detached, 1);
   assert.equal(quitCalls, 0);
   finishCleanup();
   await new Promise((done) => setImmediate(done));
@@ -82,5 +84,49 @@ test('a login launch stays in the tray only with a tray and a completed setup, a
     let calls = 0;
     runInNewContext(failure[0], { hiddenSinceLogin, coordinator: { phase }, showWindow: () => { calls++; } });
     assert.equal(calls, shown, JSON.stringify({ hiddenSinceLogin, phase }));
+  }
+});
+
+test('late session requests after quit or window destruction pass through without credentials', async () => {
+  const { installWorkbenchAuth } = await import('../src/workbench-auth.mjs');
+  for (const quitFirst of [false, true]) {
+    const contents = new EventEmitter();
+    let destroyed = false;
+    let detached = 0;
+    let listener;
+    Object.defineProperty(contents, 'id', { get() {
+      if (destroyed) throw new Error('Object has been destroyed');
+      return 7;
+    } });
+    contents.session = { webRequest: { onBeforeSendHeaders(fn) {
+      if (fn === null) detached++;
+      else listener = fn;
+    } } };
+    const url = 'http://127.0.0.1:12345';
+    const dispose = installWorkbenchAuth(contents, { ingress: { origin: url }, token: 'fixture' });
+    const request = (webContentsId, target = url) => {
+      let calls = 0;
+      let headers;
+      listener({ webContentsId, url: target, requestHeaders: { Accept: 'text/plain' } }, result => {
+        calls++;
+        headers = result.requestHeaders;
+      });
+      assert.equal(calls, 1);
+      assert.equal(headers.Accept, 'text/plain');
+      return headers.Authorization;
+    };
+    assert.equal(request(7), 'Bearer fixture');
+    assert.equal(request(8), undefined);
+    assert.equal(request(7, 'https://example.org'), undefined);
+    assert.equal(request(7, 'invalid'), undefined);
+    if (quitFirst) {
+      dispose();
+      assert.equal(request(7), undefined);
+    }
+    destroyed = true;
+    contents.emit('destroyed');
+    dispose();
+    assert.equal(detached, 1);
+    assert.equal(request(7), undefined);
   }
 });
