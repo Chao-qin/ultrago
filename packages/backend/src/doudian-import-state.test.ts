@@ -186,6 +186,18 @@ test('book has no action that uploads a main image to the optional white-backgro
   assert.deepEqual(whiteUploads, []);
 });
 
+test('the publish page installs the beforeunload guard as soon as it loads', () => {
+  const networkStep = book.steps.find((step: any) => step.action?.params?.code?.join('\n').includes('window.__bcpNet = []'));
+  const code = networkStep.action.params.code.join('\n');
+  // DouDian registers beforeunload on load; only a capture-phase listener
+  // installed before any page handler can suppress the native "Leave site?"
+  // dialog during later navigations (the book's own submit navigation AND the
+  // teardown when a run fails).
+  assert.match(code, /window\.__bcpBUGuard/);
+  assert.match(code, /window\.onbeforeunload = null/);
+  assert.match(code, /addEventListener\('beforeunload', e => e\.stopImmediatePropagation\(\), \{ capture: true \}\)/);
+});
+
 test('submission navigation suppresses the site beforeunload prompt', () => {
   const code = submitStep.action.params.code.join('\n');
   assert.match(code, /window\.onbeforeunload = null/);
