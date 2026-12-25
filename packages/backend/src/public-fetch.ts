@@ -34,6 +34,23 @@ const SPECIAL_PURPOSE = (() => {
   return list;
 })();
 
+/** A local TUN proxy (Clash/Surge) answers every name with an address in
+ *  198.18.0.0/15 — a sentinel, not the destination. Those answers must not be
+ *  treated as the real address: the guard below would refuse them, and even if
+ *  allowed the socket would connect to the proxy's fake address rather than
+ *  the host. */
+const FAKE_IP_V4 = (() => {
+  const list = new BlockList();
+  list.addSubnet("198.18.0.0", 15, "ipv4");
+  return list;
+})();
+
+export function isFakeIpAddress(ip: string): boolean {
+  return isIP(ip) === 4 && FAKE_IP_V4.check(ip, "ipv4");
+}
+
+export type DnsAddress = { address: string; family: number };
+
 /** The eight 16-bit groups of an IPv6 address (a dotted IPv4 tail included). */
 function v6Groups(ip: string): number[] {
   let s = ip.toLowerCase();
@@ -74,10 +91,14 @@ export function isSpecialPurposeAddress(ip: string): boolean {
 }
 
 export interface PublicFetchDeps {
-  /** Resolve a host name to every address it has. Default: the system resolver. */
+  /** Resolve a host name to every address it has. Default: the system resolver,
+   *  re-resolved over DoH when the system answer is a TUN fake-IP. */
   lookup?: (hostname: string) => Promise<Array<{ address: string; family: number }>>;
   /** Which resolved addresses to refuse. Default: isSpecialPurposeAddress. */
   isBlockedAddress?: (ip: string) => boolean;
+  /** Resolve a name to real addresses when the system resolver returned a
+   *  fake-IP. Default: DoH over HTTPS. */
+  dohResolve?: (hostname: string) => Promise<DnsAddress[]>;
 }
 
 export interface PublicFetchOptions {
@@ -103,8 +124,107 @@ export class PublicUrlRefused extends Error {}
 
 const REDIRECT = new Set([301, 302, 303, 307, 308]);
 
+/** DoH endpoints used only when the system resolver answers with a fake-IP.
+ *  Queries go over HTTPS/443, which a TUN proxy forwards as an ordinary
+ *  connection instead of hijacking DNS — so the answer is the real one. */
+const DOH_ENDPOINTS = [
+  "https://dns.alidns.com/resolve",
+  "https://dns.google/resolve",
+  "https://cloudflare-dns.com/dns-query",
+];
+
+const DOH_CACHE_TTL_MS = 60_000;
+const dohCache = new Map<string, { addresses: DnsAddress[]; expiresAt: number }>();
+
+interface DohAnswer { type?: number; data?: string }
+interface DohBody { Status?: number; Answer?: DohAnswer[] }
+
+function queryDohEndpoint(endpoint: string, hostname: string, type: "A" | "AAAA"): Promise<DohAddressResult> {
+  return new Promise((resolve, reject) => {
+    const u = new URL(`${endpoint}?name=${encodeURIComponent(hostname)}&type=${type}`);
+    const req = httpsRequest(u, { method: "GET", headers: { accept: "application/dns-json" }, signal: AbortSignal.timeout(4000) }, (res) => {
+      const chunks: Buffer[] = [];
+      res.on("data", (chunk: Buffer) => chunks.push(chunk));
+      res.on("end", () => {
+        if ((res.statusCode ?? 0) < 200 || (res.statusCode ?? 0) >= 300) {
+          reject(new Error(`DoH ${u.host} returned HTTP ${res.statusCode}`));
+          return;
+        }
+        try {
+          const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as DohBody;
+          if (body.Status !== 0 || !Array.isArray(body.Answer)) {
+            resolve({ addresses: [], cnames: [] });
+            return;
+          }
+          const addresses: DnsAddress[] = [];
+          const cnames: string[] = [];
+          for (const answer of body.Answer) {
+            if (!answer.data) continue;
+            if (answer.type === 1 && isIP(answer.data) === 4) addresses.push({ address: answer.data, family: 4 });
+            else if (answer.type === 28 && isIP(answer.data) === 6) addresses.push({ address: answer.data, family: 6 });
+            else if (answer.type === 5) cnames.push(answer.data.replace(/\.$/, ""));
+          }
+          resolve({ addresses, cnames });
+        } catch (error) {
+          reject(error);
+        }
+      });
+    });
+    req.on("error", reject);
+    req.end();
+  });
+}
+
+interface DohAddressResult { addresses: DnsAddress[]; cnames: string[] }
+
+/** Resolve a name to real public addresses over DoH. Returns [] if no
+ *  endpoint answers or the name has no records. */
+async function resolveViaDoh(hostname: string): Promise<DnsAddress[]> {
+  const cached = dohCache.get(hostname);
+  if (cached && cached.expiresAt > Date.now()) return cached.addresses;
+
+  for (const endpoint of DOH_ENDPOINTS) {
+    try {
+      const seen = new Set<string>();
+      let name = hostname;
+      let all: DnsAddress[] = [];
+      // A CNAME chain may be returned without its final A/AAAA record.
+      for (let depth = 0; depth < 4; depth++) {
+        if (seen.has(name)) break;
+        seen.add(name);
+        const [a, aaaa] = await Promise.all([queryDohEndpoint(endpoint, name, "A"), queryDohEndpoint(endpoint, name, "AAAA")]);
+        const addresses = [...a.addresses, ...aaaa.addresses];
+        if (addresses.length) {
+          all = addresses;
+          break;
+        }
+        const next = a.cnames[0] ?? aaaa.cnames[0];
+        if (!next) break;
+        name = next;
+      }
+      if (all.length) {
+        dohCache.set(hostname, { addresses: all, expiresAt: Date.now() + DOH_CACHE_TTL_MS });
+        return all;
+      }
+    } catch {
+      // Try the next endpoint; an unreachable DoH server must not turn into a
+      // connection to the fake-IP.
+    }
+  }
+  return [];
+}
+
 export async function fetchPublicUrl(rawUrl: string, opts: PublicFetchOptions, deps: PublicFetchDeps = {}): Promise<PublicFetchResponse> {
-  const resolveAll = deps.lookup ?? ((host: string) => dnsLookup(host, { all: true }));
+  const doh = deps.dohResolve ?? resolveViaDoh;
+  const systemLookup = deps.lookup ?? ((hostname: string) => dnsLookup(hostname, { all: true }));
+  const resolveAll = async (hostname: string): Promise<DnsAddress[]> => {
+    const system = await systemLookup(hostname);
+    if (!system.some((entry) => isFakeIpAddress(entry.address))) return system;
+    const real = await doh(hostname);
+    // If DoH could not produce a real answer, hand the fake-IP back to the
+    // guard, which refuses it — never silently connect to the TUN sentinel.
+    return real.length ? real : system;
+  };
   const blocked = deps.isBlockedAddress ?? isSpecialPurposeAddress;
   const signal = AbortSignal.timeout(opts.timeoutMs);
   const maxRedirects = opts.maxRedirects ?? 5;

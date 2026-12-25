@@ -112,3 +112,56 @@ test("special-purpose addresses, including IPv4 carried inside IPv6", () => {
   for (const ip of ["8.8.8.8", "93.184.216.34", "2606:4700:4700::1111", "::ffff:8.8.8.8", "64:ff9b::808:808", "2002:808:808::1"])
     assert.equal(isSpecialPurposeAddress(ip), false, `${ip} is public`);
 });
+
+test("a fake-IP answer is re-resolved over DoH and the real address is connected", async () => {
+  await withServer((_req, res) => res.end("real"), async (port) => {
+    let dohCalls = 0;
+    const res = await fetchPublicUrl(`http://cdn.test:${port}/a.png`, OPTS, {
+      lookup: async () => [{ address: "198.18.2.115", family: 4 }],
+      dohResolve: async (host) => {
+        dohCalls++;
+        assert.equal(host, "cdn.test");
+        return [{ address: "127.0.0.1", family: 4 }];
+      },
+      isBlockedAddress: (ip) => ip !== "127.0.0.1" && isSpecialPurposeAddress(ip),
+    });
+    assert.equal(res.body.toString(), "real");
+    assert.equal(dohCalls, 1);
+  });
+});
+
+test("a fake-IP answer is refused when DoH cannot produce a real address", async () => {
+  await assert.rejects(
+    fetchPublicUrl("http://cdn.test/a.png", OPTS, {
+      lookup: async () => [{ address: "198.18.2.115", family: 4 }],
+      dohResolve: async () => [],
+    }),
+    /cdn\.test resolves to 198\.18\.2\.115/,
+  );
+});
+
+test("a fake-IP answer is refused when DoH returns a private address", async () => {
+  await assert.rejects(
+    fetchPublicUrl("http://cdn.test/a.png", OPTS, {
+      lookup: async () => [{ address: "198.18.2.115", family: 4 }],
+      dohResolve: async () => [{ address: "10.0.0.5", family: 4 }],
+    }),
+    /cdn\.test resolves to 10\.0\.0\.5/,
+  );
+});
+
+test("a real system answer does not consult DoH", async () => {
+  await withServer((_req, res) => res.end("direct"), async (port) => {
+    let dohCalls = 0;
+    const res = await fetchPublicUrl(`http://cdn.test:${port}/a.png`, OPTS, {
+      lookup: async () => [{ address: "127.0.0.1", family: 4 }],
+      dohResolve: async () => {
+        dohCalls++;
+        return [];
+      },
+      isBlockedAddress: (ip) => ip !== "127.0.0.1" && isSpecialPurposeAddress(ip),
+    });
+    assert.equal(res.body.toString(), "direct");
+    assert.equal(dohCalls, 0);
+  });
+});
