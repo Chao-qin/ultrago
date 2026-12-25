@@ -104,6 +104,16 @@
           <div class="pref"><label class="pref-main"><span class="pref-title"><strong>允许本机脚本（local eval）</strong><span class="risk">风险较高</span></span><input id="allow-local-eval" type="checkbox" class="switch"></label><small>模板和助手可在本机后台运行脚本，整理采集结果（生成表格、报告）。脚本运行在独立沙箱里，只拿得到采集结果，接触不到本机文件和进程；但 Node 官方不把这类沙箱当作严格的安全边界，风险仍高于页面脚本。默认开启，可随时关闭，立即生效。</small></div>
           <div class="pref"><label class="pref-main"><span class="pref-title"><strong>允许云端模型识别验证码</strong><span class="risk">截图会离开本机</span></span><input id="allow-cloud-captcha" type="checkbox" class="switch"></label><small>默认关闭。只在本机没有可用模型时使用：疑似验证码页面的截图会经本机网关发给你在「AI 模型」里配置的云 API，由它判断是否真的被验证码挡住。截图是你已登录的页面，可能带着订单、客户等信息。</small><small id="cloud-captcha-target" class="pref-target"></small></div>
           <div class="pref"><div class="pref-main"><span class="pref-title"><strong>截图保存目录</strong></span><span class="pref-actions"><button id="screenshot-dir" class="secondary">选择截图保存目录</button><button id="screenshot-dir-clear" class="secondary" hidden>恢复默认</button></span></div><small id="screenshot-dir-value"></small></div>
+          <div class="pref image-bed-pref">
+            <div class="pref-main"><span class="pref-title"><strong>图床（商品图片上传）</strong></span><span id="image-bed-status" class="status">未配置</span></div>
+            <small>商品预处理会把处理后的主图、详情图上传到 GitHub 图床并取得 CDN 链接，供抖店发布使用。Token 只保存在本机。</small>
+            <form id="image-bed-form" class="image-bed-form">
+              <div class="field-row"><label>GitHub Owner<input id="image-bed-owner" placeholder="owner" autocomplete="off"></label><label>仓库 Repo<input id="image-bed-repo" placeholder="repo" autocomplete="off"></label></div>
+              <div class="field-row"><label>分支<input id="image-bed-branch" placeholder="main" autocomplete="off"></label><label>仓库内目录<input id="image-bed-prefix" placeholder="images" autocomplete="off"></label></div>
+              <div class="field-row"><label>自定义 CDN 域名（可选）<input id="image-bed-domain" type="url" placeholder="https://cdn.example.com" autocomplete="off"></label><label>GitHub Token<input id="image-bed-token" type="password" placeholder="留空则保留已保存的 Token" autocomplete="off"></label></div>
+              <div class="form-actions"><button type="submit" id="image-bed-save">保存图床配置</button><button type="button" id="image-bed-clear" class="secondary">清除配置</button><small id="image-bed-hint" role="status"></small></div>
+            </form>
+          </div>
           <div class="pref"><label class="pref-main"><span class="pref-title"><strong>开机时在托盘自动恢复</strong></span><input id="autostart" type="checkbox" class="switch"></label><small>最小化或关闭窗口后在托盘（macOS 为菜单栏）继续运行。</small></div>
         </div>
       </section>

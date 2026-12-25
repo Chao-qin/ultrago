@@ -15,6 +15,7 @@ import { installExtension } from './extension-installation.mjs';
 import { registerNativeHost } from './native-registration.mjs';
 import { createAgentConnections } from './agent-connections.mjs';
 import { LOCAL_MODEL, detectOllama, pullModel, startOllama } from './local-model.mjs';
+import { installPreprocessAssets } from './preprocess-assets.mjs';
 
 const BACKUP_KEEP = 5;
 const BACKUP_NAME = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z$/;
@@ -61,6 +62,7 @@ export class Coordinator extends EventEmitter {
     this.nativeToken = randomBytes(32).toString('hex');
     this.browserToken = randomBytes(32).toString('hex');
     this.policyToken = randomBytes(32).toString('hex');
+    this.scriptToken = randomBytes(32).toString('hex');
     this.settings = { modelMode: 'skip', setupCompleted: false };
     this.settingsWrite = Promise.resolve();
     this.phase = 'waiting';
@@ -112,7 +114,7 @@ export class Coordinator extends EventEmitter {
 
   async openIngress() {
     this.ingress = await createIngress({
-      token: this.token, nativeToken: this.nativeToken,
+      token: this.token, nativeToken: this.nativeToken, scriptToken: this.scriptToken,
       resolve: (service) => {
         const table = this.supervisor?.endpoints || {};
         if (service === 'backend') return table.backend?.internal;
@@ -163,6 +165,7 @@ export class Coordinator extends EventEmitter {
       allowCloudCaptcha: this.settings.allowCloudCaptcha === true,
       model: this.settings.cloud?.model || '', dataDirectory: this.paths.userData,
       modelUrl: this.settings.cloud?.url || '',
+      imageBed: this.imageBedView(),
       bridgeReady: this.bridgeReady || false, bridgeBusy: this.bridgeBusy || false,
       bridgeError: this.bridgeError || '', demo: this.demo,
       logs: this.logs,
@@ -261,12 +264,15 @@ export class Coordinator extends EventEmitter {
       this.nativeToken = randomBytes(32).toString('hex');
       this.browserToken = randomBytes(32).toString('hex');
       this.policyToken = randomBytes(32).toString('hex');
+      this.scriptToken = randomBytes(32).toString('hex');
       this.agentConnections = createAgentConnections();
       this.connectionsSince = Date.now();
       await this.openIngress();
       this.update('checking', '正在检查随包运行资源和用户数据目录…');
       for (const file of [this.paths.entries.backend, this.paths.entries.console, this.paths.schema, join(this.paths.web, 'index.html'), join(this.paths.extension, 'manifest.json')]) await access(file);
       for (const dir of ['resource/db', 'resource/playbooks', 'resource/uploads', 'resource/records', 'reports', 'browser', 'llm']) await mkdir(join(this.paths.userData, dir), { recursive: true });
+      await installPreprocessAssets(this.paths, this.paths.userData);
+      await this.writeImageBedConfig();
       await this.prepareBridge();
       const llmDir = join(this.paths.userData, 'llm');
       await this.ensureChannelsFile();
@@ -299,6 +305,7 @@ export class Coordinator extends EventEmitter {
           BCP_EVENT_WEBHOOK: `${origin}/internal/browser-events/hook`,
           BCP_LLM_TELEMETRY_URL: `${origin}/internal/llm-calls/hook`,
           BCP_LLM_CHANNELS_PATH: join(llmDir, 'channels.json'), BCP_LLM_KEYS_PATH: join(llmDir, 'keys.json'),
+          IMAGE_BED_CONFIG_PATH: join(llmDir, 'image-bed.json'),
         },
       });
       supervisor.on('failure', (message) => {
@@ -342,7 +349,7 @@ export class Coordinator extends EventEmitter {
         // the gateway and the scripts they start no longer inherit it. It is not a boundary against code running as
         // the same OS user, which can still read another process's environment.
         this.supervisor.start('backend', this.paths.entries.backend, { BCP_POLICY_TOKEN: this.policyToken }),
-        this.supervisor.start('console', this.paths.entries.console),
+        this.supervisor.start('console', this.paths.entries.console, { BCP_SCRIPT_TOKEN: this.scriptToken }),
         this.supervisor.start('llm', this.paths.entries.llm, model),
       ]);
       // A switch flipped while the services were starting was saved after their env was fixed; apply it now.
@@ -608,6 +615,106 @@ export class Coordinator extends EventEmitter {
       if (this.operation === operation) this.busy = false;
       this.emit('change');
     }
+  }
+
+  imageBedConfigPath() {
+    return this.paths?.userData ? join(this.paths.userData, 'llm', 'image-bed.json') : null;
+  }
+
+  imageBedView() {
+    const saved = this.settings.imageBed;
+    if (!saved) return { configured: false, owner: '', repo: '', branch: '', pathPrefix: '', customDomain: '', tokenHint: '' };
+    let tokenHint = '';
+    try {
+      const token = this.safeStorage.decryptString(Buffer.from(saved.encryptedToken, 'base64'));
+      tokenHint = token ? `…${token.slice(-4)}` : '';
+    } catch { tokenHint = ''; }
+    return {
+      configured: Boolean(saved.owner && saved.repo && saved.encryptedToken),
+      owner: saved.owner || '', repo: saved.repo || '', branch: saved.branch || 'main',
+      pathPrefix: saved.pathPrefix || '', customDomain: saved.customDomain || '', tokenHint,
+    };
+  }
+
+  /** Console reads IMAGE_BED_CONFIG_PATH on each request, so saving needs no service restart.
+   *  The file stays inside the user data directory with owner-only permissions. */
+  async writeImageBedConfig() {
+    const file = this.imageBedConfigPath();
+    if (!file) return;
+    await mkdir(dirname(file), { recursive: true });
+    const saved = this.settings.imageBed;
+    if (!saved) {
+      await rm(file, { force: true });
+      return;
+    }
+    let token = '';
+    try { token = this.safeStorage.decryptString(Buffer.from(saved.encryptedToken, 'base64')); }
+    catch (error) {
+      // 解密失败（换了系统账户/密钥链重置）时不要留下半份配置，让用户重新填写 Token。
+      await rm(file, { force: true });
+      this.recordLog({ service: 'desktop', text: `图床 Token 无法解密，请在权限与偏好中重新填写：${error instanceof Error ? error.message : String(error)}` });
+      return;
+    }
+    const config = {
+      token, owner: saved.owner, repo: saved.repo, branch: saved.branch || 'main',
+      pathPrefix: saved.pathPrefix || '', customDomain: saved.customDomain || '',
+    };
+    const temporary = `${file}.${randomUUID()}.tmp`;
+    await writeFile(temporary, JSON.stringify(config, null, 2), { mode: 0o600 });
+    await rename(temporary, file);
+  }
+
+  async saveImageBed(input) {
+    if (this.busy) throw new Error('工作台准备中，请稍后修改图床配置。');
+    if (input?.clear === true) {
+      const previous = this.settings.imageBed;
+      delete this.settings.imageBed;
+      try {
+        await this.writeImageBedConfig();
+        await this.saveSettings();
+      } catch (error) {
+        if (previous !== undefined) this.settings.imageBed = previous;
+        await this.writeImageBedConfig().catch(() => {});
+        throw error;
+      }
+      this.recordLog({ service: 'desktop', text: '图床配置已清除。' });
+      this.emit('change');
+      return;
+    }
+    const owner = typeof input?.owner === 'string' ? input.owner.trim() : '';
+    const repo = typeof input?.repo === 'string' ? input.repo.trim() : '';
+    const branch = typeof input?.branch === 'string' && input.branch.trim() ? input.branch.trim() : 'main';
+    const pathPrefix = typeof input?.pathPrefix === 'string' ? input.pathPrefix.trim().replace(/^\/+|\/+$/g, '') : '';
+    const customDomain = typeof input?.customDomain === 'string' ? input.customDomain.trim().replace(/\/+$/, '') : '';
+    const token = typeof input?.token === 'string' ? input.token.trim() : '';
+    if (!owner || !repo) throw new Error('请填写 GitHub 仓库的 owner 和 repo。');
+    if (!/^[A-Za-z0-9_.-]{1,100}$/.test(owner) || !/^[A-Za-z0-9_.-]{1,100}$/.test(repo)) throw new Error('GitHub owner / repo 只能包含字母、数字、点、下划线和连字符。');
+    if (!/^[A-Za-z0-9_.\/-]{1,200}$/.test(branch)) throw new Error('分支名格式不正确。');
+    if (pathPrefix.length > 200 || pathPrefix.split('/').some((part) => part === '..' || part === '.')) throw new Error('仓库内路径前缀格式不正确。');
+    if (customDomain) {
+      const url = new URL(customDomain);
+      if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) throw new Error('自定义 CDN 域名必须是 HTTPS 地址。');
+    }
+    if (token.length > 1000) throw new Error('GitHub Token 过长。');
+    let encryptedToken = this.settings.imageBed?.encryptedToken || '';
+    if (token) {
+      if (!this.safeStorage.isEncryptionAvailable()) throw new Error('系统安全存储不可用，无法保存图床 Token。');
+      encryptedToken = this.safeStorage.encryptString(token).toString('base64');
+    }
+    if (!encryptedToken) throw new Error('请填写 GitHub Token（需要仓库 contents 读写权限）。');
+    const previous = this.settings.imageBed;
+    this.settings.imageBed = { owner, repo, branch, pathPrefix, customDomain, encryptedToken };
+    try {
+      await this.writeImageBedConfig();
+      await this.saveSettings();
+    } catch (error) {
+      if (previous === undefined) delete this.settings.imageBed;
+      else this.settings.imageBed = previous;
+      await this.writeImageBedConfig().catch(() => {});
+      throw error;
+    }
+    this.recordLog({ service: 'desktop', text: `图床配置已保存：${owner}/${repo}@${branch}。` });
+    this.emit('change');
   }
 
   /** Page and backend eval are on unless the user turned them off; screenshots may also go to a folder they chose. */

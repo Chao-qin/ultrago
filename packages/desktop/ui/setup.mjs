@@ -2,6 +2,7 @@ const bridge = window.desktop;
 const $ = (id) => document.getElementById(id);
 let current = {};
 let editingModel = false;
+let imageBedEditing = false;
 let displayedPhase;
 let checkingMcp = false;
 let mcpCheckGeneration = 0;
@@ -274,6 +275,17 @@ function render(state) {
     : state.modelMode === 'cloud' && state.modelConfigured ? `开启后截图会发到：${state.modelUrl}（模型 ${state.model}）`
     : '当前没有启用云 API：开启后也没有可用的模型，验证码提醒仍不生效。';
   $('screenshot-dir-value').textContent = `截图保存位置：${state.screenshotDir || '系统临时目录'}（另可随时写入系统临时目录）`;
+  const imageBed = state.imageBed || {};
+  $('image-bed-status').textContent = imageBed.configured ? `已配置 · ${imageBed.owner}/${imageBed.repo}` : '未配置';
+  $('image-bed-status').classList.toggle('ok', !!imageBed.configured);
+  if (!imageBedEditing) {
+    $('image-bed-owner').value = imageBed.owner || '';
+    $('image-bed-repo').value = imageBed.repo || '';
+    $('image-bed-branch').value = imageBed.branch || 'main';
+    $('image-bed-prefix').value = imageBed.pathPrefix || '';
+    $('image-bed-domain').value = imageBed.customDomain || '';
+  }
+  $('image-bed-hint').textContent = imageBed.tokenHint ? `已保存 Token ${imageBed.tokenHint}；留空表示不修改。` : '';
   $('screenshot-dir-clear').hidden = !state.screenshotDir;
   $('logs').textContent = (state.logs || []).map((entry) => `${entry.time ? new Date(entry.time).toLocaleTimeString() : ''} [${services[entry.service] || entry.service}] ${entry.text}`).join('\n') || '尚无准备日志。';
   $('log-location').textContent = state.logError || (state.logFile ? `日志文件：${state.logFile}` : '准备日志会显示在这里。');
@@ -400,6 +412,17 @@ $('model-form').addEventListener('submit', (event) => {
   $('api-key').value = '';
   void action('saveModel', input).then((saved) => { if (saved) { editingModel = false; render(current); if (current.phase !== 'ready') showStep(0); } });
 });
+$('image-bed-form').addEventListener('input', () => { imageBedEditing = true; });
+$('image-bed-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const input = {
+    owner: $('image-bed-owner').value, repo: $('image-bed-repo').value, branch: $('image-bed-branch').value,
+    pathPrefix: $('image-bed-prefix').value, customDomain: $('image-bed-domain').value, token: $('image-bed-token').value,
+  };
+  $('image-bed-token').value = '';
+  void action('saveImageBed', input).then((saved) => { if (saved) { imageBedEditing = false; render(current); } });
+});
+$('image-bed-clear').addEventListener('click', () => void action('clearImageBed').then((saved) => { if (saved) { imageBedEditing = false; $('image-bed-token').value = ''; render(current); } }));
 $('local-redetect').addEventListener('click', () => void refreshLocalModel());
 $('ollama-start').addEventListener('click', () => void action('startLocalModel'));
 $('pull-start').addEventListener('click', () => void action('pullLocalModel'));

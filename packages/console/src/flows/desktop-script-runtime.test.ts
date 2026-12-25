@@ -33,20 +33,34 @@ test('service shutdown waits for running scripts and dry runs and prevents furth
 });
 
 test('desktop scripts use a real user directory and enable Node only for the owned executable', () => {
-  const previous = { desktop: process.env.BCP_DESKTOP, root: process.env.BCP_DATA_ROOT, secret: process.env.BCP_DESKTOP_TOKEN };
+  const previous = {
+    desktop: process.env.BCP_DESKTOP, root: process.env.BCP_DATA_ROOT, secret: process.env.BCP_DESKTOP_TOKEN,
+    scriptToken: process.env.BCP_SCRIPT_TOKEN, consoleUrl: process.env.BCP_CONSOLE_URL, llmUrl: process.env.BCP_LLM_URL,
+  };
   process.env.BCP_DESKTOP = '1';
   process.env.BCP_DATA_ROOT = tmpdir();
   process.env.BCP_DESKTOP_TOKEN = 'must-not-reach-script';
+  process.env.BCP_SCRIPT_TOKEN = 'scoped-script-token';
+  process.env.BCP_CONSOLE_URL = 'http://127.0.0.1:41000';
+  process.env.BCP_LLM_URL = 'http://127.0.0.1:41000/__bcp/llm';
   try {
     assert.equal(resolveInsideRepo(undefined), tmpdir());
     assert.throws(() => resolveInsideRepo('../outside'), /逃出了仓库目录/);
-    assert.equal(scriptEnv(process.execPath).ELECTRON_RUN_AS_NODE, '1');
+    const nodeEnv = scriptEnv(process.execPath);
+    assert.equal(nodeEnv.ELECTRON_RUN_AS_NODE, '1');
     assert.equal(scriptEnv('python').ELECTRON_RUN_AS_NODE, undefined);
-    assert.equal(scriptEnv(process.execPath).BCP_DESKTOP_TOKEN, undefined);
+    assert.equal(nodeEnv.BCP_DESKTOP_TOKEN, undefined, '桌面端主令牌不进脚本');
+    assert.equal(nodeEnv.BCP_SCRIPT_TOKEN, 'scoped-script-token', '受限脚本令牌给到脚本');
+    assert.equal(nodeEnv.BCP_CONSOLE_URL, 'http://127.0.0.1:41000');
+    assert.equal(nodeEnv.BCP_LLM_URL, 'http://127.0.0.1:41000/__bcp/llm');
+    assert.equal(nodeEnv.BCP_DATA_ROOT, tmpdir());
     delete process.env.BCP_DATA_ROOT;
     assert.throws(() => resolveInsideRepo(undefined), /用户数据目录/);
   } finally {
-    for (const [key, value] of Object.entries({ BCP_DESKTOP: previous.desktop, BCP_DATA_ROOT: previous.root, BCP_DESKTOP_TOKEN: previous.secret })) {
+    for (const [key, value] of Object.entries({
+      BCP_DESKTOP: previous.desktop, BCP_DATA_ROOT: previous.root, BCP_DESKTOP_TOKEN: previous.secret,
+      BCP_SCRIPT_TOKEN: previous.scriptToken, BCP_CONSOLE_URL: previous.consoleUrl, BCP_LLM_URL: previous.llmUrl,
+    })) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
     }

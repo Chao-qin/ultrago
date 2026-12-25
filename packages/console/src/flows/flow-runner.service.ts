@@ -124,7 +124,12 @@ const STDERR_TAIL_LIMIT = 256_000;
  * credential reader whether or not it wanted to be. These are the ones a
  * program needs to locate its interpreter and agree about text and time.
  */
-const SCRIPT_ENV_ALLOWLIST = ["PATH", "HOME", "LANG", "LC_ALL", "TZ", "TMPDIR", "SHELL", "USER", "SystemRoot", "WINDIR", "TEMP", "TMP", "USERPROFILE"] as const;
+const SCRIPT_ENV_ALLOWLIST = [
+  "PATH", "HOME", "LANG", "LC_ALL", "TZ", "TMPDIR", "SHELL", "USER", "SystemRoot", "WINDIR", "TEMP", "TMP", "USERPROFILE",
+  // Desktop flow scripts reach the bundled console and LLM gateway through the ingress with a
+  // dedicated script token; the desktop token itself stays withheld.
+  "BCP_CONSOLE_URL", "BCP_LLM_URL", "BCP_LLM_BASE_URL", "BCP_SCRIPT_TOKEN", "BCP_DATA_ROOT",
+] as const;
 
 interface NodeRunRow {
   id: string;

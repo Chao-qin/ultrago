@@ -48,9 +48,19 @@ from vision_montage import MontageTask
 # preprocess 下后,parents[1] 就是 preprocess/ 本身,直接指向 scripts/。
 # 不再各自包一份 opencode 调用 —— 那样会出现两套超时、两套 JSON 容错、
 # 两套模型常量,换模型时只有人记得改的那一套会被改到。
-_SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
+_SKILL_ROOT = Path(__file__).resolve().parents[1]
+_SCRIPTS = _SKILL_ROOT / "scripts"
 if _SCRIPTS.is_dir():
     sys.path.insert(0, str(_SCRIPTS))
+if str(_SKILL_ROOT) not in sys.path:
+    sys.path.insert(0, str(_SKILL_ROOT))
+try:
+    from runtime_env import auth_headers, llm_base_url  # type: ignore[import-not-found]
+except ImportError:  # pragma: no cover — 单独拷走 projection 目录时退回默认地址
+    def auth_headers(extra=None):
+        return dict(extra or {})
+    def llm_base_url():
+        return f"http://127.0.0.1:{os.environ.get('BCP_LLM_PORT', '11435')}"
 try:
     from llm_client import ask_llm, resolve_model  # type: ignore[import-not-found]
 except ImportError:  # pragma: no cover — scripts/ 不在时退回本文件的实现
@@ -65,7 +75,7 @@ except ImportError:  # pragma: no cover — 同 ask_llm：拿不到就退回"原
     vision_image = None  # type: ignore[assignment]
 
 # 与 scripts/llm_client.py 同一套开关，别在这里另起一套语义。
-LOCAL_HOST = f"http://127.0.0.1:{os.environ.get('BCP_LLM_PORT', '11435')}"
+LOCAL_HOST = llm_base_url()
 # 上下文窗口不再由调用方传：OpenAI 协议没这个字段，它是渠道配置。视觉调用尤其
 # 依赖它 —— 图片本身要占大量 token，窗口不够时指令被挤掉，就只剩「描述这张图」。
 
@@ -215,8 +225,8 @@ def _run_detector(prompt: str, image: ImageInput | None = None) -> str:
         try:
             request_timeout = _request_timeout()
             req = urllib.request.Request(f"{LOCAL_HOST}/v1/chat/completions", data=body,
-                                         headers={'Content-Type': 'application/json',
-                                                  'X-BCP-Request-Timeout-Ms': str(max(1, math.ceil(request_timeout * 1_000)))})
+                                         headers=auth_headers({'Content-Type': 'application/json',
+                                                               'X-BCP-Request-Timeout-Ms': str(max(1, math.ceil(request_timeout * 1_000)))}))
             with urllib.request.urlopen(req, timeout=request_timeout) as r:
                 payload = json.loads(r.read())
             break

@@ -28,7 +28,10 @@ Flow 使用 `scripts/preprocess_wrapper.py`，从 stdin 接收 JSON，从 stdout
 显式传 `model` 时不回退：写错立即报错并列出可用模型，避免"以为换了、其实没换"。
 
 Console 的 flow 只继承 PATH/HOME 等系统变量，不继承 `.env`，所以流程里要换模型
-只能传 `model` 入参；终端直跑时用环境变量即可。
+只能传 `model` 入参；终端直跑时用环境变量即可。桌面端由 flow runner 额外注入
+`BCP_CONSOLE_URL`、`BCP_LLM_URL` 和权限受限的 `BCP_SCRIPT_TOKEN`，脚本经内置入口
+访问当前随机端口上的 Console 与模型网关；终端直跑仍读 `CONSOLE_URL` 和
+`BCP_LLM_PORT`（或 `BCP_LLM_URL`）。
 
 `raw` 必须传完整采集对象。运行 `doudian-shopprofile` 后，在「选择店铺」中选择
 `doudian-shop-profile@1` 快照，确认客服电话和运费，保存为 `shop-profile@2`。

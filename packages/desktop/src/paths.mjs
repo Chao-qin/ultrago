@@ -42,6 +42,8 @@ export function applicationPaths(userData, resources, packaged, platform = proce
     library: packaged ? join(root, 'templates') : join(root, '../../resource/playbooks'),
     shopContracts: packaged ? join(root, 'contracts') : join(root, '../../.claude/skills/product-preprocess'),
     rawOfferSchema: packaged ? join(root, 'contracts/raw-1688-offer@2.json') : join(root, '../../.claude/skills/product-preprocess/raw-1688-offer.schema.json'),
+    skills: packaged ? join(root, 'skills') : join(root, '../../.claude/skills'),
+    preprocessData: packaged ? join(root, 'reports') : join(root, '../../reports'),
     ...nativeLayout(platform, arch, packaged, root),
     entries: {
       backend: join(packageDir('@bcp/backend'), 'dist/index.js'),

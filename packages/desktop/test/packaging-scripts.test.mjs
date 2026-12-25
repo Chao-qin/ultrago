@@ -22,6 +22,24 @@ test('each system packs only its own native pieces; a Mac package picks them by 
   assert.deepEqual(build.mac.target, [{ target: 'dmg', arch: ['arm64', 'x64'] }, { target: 'zip', arch: ['arm64', 'x64'] }]);
 });
 
+test('the preprocessing skill and category catalogues are staged and packed as shared resources', async () => {
+  const { build } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+  const staged = build.extraResources.find((resource) => resource.to === 'skills');
+  assert.deepEqual(staged, {
+    from: 'native/preprocess/skills', to: 'skills',
+    filter: ['**/*', '!**/__pycache__/**', '!**/*.pyc', '!**/eval/**', '!**/test_*.py', '!**/canonical.schema.v2.draft.json'],
+  });
+  const reports = build.extraResources.find((resource) => resource.to === 'reports');
+  assert.deepEqual(reports, { from: 'native/preprocess/reports', to: 'reports', filter: ['*.json.gz'] });
+  const contracts = build.extraResources.find((resource) => resource.to === 'contracts');
+  assert.ok(contracts.filter.includes('canonical.schema.json'));
+  const { scripts } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+  for (const script of ['package:mac', 'package:win', 'package:win:zip']) {
+    assert.match(scripts[script], /preprocess:prepare/, `${script} 未先准备预处理资源`);
+    assert.match(scripts[script], /preprocess:check/, `${script} 未在打包前验证预处理运行时`);
+  }
+});
+
 test('the preflight checks the chosen system\'s resources, expanding the Mac architecture folders', async () => {
   const { spawnSync } = await import('node:child_process');
   const { fileURLToPath } = await import('node:url');
