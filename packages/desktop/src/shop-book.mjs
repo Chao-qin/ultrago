@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { readFile, rename, unlink, writeFile } from 'node:fs/promises';
+import { readFileSync, renameSync } from 'node:fs';
+import { readFile, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 /**
@@ -64,7 +65,11 @@ export async function installBundledBooks(library, destination, upgrades = BOOK_
     const temp = path + '.' + process.pid + '.tmp';
     await writeFile(temp, source, { flag: 'wx' });
     try {
-      if (await readFile(path, 'utf8') === existing) await rename(temp, path);
+      // Check and rename back-to-back without an await between them: an async
+      // gap here would let an in-process save land between the two. A separate
+      // editor process still can; there is no portable atomic compare-and-swap
+      // for files, and the alternative (always overwrite) loses real edits.
+      if (readFileSync(path, 'utf8') === existing) renameSync(temp, path);
     } finally {
       await unlink(temp).catch(error => { if (error.code !== 'ENOENT') throw error; });
     }
