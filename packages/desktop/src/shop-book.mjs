@@ -19,6 +19,9 @@ export const BOOK_UPGRADES = {
     // 68b3dea: opened the bare /ffa/g/create URL, which now lands on the new AI
     // material page instead of the legacy form with the five upload slots.
     '8d977fcba4d7a58fe48b7757a9f4ff79e9bfc8dd29445d68fcbb65940dd99359',
+    // b014ca0: opens the legacy form via category_leaf_id and follows the
+    // updated title placeholder.
+    '579edd141cbb8e193f7d92bd25e7d4906e6909ce1c02ecbaf74c35a52376414d',
   ]),
   'doudian-image-text-publish': new Set([
     // 68b3dea
