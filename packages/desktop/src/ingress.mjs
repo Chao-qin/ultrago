@@ -66,7 +66,6 @@ export async function createIngress({ token, nativeToken, scriptToken, resolve, 
     const scriptAllowed = scriptAuthorized && (
       (service === 'console' && req.method === 'GET' && /^\/api\/schemas\/by-name\/[^/]+$/.test(incoming.pathname))
       || (service === 'console' && req.method === 'POST' && incoming.pathname === '/api/files/upload')
-      || (service === 'console' && req.method === 'POST' && incoming.pathname === '/api/uploads')
       || llmV1
     );
     if (!desktopAuthorized && !bcpKey && !scriptAllowed) {

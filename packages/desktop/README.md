@@ -99,7 +99,7 @@ pnpm desktop:package:mac
 
 安装包内置商品预处理脚本（`.claude/skills/product-preprocess/`，不含测试、`eval/` 和 `__pycache__`）与三份类目数据（`reports/doudian-category-*.json.gz`）。准备工作台时，它们复制到用户数据目录的 `.claude/skills/product-preprocess/` 与 `reports/`，因此流程脚本节点里的相对命令 `python3 .claude/skills/product-preprocess/scripts/preprocess_wrapper.py` 与 Python 模块按脚本位置推导的仓库根都落在用户数据目录。用户自己采集的类目数据不会被覆盖：已有明文或 `.json.gz` 时跳过。
 
-流程脚本只能拿到受限的 `BCP_SCRIPT_TOKEN`，而不是桌面端主令牌。该令牌经内置入口只放行三类请求：读取 `/api/schemas/by-name/*`、向 `/api/files/upload` 或 `/api/uploads` 上传、以及模型网关的 `/v1/*`；转发到服务时入口再换成桌面端主令牌，服务端鉴权不变。脚本通过 `BCP_CONSOLE_URL` 和 `BCP_LLM_URL` 找到当前随机端口上的 Console 与模型网关；桌面端主令牌（`BCP_DESKTOP_TOKEN`）仍然不会进入脚本环境。
+流程脚本只能拿到受限的 `BCP_SCRIPT_TOKEN`，而不是桌面端主令牌。该令牌经内置入口只放行三类请求：读取 `/api/schemas/by-name/*`、向 `/api/files/upload` 上传、以及模型网关的 `/v1/*`；转发到服务时入口再换成桌面端主令牌，服务端鉴权不变。脚本通过 `BCP_CONSOLE_URL` 和 `BCP_LLM_URL` 找到当前随机端口上的 Console 与模型网关；桌面端主令牌（`BCP_DESKTOP_TOKEN`）仍然不会进入脚本环境。
 
 预处理会把处理后的商品图片上传到 GitHub 图床取得 CDN 链接。桌面端在「权限与偏好」里提供「图床（商品图片上传）」配置（Owner / Repo / 分支 / 仓库内目录 / 自定义 CDN 域名 / GitHub Token）；Token 经系统安全存储加密后写入 `settings.json`，同时写入用户数据目录下 `llm/image-bed.json`（权限 0600），Console 每次请求现读，保存后无需重启工作台。未配置图床时预处理会在上传图片这一步失败。
 

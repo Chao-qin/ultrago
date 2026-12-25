@@ -26,24 +26,23 @@ test('the script token opens only schema lookup, image upload and the LLM v1 sur
   });
   assert.equal((await request('/api/schemas/by-name/canonical-product')).status, 200);
   assert.equal((await request('/api/files/upload?filename=a.jpg&subDir=products', { method: 'POST', body: 'x' })).status, 200);
-  assert.equal((await request('/api/uploads?filename=a.jpg&mime=image%2Fjpeg', { method: 'POST', body: 'x' })).status, 200);
   assert.equal((await request('/__bcp/llm/v1/models')).status, 200);
   assert.equal((await request('/__bcp/llm/v1/chat/completions', { method: 'POST', body: '{}' })).status, 200);
-  assert.equal(seen.length, 5);
+  assert.equal(seen.length, 4);
   assert.ok(seen.every((entry) => entry.authorization === 'Bearer desktop-token'), '上游只看到桌面端主令牌');
   assert.deepEqual(seen.map((entry) => entry.url), [
-    '/api/schemas/by-name/canonical-product', '/api/files/upload?filename=a.jpg&subDir=products', '/api/uploads?filename=a.jpg&mime=image%2Fjpeg', '/v1/models', '/v1/chat/completions',
+    '/api/schemas/by-name/canonical-product', '/api/files/upload?filename=a.jpg&subDir=products', '/v1/models', '/v1/chat/completions',
   ]);
 
   for (const [path, method] of [
     ['/api/flows', 'GET'], ['/api/schema-records', 'GET'], ['/api/schemas', 'POST'],
-    ['/api/files/upload-local', 'POST'], ['/__bcp/llm/admin/keys', 'GET'], ['/__bcp/backend/internal/browsers/status', 'GET'],
+    ['/api/files/upload-local', 'POST'], ['/api/uploads', 'POST'], ['/__bcp/llm/admin/keys', 'GET'], ['/__bcp/backend/internal/browsers/status', 'GET'],
     ['/__desktop/status', 'GET'], ['/__desktop/mcp', 'GET'],
   ]) {
     const response = await request(path, { method, ...(method === 'POST' ? { body: '{}' } : {}) });
     assert.equal(response.status, 401, `${method} ${path} 应被拒绝`);
   }
-  assert.equal(seen.length, 5, '被拒绝的请求到不了上游');
+  assert.equal(seen.length, 4, '被拒绝的请求到不了上游');
 
   const desktop = await fetch(`${ingress.origin}/api/flows`, { headers: { Authorization: 'Bearer desktop-token' } });
   assert.equal(desktop.status, 200, '桌面端主令牌保持完整权限');

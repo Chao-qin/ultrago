@@ -647,7 +647,14 @@ export class Coordinator extends EventEmitter {
       await rm(file, { force: true });
       return;
     }
-    const token = this.safeStorage.decryptString(Buffer.from(saved.encryptedToken, 'base64'));
+    let token = '';
+    try { token = this.safeStorage.decryptString(Buffer.from(saved.encryptedToken, 'base64')); }
+    catch (error) {
+      // 解密失败（换了系统账户/密钥链重置）时不要留下半份配置，让用户重新填写 Token。
+      await rm(file, { force: true });
+      this.recordLog({ service: 'desktop', text: `图床 Token 无法解密，请在权限与偏好中重新填写：${error instanceof Error ? error.message : String(error)}` });
+      return;
+    }
     const config = {
       token, owner: saved.owner, repo: saved.repo, branch: saved.branch || 'main',
       pathPrefix: saved.pathPrefix || '', customDomain: saved.customDomain || '',
@@ -660,9 +667,16 @@ export class Coordinator extends EventEmitter {
   async saveImageBed(input) {
     if (this.busy) throw new Error('工作台准备中，请稍后修改图床配置。');
     if (input?.clear === true) {
+      const previous = this.settings.imageBed;
       delete this.settings.imageBed;
-      await this.saveSettings();
-      await this.writeImageBedConfig();
+      try {
+        await this.writeImageBedConfig();
+        await this.saveSettings();
+      } catch (error) {
+        if (previous !== undefined) this.settings.imageBed = previous;
+        await this.writeImageBedConfig().catch(() => {});
+        throw error;
+      }
       this.recordLog({ service: 'desktop', text: '图床配置已清除。' });
       this.emit('change');
       return;
@@ -688,9 +702,17 @@ export class Coordinator extends EventEmitter {
       encryptedToken = this.safeStorage.encryptString(token).toString('base64');
     }
     if (!encryptedToken) throw new Error('请填写 GitHub Token（需要仓库 contents 读写权限）。');
+    const previous = this.settings.imageBed;
     this.settings.imageBed = { owner, repo, branch, pathPrefix, customDomain, encryptedToken };
-    await this.saveSettings();
-    await this.writeImageBedConfig();
+    try {
+      await this.writeImageBedConfig();
+      await this.saveSettings();
+    } catch (error) {
+      if (previous === undefined) delete this.settings.imageBed;
+      else this.settings.imageBed = previous;
+      await this.writeImageBedConfig().catch(() => {});
+      throw error;
+    }
     this.recordLog({ service: 'desktop', text: `图床配置已保存：${owner}/${repo}@${branch}。` });
     this.emit('change');
   }

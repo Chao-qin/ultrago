@@ -714,3 +714,22 @@ test('saving image bed settings writes an owner-only config file the console rea
   await assert.rejects(access(join(userData, 'llm/image-bed.json')), { code: 'ENOENT' });
   await coordinator.close();
 });
+
+test('image bed save rolls back settings when writing the config file fails', async () => {
+  const userData = await mkdtemp(join(tmpdir(), 'bcp-imagebed-rollback-'));
+  const coordinator = new Coordinator({ paths: { userData, settings: join(userData, 'settings.json'), descriptor: join(userData, 'runtime.json') }, safeStorage: { isEncryptionAvailable: () => true, encryptString: (value) => Buffer.from(value), decryptString: (value) => value.toString() } });
+  await coordinator.load();
+  await coordinator.saveImageBed({ owner: 'acme', repo: 'bed', branch: 'main', token: 'ghp_old' });
+  const before = coordinator.settings.imageBed;
+  const originalWrite = coordinator.writeImageBedConfig.bind(coordinator);
+  coordinator.writeImageBedConfig = async () => { throw new Error('fixture disk full'); };
+  await assert.rejects(coordinator.saveImageBed({ owner: 'acme', repo: 'bed2', branch: 'main', token: 'ghp_new' }), /fixture disk full/);
+  assert.deepEqual(coordinator.settings.imageBed, before, '写配置文件失败时保留旧设置');
+  coordinator.writeImageBedConfig = originalWrite;
+  assert.equal(JSON.parse(await readFile(join(userData, 'llm/image-bed.json'), 'utf8')).repo, 'bed');
+  coordinator.writeImageBedConfig = async () => { throw new Error('fixture disk full'); };
+  await assert.rejects(coordinator.saveImageBed({ clear: true }), /fixture disk full/);
+  assert.deepEqual(coordinator.settings.imageBed, before, '清除失败时保留旧设置');
+  coordinator.writeImageBedConfig = originalWrite;
+  await coordinator.close();
+});
