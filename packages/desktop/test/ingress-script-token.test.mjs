@@ -38,6 +38,11 @@ test('the script token opens only schema lookup, image upload and the LLM v1 sur
     ['/api/flows', 'GET'], ['/api/schema-records', 'GET'], ['/api/schemas', 'POST'],
     ['/api/files/upload-local', 'POST'], ['/api/uploads', 'POST'], ['/__bcp/llm/admin/keys', 'GET'], ['/__bcp/backend/internal/browsers/status', 'GET'],
     ['/__desktop/status', 'GET'], ['/__desktop/mcp', 'GET'],
+    ['/api/files/upload?filename=a.jpg', 'POST'],
+    ['/api/files/upload?filename=a.jpg&subDir=other', 'POST'],
+    ['/api/files/upload?filename=a.jpg&subDir=products&overwrite=true', 'POST'],
+    ['/api/files/upload?filename=a.jpg&subDir=products&remoteName=../x.jpg', 'POST'],
+    ['/api/files/upload?filename=a.jpg&subDir=products&message=x', 'POST'],
   ]) {
     const response = await request(path, { method, ...(method === 'POST' ? { body: '{}' } : {}) });
     assert.equal(response.status, 401, `${method} ${path} 应被拒绝`);

@@ -62,10 +62,17 @@ export async function createIngress({ token, nativeToken, scriptToken, resolve, 
     // It is forwarded upstream as the desktop token, so the services themselves stay unchanged.
     const scriptAuthorized = Boolean(scriptToken) && authorized(req.headers.authorization, scriptToken);
     // Only the preprocessing script's surface: schema lookup, image-bed upload and the LLM /v1 API.
-    // Keep in step with the paths flow scripts actually call (build_canonical / build_doudian_product / llm_client).
+    // The upload stays inside the products sub-directory and never overwrites: a flow script holding
+    // the token cannot touch other paths or replace existing files in the configured repository.
+    const uploadQuery = new URLSearchParams(incoming.search);
+    const scriptUpload = service === 'console' && req.method === 'POST' && incoming.pathname === '/api/files/upload'
+      && uploadQuery.get('subDir') === 'products'
+      && !uploadQuery.has('overwrite')
+      && !uploadQuery.has('remoteName')
+      && [...uploadQuery.keys()].every((key) => key === 'filename' || key === 'subDir');
     const scriptAllowed = scriptAuthorized && (
       (service === 'console' && req.method === 'GET' && /^\/api\/schemas\/by-name\/[^/]+$/.test(incoming.pathname))
-      || (service === 'console' && req.method === 'POST' && incoming.pathname === '/api/files/upload')
+      || scriptUpload
       || llmV1
     );
     if (!desktopAuthorized && !bcpKey && !scriptAllowed) {

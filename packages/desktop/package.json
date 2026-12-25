@@ -15,14 +15,14 @@
     "native:build": "node scripts/build-native.mjs",
     "windows:engines": "node scripts/prepare-engines.mjs",
     "windows:python": "node scripts/prepare-python.mjs",
-    "package:win:zip": "pnpm workspace:build && pnpm native:build && pnpm windows:engines && pnpm windows:python && pnpm preprocess:prepare && pnpm check && electron-builder --win --x64 --dir --publish never && node scripts/audit-package.mjs && node scripts/audit-runtime.mjs && electron-builder --win zip --x64 --publish never --prepackaged release/win-unpacked",
-    "package:win": "pnpm workspace:build && pnpm native:build && pnpm windows:engines && pnpm windows:python && pnpm preprocess:prepare && pnpm check && node scripts/package-windows.mjs",
+    "package:win:zip": "pnpm workspace:build && pnpm native:build && pnpm windows:engines && pnpm windows:python && pnpm preprocess:prepare && pnpm preprocess:check && pnpm check && electron-builder --win --x64 --dir --publish never && node scripts/audit-package.mjs && node scripts/audit-runtime.mjs && electron-builder --win zip --x64 --publish never --prepackaged release/win-unpacked",
+    "package:win": "pnpm workspace:build && pnpm native:build && pnpm windows:engines && pnpm windows:python && pnpm preprocess:prepare && pnpm preprocess:check && pnpm check && node scripts/package-windows.mjs",
     "mac:native": "node scripts/build-native.mjs mac",
     "mac:engines": "node scripts/prepare-engines.mjs mac",
     "mac:python": "node scripts/prepare-python.mjs mac",
     "preprocess:prepare": "node scripts/prepare-preprocess.mjs",
     "preprocess:check": "node scripts/test-preprocess-runtime.mjs",
-    "package:mac": "pnpm workspace:build && pnpm mac:native && pnpm mac:engines && pnpm mac:python && pnpm preprocess:prepare && node scripts/check.mjs --mac && node scripts/package-mac.mjs"
+    "package:mac": "pnpm workspace:build && pnpm mac:native && pnpm mac:engines && pnpm mac:python && pnpm preprocess:prepare && pnpm preprocess:check && node scripts/check.mjs --mac && node scripts/package-mac.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.29.0",

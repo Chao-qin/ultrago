@@ -34,7 +34,10 @@ test('the preprocessing skill and category catalogues are staged and packed as s
   const contracts = build.extraResources.find((resource) => resource.to === 'contracts');
   assert.ok(contracts.filter.includes('canonical.schema.json'));
   const { scripts } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
-  for (const script of ['package:mac', 'package:win', 'package:win:zip']) assert.match(scripts[script], /preprocess:prepare/, `${script} 未先准备预处理资源`);
+  for (const script of ['package:mac', 'package:win', 'package:win:zip']) {
+    assert.match(scripts[script], /preprocess:prepare/, `${script} 未先准备预处理资源`);
+    assert.match(scripts[script], /preprocess:check/, `${script} 未在打包前验证预处理运行时`);
+  }
 });
 
 test('the preflight checks the chosen system\'s resources, expanding the Mac architecture folders', async () => {
