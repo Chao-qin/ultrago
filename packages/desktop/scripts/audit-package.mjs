@@ -100,7 +100,7 @@ for (const file of ['src/main.mjs', 'src/shell-controls.mjs', 'src/shell-preload
 }
 sameBytes(await readFile(join(resources, 'templates/desktop-readonly-demo.json')), await readFile(new URL('../templates/desktop-readonly-demo.json', import.meta.url)), '包内示例模板未更新');
 sameBytes(await readFile(join(resources, 'console-web/index.html')), await readFile(new URL('../../console/dist-web/index.html', import.meta.url)), '包内工作台页面未更新');
-for (const name of ['baidu-hot-search', '1688-offer-snatch', 'doudian-shopprofile']) sameBytes(await readFile(join(resources, 'templates', `${name}.json`)), await readFile(new URL(`../../../resource/playbooks/${name}.json`, import.meta.url)), `包内模板未更新：${name}`);
+for (const name of ['baidu-hot-search', '1688-offer-snatch', 'doudian-shopprofile', 'doudian-publish-canonical', 'doudian-image-text-publish', 'doudian-after-watch-config', 'doudian-freight-templates']) sameBytes(await readFile(join(resources, 'templates', `${name}.json`)), await readFile(new URL(`../../../resource/playbooks/${name}.json`, import.meta.url)), `包内模板未更新：${name}`);
 sameBytes(await readFile(join(resources, 'contracts/raw-1688-offer@2.json')), await readFile(new URL('../../../.claude/skills/product-preprocess/raw-1688-offer.schema.json', import.meta.url)), '包内1688出参契约未更新');
 for (const file of ['scripts/preprocess_wrapper.py', 'scripts/build_doudian_product.py', 'build_canonical.py', 'runtime_env.py', 'projection/detect.py', 'projection/project.py']) {
   sameBytes(await readFile(join(resources, 'skills/product-preprocess', file)), await readFile(new URL(`../../../.claude/skills/product-preprocess/${file}`, import.meta.url)), `包内预处理脚本未更新：${file}`);

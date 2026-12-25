@@ -1,36 +1,86 @@
 import { createHash } from 'node:crypto';
-import { readFile, rename, unlink, writeFile } from 'node:fs/promises';
+import { readFileSync, renameSync } from 'node:fs';
+import { readFile, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-// Parsed JSON fingerprints of the two releases before the output assembly
-// step (68b3dea, b014ca0). Never replace a user-edited playbook.
-const previous = new Set([
-  '562558329dc0efda2793d63da66d2edfefe2cf2b8de1cc1c9119ce0b71606f17',
-  '31542fad48f86902d5508f6b0e8487757fab27a4a9f968df2cd7d42766c62b12',
-]);
+/**
+ * Playbooks the desktop package ships and the parsed-JSON fingerprints of the
+ * releases that came before them. An existing user copy is replaced only when
+ * its content matches one of those fingerprints; anything else (a user edit, a
+ * hand-recorded book) is left alone. Keys are the file names under templates/.
+ */
+export const BOOK_UPGRADES = {
+  'doudian-shopprofile': new Set([
+    // 68b3dea, b014ca0
+    '562558329dc0efda2793d63da66d2edfefe2cf2b8de1cc1c9119ce0b71606f17',
+    '31542fad48f86902d5508f6b0e8487757fab27a4a9f968df2cd7d42766c62b12',
+  ]),
+  'doudian-publish-canonical': new Set([
+    // 68b3dea: opened the bare /ffa/g/create URL, which now lands on the new AI
+    // material page instead of the legacy form with the five upload slots.
+    '8d977fcba4d7a58fe48b7757a9f4ff79e9bfc8dd29445d68fcbb65940dd99359',
+  ]),
+  'doudian-image-text-publish': new Set([
+    // 68b3dea
+    'f12a851416057490b9d02e826ad31295ac8edc4932baca1518be5045c1a7afba',
+  ]),
+  'doudian-after-watch-config': new Set([
+    // 68b3dea
+    '3067911ba8b3697568cd78598a237ac6d248783d8d8f37710c3602a67b221a13',
+  ]),
+  'doudian-freight-templates': new Set([
+    // 68b3dea
+    'c20adb508acfa02493fe393745719e2b07039b3a7d626cd73ab07e010389620b',
+  ]),
+};
 
-export async function installShopBook(library, destination) {
-  const filename = 'doudian-shopprofile.json';
-  const source = await readFile(join(library, filename), 'utf8');
-  const path = join(destination, filename);
-  let existing;
-  try { existing = await readFile(path, 'utf8'); }
-  catch (error) {
-    if (error.code !== 'ENOENT') throw error;
-    await writeFile(path, source, { flag: 'wx' });
-    return;
-  }
-  let parsed;
-  try { parsed = JSON.parse(existing); } catch { return; }
-  const hash = createHash('sha256').update(JSON.stringify(parsed)).digest('hex');
-  if (!previous.has(hash)) return;
-  const temp = path + '.' + process.pid + '.tmp';
-  await writeFile(temp, source, { flag: 'wx' });
+function fingerprint(text) {
   try {
-    if (await readFile(path, 'utf8') === existing) await rename(temp, path);
-  } finally {
-    await unlink(temp).catch(error => { if (error.code !== 'ENOENT') throw error; });
+    return createHash('sha256').update(JSON.stringify(JSON.parse(text))).digest('hex');
+  } catch {
+    return null;
   }
+}
+
+/**
+ * Copy bundled playbooks into the user's playbooks directory and upgrade copies
+ * that still match a previously shipped release. A missing file is written;
+ * an unparseable or customized file is kept as-is.
+ */
+export async function installBundledBooks(library, destination, upgrades = BOOK_UPGRADES) {
+  const installed = [];
+  for (const [filename, previous] of Object.entries(upgrades)) {
+    const source = await readFile(join(library, `${filename}.json`), 'utf8');
+    const path = join(destination, `${filename}.json`);
+    let existing;
+    try { existing = await readFile(path, 'utf8'); }
+    catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+      await writeFile(path, source, { flag: 'wx' });
+      installed.push(filename);
+      continue;
+    }
+    const hash = fingerprint(existing);
+    if (!hash || !previous.has(hash)) continue;
+    const temp = path + '.' + process.pid + '.tmp';
+    await writeFile(temp, source, { flag: 'wx' });
+    try {
+      // Check and rename back-to-back without an await between them: an async
+      // gap here would let an in-process save land between the two. A separate
+      // editor process still can; there is no portable atomic compare-and-swap
+      // for files, and the alternative (always overwrite) loses real edits.
+      if (readFileSync(path, 'utf8') === existing) renameSync(temp, path);
+    } finally {
+      await unlink(temp).catch(error => { if (error.code !== 'ENOENT') throw error; });
+    }
+    installed.push(filename);
+  }
+  return installed;
+}
+
+/** Kept for callers that only need the shop-profile book. */
+export async function installShopBook(library, destination) {
+  return installBundledBooks(library, destination, { 'doudian-shopprofile': BOOK_UPGRADES['doudian-shopprofile'] });
 }
 
 export async function shopContracts(directory) {

@@ -1,4 +1,4 @@
-import { installShopBook, shopContracts } from './shop-book.mjs';
+import { installBundledBooks, shopContracts } from './shop-book.mjs';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { mkdir, readFile, readdir, writeFile, rename, access, cp, copyFile, rm } from 'node:fs/promises';
@@ -335,7 +335,7 @@ export class Coordinator extends EventEmitter {
       await cp(this.paths.templates, join(this.paths.userData, 'resource/playbooks'), { recursive: true, force: false, errorOnExist: false });
       const validDemo = await upgradeBundledDemo(join(this.paths.templates, 'desktop-readonly-demo.json'), join(this.paths.userData, 'resource/playbooks/desktop-readonly-demo.json'));
       if (!validDemo) this.recordLog({ service: 'desktop', text: '用户目录中的示例模板不是有效 JSON，已保留原文件并跳过升级；首次只读体验仍使用随包模板。' });
-      if (this.paths.shopContracts) await installShopBook(this.paths.library, join(this.paths.userData, 'resource/playbooks'));
+      await installBundledBooks(this.paths.library, join(this.paths.userData, 'resource/playbooks'));
       for (const name of DESKTOP_BOOK_NAMES) {
         const destination = join(this.paths.userData, 'resource/playbooks', `${name}.json`);
         try { await copyFile(join(this.paths.library, `${name}.json`), destination, constants.COPYFILE_EXCL); }
