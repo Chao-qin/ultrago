@@ -87,7 +87,7 @@ test("sync exposes only raw, category override, and one persistence union", () =
      portId: "p-preprocess-config",
      required: false,
      description: "商品预处理策略配置：从 product-preprocess-config SchemaRecord 选择；省略时使用默认策略。",
-     schemaRef: { name: "product-preprocess-config", version: 2 },
+     schemaRef: { name: "product-preprocess-config", version: 3 },
    }]);
   assert.deepEqual(script.config.command, [
     "python3",
@@ -105,7 +105,7 @@ test("sync exposes only raw, category override, and one persistence union", () =
       // 同上：引用常量，不再抄第二份。
       category: CATEGORY_OVERRIDE_SCHEMA,
       persist: PERSIST_SCHEMA,
-      preprocessConfig: { 'x-bcp-schema-ref': { name: 'product-preprocess-config', version: 2 } },
+      preprocessConfig: { 'x-bcp-schema-ref': { name: 'product-preprocess-config', version: 3 } },
     },
   });
   assert.deepEqual(graph.edges.filter((edge) => edge.target === "script-preprocess"), [
@@ -160,7 +160,7 @@ test("sync gives the flow the complete JSON result contract", () => {
   assert.deepEqual(script.config.inputSchema.properties.raw, { 'x-bcp-schema-ref': { name: 'raw-1688-offer', version: 4 } });
   assert.deepEqual(script.config.outputSchema, PRODUCT_PREPROCESS_OUTPUT_SCHEMA);
   assert.deepEqual(output.config.schema, PRODUCT_PREPROCESS_OUTPUT_SCHEMA);
-  assert.deepEqual(PRODUCT_PREPROCESS_OUTPUT_SCHEMA.properties.canonical.anyOf[0], { 'x-bcp-schema-ref': { name: 'canonical-product', version: 9 } });
+  assert.deepEqual(PRODUCT_PREPROCESS_OUTPUT_SCHEMA.properties.canonical.anyOf[0], { 'x-bcp-schema-ref': { name: 'canonical-product', version: 10 } });
   assert.equal('addv2' in PRODUCT_PREPROCESS_OUTPUT_SCHEMA.properties, false);
   assert.deepEqual(graph.edges.find((edge) => edge.id === "edge-result"), {
     ...oldGraph.edges[2],

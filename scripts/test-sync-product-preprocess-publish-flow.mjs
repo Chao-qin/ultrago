@@ -10,9 +10,10 @@ const books = {
   capture: { id: "book-capture", name: "1688-offer-snatch" },
   resolveCategory: { id: "book-resolve-category", name: "doudian-resolve-category" },
   publish: { id: "book-publish", name: "doudian-publish-canonical" },
+  preview: { id: "book-preview", name: "doudian-publish-preview" },
 };
 
-test('sync selects profile and delegates draft or publish decisions to one book', () => {
+test('sync selects profile and routes through preview + review before publish', () => {
   const graph = syncProductPreprocessPublishGraph({ nodes: [], edges: [] }, books);
   const input = graph.nodes.find((node) => node.id === 'flow-input');
    assert.deepEqual(input.config.params.map((param) => param.name), ['offerUrl', 'profile', 'category', 'preprocessConfig', 'model']);
@@ -22,9 +23,18 @@ test('sync selects profile and delegates draft or publish decisions to one book'
     cases: [{ id: 'draftable', label: '具备填表条件', left: '$.publication.canDraft', op: 'isTrue' }], otherwise: true,
   });
   const publish = graph.nodes.find((node) => node.id === 'book-publish');
-  assert.deepEqual(publish.config, { bookId: books.publish.id, mode: 'auto', constants: { mode: 'auto' }, resumePolicy: 'verify-before-retry' });
+  assert.deepEqual(publish.config, { bookId: books.publish.id, mode: 'auto', resumePolicy: 'verify-before-retry' });
   assert.equal(graph.nodes.some((node) => node.id === 'book-publish-draft'), false);
-  assert.deepEqual(graph.edges.filter((edge) => edge.target === publish.id).map((edge) => [edge.targetHandle, edge.srcPath]), [['product', '$.canonical'], ['publication', '$.publication']]);
+  assert.deepEqual(
+    graph.edges.filter((edge) => edge.target === publish.id).map((edge) => [edge.targetHandle, edge.source, edge.srcPath]),
+    [['product', 'script-revalidate', '$.canonical'], ['publication', 'script-revalidate', '$.publication'], ['mode', 'branch-review-decision', '$.decision']],
+  );
+  const preview = graph.nodes.find((node) => node.id === 'book-preview');
+  assert.deepEqual(preview.config, { bookId: books.preview.id, mode: 'auto', constants: { mode: 'auto' }, resumePolicy: 'verify-before-retry' });
+  const review = graph.nodes.find((node) => node.id === 'review-confirm');
+  assert.equal(review.type, 'review');
+  assert.deepEqual(review.config.documentSchemaRef, { name: 'canonical-product', version: 10 });
+  assert.deepEqual(review.config.immutablePaths, ['/category']);
 });
 
 test("sync is idempotent", () => {
@@ -88,12 +98,14 @@ test('fallback branch uses flow-input category and tolerates omission', () => {
 });
 const validateOutcome = new Ajv2020({ strict: false }).compile(BUSINESS_OUTCOME_SCHEMA);
 
-function executeAfterPreprocessing(preprocess, bookReceipt) {
+function executeAfterPreprocessing(preprocess, bookReceipt, { decision = 'publish', editedDocument } = {}) {
   const graph = syncProductPreprocessPublishGraph({ nodes: [], edges: [] }, books);
   const outputs = new Map([['script-preprocess', { output: preprocess }]]);
   const settledUpstream = ['flow-input', 'book-capture', 'resolve-category', 'branch-category', 'transform-resolved-category', 'merge-category', 'script-preprocess'];
   const statuses = new Map(graph.nodes.map((node) => [node.id, settledUpstream.includes(node.id) ? 'success' : 'pending']));
   const calledBooks = [];
+  const previewReceipt = { ok: true, requestedMode: 'auto', mode: 'draft', checkErrors: [], missingRequired: [], formSnapshot: { url: 'https://fxg.jinritemai.com/ffa/g/create', title: '商品', fields: [], capturedAt: '2026-01-01T00:00:00.000Z' } };
+  const reviewDocument = editedDocument ?? preprocess.canonical;
   for (let tick = 0; tick < graph.nodes.length; tick += 1) {
     for (const id of engine.skippedNodeIds(graph, statuses, engine.branchChoicesOf(graph, outputs))) statuses.set(id, 'skipped');
     const ready = engine.readyNodeIds(graph, statuses);
@@ -104,7 +116,19 @@ function executeAfterPreprocessing(preprocess, bookReceipt) {
       if (node.type === 'branch') outputs.set(id, { [engine.selectBranch(node.config, input.input)]: input.input });
       else if (node.type === 'book') {
         calledBooks.push({ id, input });
-        outputs.set(id, { outputs: bookReceipt, status: 'success' });
+        if (id === 'book-preview') outputs.set(id, { outputs: previewReceipt, status: 'success' });
+        else outputs.set(id, { outputs: bookReceipt, status: 'success' });
+      } else if (node.type === 'review') {
+        const result = { decision, document: reviewDocument, edited: editedDocument !== undefined, edits: [], note: '' };
+        outputs.set(id, { result, ...result });
+      } else if (node.type === 'script') {
+        if (id === 'script-build-review') {
+          outputs.set(id, { output: { title: '商品审阅确认', document: preprocess.canonical, issues: [], allowedActions: ['publish', 'draft', 'cancel'] } });
+        } else if (id === 'script-revalidate') {
+          outputs.set(id, { output: { canonical: reviewDocument, publication: preprocess.publication, validation: {} } });
+        } else if (id === 'script-cancel-outcome') {
+          outputs.set(id, { output: { status: 'cancelled', label: '已取消', level: 'info', reason: '人工审阅取消发布', missingRequired: [] } });
+        } else assert.fail(`unexpected script node: ${id}`);
       } else if (node.type === 'merge') outputs.set(id, { output: engine.mergeValue(node.config, input) });
       else if (node.type === 'flowOutput') outputs.set(id, { value: input.value });
       else assert.fail(`unexpected runnable node: ${node.type}`);
@@ -114,29 +138,47 @@ function executeAfterPreprocessing(preprocess, bookReceipt) {
   return { graph, outputs, statuses, calledBooks };
 }
 
-for (const [name, publication, expectedBook, expectedStatus] of [
-  ['cannot fill form', { canPublish: false, canDraft: false, missingRequired: ['营业资质'] }, false, 'needs_input'],
-  ['blocked', { canPublish: false, canDraft: false, missingRequired: [] }, false, 'blocked'],
-  ['publish receipt', { canPublish: true, canDraft: true, missingRequired: [] }, true, 'published'],
-  ['draft receipt', { canPublish: false, canDraft: true, missingRequired: ['营业资质'] }, true, 'draft_saved'],
-  ['uncertain receipt', { canPublish: true, canDraft: true, missingRequired: [] }, true, 'needs_verification'],
+for (const [name, publication, options, expectedBooks, expectedStatus] of [
+  ['cannot fill form', { canPublish: false, canDraft: false, missingRequired: ['营业资质'] }, {}, [], 'needs_input'],
+  ['blocked', { canPublish: false, canDraft: false, missingRequired: [] }, {}, [], 'blocked'],
+  ['publish receipt', { canPublish: true, canDraft: true, missingRequired: [] }, { decision: 'publish' }, ['book-preview', 'book-publish'], 'published'],
+  ['draft receipt', { canPublish: false, canDraft: true, missingRequired: ['营业资质'] }, { decision: 'draft' }, ['book-preview', 'book-publish'], 'draft_saved'],
+  ['uncertain receipt', { canPublish: true, canDraft: true, missingRequired: [] }, { decision: 'publish' }, ['book-preview', 'book-publish'], 'needs_verification'],
+  ['review cancelled', { canPublish: true, canDraft: true, missingRequired: [] }, { decision: 'cancel' }, ['book-preview'], 'cancelled'],
 ]) test(`real graph reaches business exit: ${name}`, () => {
   const outcome = { status: expectedStatus, reason: name, missingRequired: publication.missingRequired };
   const preprocess = { canonical: { title: '商品' }, publication, outcome };
-  const result = executeAfterPreprocessing(preprocess, { outcome });
-  assert.deepEqual(result.calledBooks.map((call) => call.id), expectedBook ? ['book-publish'] : []);
-  if (expectedBook) assert.deepEqual(result.calledBooks[0].input, { product: { title: '商品' }, publication, mode: 'auto' });
+  const result = executeAfterPreprocessing(preprocess, { outcome }, options);
+  assert.deepEqual(result.calledBooks.map((call) => call.id), expectedBooks);
+  if (expectedBooks.includes('book-publish')) {
+    const publishCall = result.calledBooks.find((call) => call.id === 'book-publish');
+    assert.deepEqual(publishCall.input, { product: { title: '商品' }, publication, mode: options.decision });
+  }
   assert.equal(result.statuses.get('flow-business-outcome'), 'success');
-  assert.deepEqual(result.outputs.get('flow-business-outcome')?.value, outcome);
-  assert.equal(validateOutcome(outcome), true, JSON.stringify(validateOutcome.errors));
+  assert.equal(validateOutcome(result.outputs.get('flow-business-outcome')?.value), true, JSON.stringify(validateOutcome.errors));
+  if (options.decision === 'cancel') {
+    assert.equal(result.outputs.get('flow-business-outcome')?.value.status, 'cancelled');
+  } else if (expectedStatus === 'needs_input' || expectedStatus === 'blocked') {
+    assert.deepEqual(result.outputs.get('flow-business-outcome')?.value, outcome);
+  }
   assert.equal(result.graph.nodes.some((node) => node.id === 'flow-output'), false);
+});
+
+test('edited canonical from review flows into publish book after revalidate', () => {
+  const publication = { canPublish: true, canDraft: true, missingRequired: [] };
+  const preprocess = { canonical: { title: { text: '原标题' } }, publication, outcome: { status: 'ready', reason: 'ok', missingRequired: [] } };
+  const edited = { title: { text: '人工修改后的标题' } };
+  const result = executeAfterPreprocessing(preprocess, { outcome: { status: 'published', reason: 'ok', missingRequired: [] } }, { decision: 'publish', editedDocument: edited });
+  const publishCall = result.calledBooks.find((call) => call.id === 'book-publish');
+  assert.deepEqual(publishCall.input.product, edited);
+  assert.equal(publishCall.input.mode, 'publish');
 });
 
 test('business exit wires use real resolved ports and shared outcome schema', () => {
   const graph = syncProductPreprocessPublishGraph({ nodes: [], edges: [] }, books);
   const ports = resolvePortsClient(graph, Object.values(books), []);
-  const edges = graph.edges.filter((edge) => /outcome/.test(edge.target) || /outcome/.test(edge.source));
-  assert.equal(edges.length, 3);
+  const edges = graph.edges.filter((edge) => edge.target === 'merge-business-outcome' || edge.target === 'flow-business-outcome' || edge.source === 'merge-business-outcome');
+  assert.equal(edges.length, 4);
   for (const edge of edges) {
     assert.ok(ports.get(edge.source).some((port) => port.id === edge.sourceHandle && port.direction === 'out'), edge.id);
     assert.ok(ports.get(edge.target).some((port) => port.id === edge.targetHandle && port.direction === 'in'), edge.id);

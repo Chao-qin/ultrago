@@ -1,5 +1,5 @@
-import { bookOutputPorts, branchPorts, checkOutputConsumption, collectPorts, formPorts, isAssignable, mapPorts, flowInputParams, flowInputPortId, mergePorts, paramsToInputPorts, parseParamSpecs, propagateRouterSchemas, resolveParamSchema, scriptInputPorts, subflowPorts, transformOutputKey } from "@bcp/shared";
-import type { BranchNodeConfig, FormNodeConfig, MergeNodeConfig, ParamSchemaFragment, ParamSpec, ScriptNodeConfig } from "@bcp/shared";
+import { bookOutputPorts, branchPorts, checkOutputConsumption, collectPorts, formPorts, reviewPorts, isAssignable, mapPorts, flowInputParams, flowInputPortId, mergePorts, paramsToInputPorts, parseParamSpecs, propagateRouterSchemas, resolveParamSchema, scriptInputPorts, subflowPorts, transformOutputKey } from "@bcp/shared";
+import type { BranchNodeConfig, FormNodeConfig, MergeNodeConfig, ParamSchemaFragment, ParamSpec, ReviewNodeConfig, ScriptNodeConfig } from "@bcp/shared";
 import type { Connection } from "@xyflow/react";
 import type { FlowGraph, FlowNode, FlowPort, SchemaRow, BookWithSchedules } from "./types";
 
@@ -87,6 +87,7 @@ export function newNodeConfig(type: FlowNode["type"]): FlowNode["config"] {
   if (type === "transform") return { outputs: [{ id: mintPortId(), label: "out1", expr: "$" }] } as FlowNode["config"];
   if (type === "flowInput") return { params: [{ name: "param1", portId: mintPortId(), required: false, schema: { type: "string" } }] } as FlowNode["config"];
   if (type === "form") return { title: "人工表单", fields: [{ name: "field1", portId: mintPortId(), required: true, schema: { type: "string" } }] } as FlowNode["config"];
+  if (type === "review") return { title: "审阅确认", immutablePaths: [] } as FlowNode["config"];
   // A branch with no case has one input and no outputs, which is the "cannot be
   // connected to anything" shape this function exists to avoid.
   if (type === "branch") return { cases: [{ id: mintPortId(), left: "$", op: "isNotEmpty" }], otherwise: true } as FlowNode["config"];
@@ -267,6 +268,9 @@ function portsFor(
     case "form": {
       const fields = (node.config as FormNodeConfig).fields ?? [];
       return formPorts(fields, schemaFor);
+    }
+    case "review": {
+      return reviewPorts(node.config as ReviewNodeConfig, schemaFor);
     }
     case "map":
       return mapPorts(null);

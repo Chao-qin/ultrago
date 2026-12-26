@@ -3,27 +3,30 @@ import test from 'node:test';
 import { syncProductPreprocessPublishGraph } from './sync-product-preprocess-publish-flow.mjs';
 import { PRODUCT_PREPROCESS_OUTPUT_SCHEMA } from './sync-product-preprocess-flow.mjs';
 
-const books = { capture: { id: 'capture' }, resolveCategory: { id: 'resolve-category' }, publish: { id: 'publish' } };
+const books = { capture: { id: 'capture' }, resolveCategory: { id: 'resolve-category' }, publish: { id: 'publish' }, preview: { id: 'preview' } };
 
 test('listing graph has one publishing book and no intermediate artifact output', () => {
   const graph = syncProductPreprocessPublishGraph({ nodes: [], edges: [] }, books);
-  assert.equal(graph.nodes.length, 11);
-  assert.equal(graph.nodes.filter((node) => node.type === 'script').length, 1);
+  assert.equal(graph.nodes.length, 17);
+  assert.equal(graph.nodes.filter((node) => node.type === 'script').length, 4);
+  assert.equal(graph.nodes.filter((node) => node.type === 'review').length, 1);
   assert.equal(graph.nodes.filter((node) => node.type === 'flowOutput').length, 1);
-  assert.deepEqual(graph.nodes.filter((node) => node.type === 'book').map((node) => node.config.bookId), ['capture', 'resolve-category', 'publish']);
+  assert.deepEqual(graph.nodes.filter((node) => node.type === 'book').map((node) => node.config.bookId), ['capture', 'resolve-category', 'preview', 'publish']);
   const input = graph.nodes.find((node) => node.type === 'flowInput');
   assert.deepEqual(input.config.params.map((param) => param.name), ['offerUrl', 'profile', 'category', 'preprocessConfig', 'model']);
   const publish = graph.nodes.find((node) => node.config.bookId === 'publish');
-  assert.equal(publish.config.constants.mode, 'auto');
+  assert.equal(publish.config.mode, 'auto');
   assert.equal(publish.config.resumePolicy, 'verify-before-retry');
   assert.equal(graph.edges.find((edge) => edge.target === publish.id && edge.targetHandle === 'publication').srcPath, '$.publication');
+  const review = graph.nodes.find((node) => node.type === 'review');
+  assert.deepEqual(review.config.immutablePaths, ['/category']);
 });
 
 test('preprocess output contains one product and references the existing canonical contract', () => {
   assert.deepEqual(PRODUCT_PREPROCESS_OUTPUT_SCHEMA.required, ['canonical', 'publication', 'outcome']);
   assert.equal(PRODUCT_PREPROCESS_OUTPUT_SCHEMA.properties.addv2, undefined);
   assert.equal(PRODUCT_PREPROCESS_OUTPUT_SCHEMA.properties.doudianValues, undefined);
-  assert.deepEqual(PRODUCT_PREPROCESS_OUTPUT_SCHEMA.properties.canonical.anyOf[0], { 'x-bcp-schema-ref': { name: 'canonical-product', version: 9 } });
+  assert.deepEqual(PRODUCT_PREPROCESS_OUTPUT_SCHEMA.properties.canonical.anyOf[0], { 'x-bcp-schema-ref': { name: 'canonical-product', version: 10 } });
 });
 
 test('sync retires the former outcome scripts and stays idempotent', () => {
@@ -37,7 +40,7 @@ test('sync retires the former outcome scripts and stays idempotent', () => {
       { id: 'custom', type: 'transform', config: { expression: '$' } },
     ], edges: [],
   }, books);
-  assert.equal(graph.nodes.length, 12);
+  assert.equal(graph.nodes.length, 18);
   assert.deepEqual(graph.nodes.find((node) => node.id === 'custom').config, { expression: '$' });
   assert.deepEqual(syncProductPreprocessPublishGraph(graph, books), graph);
 });

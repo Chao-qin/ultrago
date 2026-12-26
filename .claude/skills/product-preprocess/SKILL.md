@@ -35,7 +35,7 @@ Console 的 flow 只继承 PATH/HOME 等系统变量，不继承 `.env`，所以
 
 `raw` 必须传完整采集对象。运行 `doudian-shopprofile` 后，在「选择店铺」中选择
 `doudian-shop-profile@1` 快照，确认客服电话和运费，保存为 `shop-profile@2`。
-组合发布流程的 `profile` 决定店铺，`product-preprocess-config@2` 只提供定价、文案、
+组合发布流程的 `profile` 决定店铺，`product-preprocess-config@3` 只提供定价、文案、
 库存和图片策略。旧策略里的店铺可以单独选用。仅接收策略的独立流程仍支持内嵌
 `shopProfile`。`category`
 可省略，或指定 `{ "kind": "fixed", "leafId": 123 }`；固定类目仍需通过商品适配检查。
@@ -46,6 +46,12 @@ Console 的 flow 只继承 PATH/HOME 等系统变量，不继承 `.env`，所以
 | `publication` | `canPublish`、`canDraft`、`missingRequired` |
 | `outcome` | `status`、`label`、`level`、`reason`、`missingRequired` |
 | `phaseTimings` | 可选：总耗时及实际执行的阶段耗时 |
+
+组合发布流程在预处理通过、具备填表条件后先运行 `doudian-publish-preview`（只填表并运行抖店「填写检查」，
+不保存草稿也不发布，完成后关闭窗口），再由 `review_pipeline.py build` 把 canonical 与检查结果整理成审阅文档，
+流程暂停在 `review` 节点等待人工确认/修改/取消。编辑后的 canonical 经 `review_pipeline.py revalidate`
+重新校验并重算 `publication` 后才重跑 `doudian-publish-canonical`；取消则直接输出 `cancelled` 业务结果。
+审阅节点禁止修改 `/category`（改类目须重跑预处理/类目解析），新加入的未检测图片与非法 SKU 会被重校验拒绝。
 
 商品属性和值 ID 保存在 `canonical.attributes[].doudianValues`；缺项、错误和检测发现保存在 canonical 中。默认不写商品中间文件。独立预处理可显式传 `persist: { "kind": "file", "path": "..." }` 导出结果；组合上架 Flow 不暴露该参数。
 
@@ -71,14 +77,17 @@ Schema 真相源是 Console 注册表。运行时通过 GET 获取 canonical 契
 
 - 不猜类目、属性值 ID、商家资质或证书号。LLM 通道失败和无匹配应留下明确原因，不能回退为字符串相似度猜测。
 - 无 options 的必填资质字段交商家提供。带 options 的推断必须有商品信息证据；不能覆盖来源真值。
-- 1688 采集增强字段的消费（raw-1688-offer@4 → canonical-product@9）：
+- 1688 采集增强字段的消费（raw-1688-offer@4 → canonical-product@10）：
   - `video` → `canonical.images.video`，只保留来源原始视频 URL 与采集时从页面 `<video>` 读到的 `durationSeconds`，**不下载、不转存图床**；发布 book 直接用该 URL 取源上传到抖店主图视频控件（抖店 addV2 对应字段是素材库 `material_video_id`，发布页只暴露 `.mp4` 文件上传）。**必须先校验抖店主图视频上限 60 秒**：超过 60 秒或缺少时长的视频在预处理阶段会被剔除并记 warning，发布 book 上传前也会再次校验并拒绝超限视频。
   - `qualifications` → `canonical.qualifications` 留档，并确定性映射到类目属性（如「商品3C认证码」→「CCC证书编号」）；类目要求的证件图/附件仍需人工提供，资质门只在来源确实带匹配证件图时才免除阻断。
   - `company` → `canonical.source.company` 留档，并确定性映射到类目属性（生产企业名称 / 生产企业地址 / 生产企业统一社会信用代码）。
   - `packInfo` → 按规格匹配写入 `canonical.skus[].weightGram`、`canonical.shipping.weightGram`（最大含包装重量）与 `canonical.shipping.packageDimensionsCm`（最大长宽高），同时确定性映射到类目的含包装最大重量/尺寸等属性。
   - 类目确定后的这些字段映射是对结构化采集事实的确定性填充，不交给 LLM 推断；LLM 只负责类目属性名/枚举值的语义匹配与带 options 的必填兜底。
-- 缺失、非正价格以及默认配置中的零库存 SKU 会被剔除；`preprocessConfig.sku.dropZeroStock`
-  可关闭零库存剔除；同一商品保留各 SKU 的来源价差异。
+- 缺失、非正价格以及默认配置中的零库存 SKU 会被剔除；同一商品保留各 SKU 的来源价差异。
+- 库存策略（`preprocessConfig.sku`，契约 @3）：`dropZeroStock`（默认 `true`）剔除零库存 SKU；
+  `defaultStock` 只在来源库存缺失/null 时替代（明确为 0 不替代）；`minStock`/`maxStock` 夹逼正库存
+  （`minStock` 不会把明确 0 抬成可售），且 `minStock <= maxStock`。策略在 canonical 构建阶段应用并
+  记 `sku_stock_defaulted` / `sku_stock_clamped_min` / `sku_stock_clamped_max` warning。
 - 图片在内存中下载、裁剪、检测并上传，canonical 的 `url` 为可用地址，`sourceUrl` 保留来源。检测不可用必须阻断，不能当作通过。
 - 不修改原始采集文件，不擅自删除整个商品，不输出 Cookie 或 Token。
 

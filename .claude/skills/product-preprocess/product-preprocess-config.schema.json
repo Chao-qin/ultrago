@@ -50,8 +50,13 @@
     },
     "sku": {
       "type": "object", "additionalProperties": false,
-      "description": "SKU 过滤策略；价格小于等于 0 的 SKU 始终按现有质量规则剔除。",
-      "properties": { "dropZeroStock": { "type": "boolean", "default": true, "description": "是否剔除库存为 0 的 SKU；默认 true，关闭时保留零库存记录。" } }
+      "description": "SKU 库存与过滤策略；价格小于等于 0 的 SKU 始终剔除。执行顺序：来源库存缺失时用 defaultStock（明确为 0 不替换）→ dropZeroStock 剔除 0 库存 → minStock/maxStock 夹逼正库存（minStock 不会把明确 0 抬成可售）。",
+      "properties": {
+        "dropZeroStock": { "type": "boolean", "default": true, "description": "是否剔除库存为 0 的 SKU；默认 true，关闭时保留零库存记录。" },
+        "defaultStock": { "type": ["integer", "null"], "minimum": 0, "default": null, "description": "来源库存缺失/null 时使用的默认库存；明确为 0 的库存不替换。null 或省略表示沿用 0（若 dropZeroStock=true 会被剔除）。" },
+        "minStock": { "type": ["integer", "null"], "minimum": 0, "default": null, "description": "正库存下限；仅对库存 > 0 的 SKU 生效，不会复活明确为 0 的库存。null 或省略不限制。" },
+        "maxStock": { "type": ["integer", "null"], "minimum": 1, "default": null, "description": "库存上限；必须不小于 minStock。null 或省略不限制。" }
+      }
     },
     "images": {
       "type": "object", "additionalProperties": false,

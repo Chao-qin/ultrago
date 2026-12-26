@@ -254,6 +254,7 @@ export class FlowRunnerService implements OnModuleInit, OnModuleDestroy {
       },
       flow: async (row) => { if (row.childFlowRunId) await this.cancelRun(row.childFlowRunId); },
       form: passive,
+      review: passive,
       flowInput: passive,
       flowOutput: passive,
       transform: passive,
@@ -826,6 +827,10 @@ export class FlowRunnerService implements OnModuleInit, OnModuleDestroy {
         await this.pauseForForm(run, row);
         return;
       }
+      case "review": {
+        await this.pauseForReview(run, row);
+        return;
+      }
       default:
         await this.finishNode(row.id, "failed", { error: `不支持的节点类型：${node.type}` });
     }
@@ -881,6 +886,22 @@ export class FlowRunnerService implements OnModuleInit, OnModuleDestroy {
     await this.prisma.flowNodeRun.updateMany({
       where: { id: row.id, status: 'running' },
       data: { errorMessage: '等待人工填写表单' },
+    });
+  }
+
+  /** A review node pauses the whole run until a person submits a decision via
+   *  the console or `POST /api/v1/flow-runs/:id/review`. The node row stays
+   *  running; its resolved inputs already live in inputJson (written by
+   *  startNode), so the pending review survives restarts without a new column. */
+  private async pauseForReview(run: { id: string }, row: NodeRunRow): Promise<void> {
+    const paused = await this.prisma.flowRun.updateMany({
+      where: { id: run.id, status: { in: ['pending', 'running'] } },
+      data: { status: 'paused' },
+    });
+    if (!paused.count) return;
+    await this.prisma.flowNodeRun.updateMany({
+      where: { id: row.id, status: 'running' },
+      data: { errorMessage: '等待人工审阅确认' },
     });
   }
 

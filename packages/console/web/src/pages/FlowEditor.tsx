@@ -117,7 +117,7 @@ import {
   schemaForCitation,
   schemaSummary,
 } from "../components/SchemaSelect";
-import type { FlowInputNodeConfig, FlowOutputNodeConfig, FormNodeConfig, ParamMap, ParamSchemaFragment, ParamSpec, SchemaKind, TransformOutput } from "@bcp/shared";
+import type { FlowInputNodeConfig, FlowOutputNodeConfig, FormNodeConfig, ParamMap, ParamSchemaFragment, ParamSpec, ReviewNodeConfig, SchemaKind, TransformOutput } from "@bcp/shared";
 import { constantProblems, constantsOf, paramsOfSchema, subtitleOf, toReactFlowEdge, withConfig, withConstant } from "../lib/flow-editor-model";
 import { getLevelColor, LegendDash, PortType, edgeTypes, nodeTypes } from '../components/FlowCanvasNodes';
 import type { EdgeData, NodeData } from "../components/FlowCanvasNodes";
@@ -132,7 +132,7 @@ import { useTheme, getPalette } from "../theme";
  *  are synchronous computation that cannot fail for external reasons. */
 const FAILABLE_NODE_TYPES: FlowNodeType[] = ["book", "script", "map"];
 
-const PALETTE: FlowNodeType[] = ["flowInput", "book", "script", "form", "transform", "branch", "merge", "map", "collect", "flowOutput"];
+const PALETTE: FlowNodeType[] = ["flowInput", "book", "script", "form", "review", "transform", "branch", "merge", "map", "collect", "flowOutput"];
 
 export function FlowEditor() {
   const { mode } = useTheme();
@@ -1106,6 +1106,49 @@ export function FlowEditor() {
               </>
             )}
 
+            {selectedNode.flowNode.type === "review" && (
+              <>
+                <div>
+                  <Typography.Text type="secondary">审阅标题</Typography.Text>
+                  <Input
+                    value={(selectedNode.flowNode.config as ReviewNodeConfig).title ?? ""}
+                    placeholder={selectedNode.flowNode.label || "审阅确认"}
+                    onChange={(e) =>
+                      patchNode(selectedNode.flowNode.id, {
+                        config: withConfig(selectedNode.flowNode.config, "title", e.target.value || undefined),
+                      })
+                    }
+                  />
+                </div>
+                <div>
+                  <Typography.Text type="secondary">审阅说明</Typography.Text>
+                  <Input.TextArea
+                    autoSize={{ minRows: 2, maxRows: 6 }}
+                    value={(selectedNode.flowNode.config as ReviewNodeConfig).description ?? ""}
+                    placeholder="告诉用户这里需要核对什么（选填）"
+                    onChange={(e) =>
+                      patchNode(selectedNode.flowNode.id, {
+                        config: withConfig(selectedNode.flowNode.config, "description", e.target.value || undefined),
+                      })
+                    }
+                  />
+                </div>
+                <Typography.Text type="secondary">
+                  不可变路径（JSON Pointer，逗号分隔）
+                </Typography.Text>
+                <Input
+                  value={((selectedNode.flowNode.config as ReviewNodeConfig).immutablePaths ?? []).join(", ")}
+                  placeholder="/category"
+                  onChange={(e) => {
+                    const list = e.target.value.split(",").map((x) => x.trim()).filter(Boolean);
+                    patchNode(selectedNode.flowNode.id, {
+                      config: withConfig(selectedNode.flowNode.config, "immutablePaths", list.length ? list : undefined),
+                    });
+                  }}
+                />
+              </>
+            )}
+
             {selectedNode.flowNode.type === "flow" && (
               <div>
                 <Typography.Text type="secondary">运行哪条流程</Typography.Text>
@@ -1371,12 +1414,13 @@ function fieldSchemaRefProblems(graph: FlowGraph, schemas: SchemaRow[]): FlowPro
     }
   };
   for (const node of graph.nodes) {
-    const config = node.config as { params?: ParamSpec[]; fields?: ParamSpec[]; schema?: ParamSchemaFragment | null; schemaRef?: { name: string; version?: number }; inputSchema?: ParamSchemaFragment | null; inputSchemaRef?: { name: string; version?: number }; outputSchema?: ParamSchemaFragment | null; outputSchemaRef?: { name: string; version?: number }; outputs?: Array<{ id: string; schema?: ParamSchemaFragment; schemaRef?: { name: string; version?: number } }> };
+    const config = node.config as { params?: ParamSpec[]; fields?: ParamSpec[]; schema?: ParamSchemaFragment | null; schemaRef?: { name: string; version?: number }; inputSchema?: ParamSchemaFragment | null; inputSchemaRef?: { name: string; version?: number }; outputSchema?: ParamSchemaFragment | null; outputSchemaRef?: { name: string; version?: number }; documentSchemaRef?: { name: string; version?: number }; outputs?: Array<{ id: string; schema?: ParamSchemaFragment; schemaRef?: { name: string; version?: number } }> };
     if (node.type === "flowInput") {
       if ((config.params ?? []).length > 0) checkSpecs(node, "入参", config.params ?? []);
       else checkRef(node, "入参契约", config.schemaRef);
     }
     if (node.type === "form") checkSpecs(node, "表单字段", config.fields ?? []);
+    if (node.type === "review") checkRef(node, "文档契约", config.documentSchemaRef);
     if (node.type === "flowOutput") checkRef(node, "产出契约", config.schemaRef);
     if (node.type === "flowOutput" && config.schema) checkSpecs(node, "产出", paramsOfSchema(config.schema));
     if (node.type === "script") {

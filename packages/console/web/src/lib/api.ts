@@ -247,6 +247,11 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ nodeId, values }),
     }),
+  submitFlowReview: (id: string, nodeId: string | undefined, body: { action: string; document?: unknown; note?: string }) =>
+    req<FlowRunRow>(`/api/flow-runs/${encodeURIComponent(id)}/review`, {
+      method: "POST",
+      body: JSON.stringify({ nodeId, ...body }),
+    }),
   /** Run one script node against sample values, without saving or triggering
    *  anything. Not addressed by flow id on purpose: the node being tried out
    *  may not be saved yet, and making someone save a half-written script to

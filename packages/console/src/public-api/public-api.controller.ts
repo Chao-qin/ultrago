@@ -99,6 +99,21 @@ export class PublicApiController {
     return this.api.submitFlowForm(id, body);
   }
 
+  @Get("flow-runs/:id/review")
+  getFlowReview(@Param("id") id: string) {
+    return this.api.getFlowReview(id);
+  }
+
+  /** Submit a paused review node's decision (and optional edited document). */
+  @Post("flow-runs/:id/review")
+  @HttpCode(200)
+  submitFlowReview(
+    @Param("id") id: string,
+    @Body() body: { nodeId?: unknown; action?: unknown; document?: unknown; note?: unknown },
+  ) {
+    return this.api.submitFlowReview(id, body);
+  }
+
   @Get("schema-records")
   listSchemaRecords(@Query() query: {
     schemaName?: string;

@@ -1,7 +1,7 @@
 // Shared API response types — SSOT is @bcp/shared/src/console-types.ts.
 // This file re-exports them so the rest of the frontend code doesn't need
 // to know where they live.
-import type { Book, FlowPendingForm, LlmAdminView as SharedLlmAdminView } from "@bcp/shared";
+import type { Book, FlowPendingForm, FlowPendingReview, LlmAdminView as SharedLlmAdminView } from "@bcp/shared";
 
 /** 运行时自动接入的本地渠道；管理面展示和测试，但不参与 channels.json 保存。 */
 export interface LlmManagedChannelView {
@@ -46,6 +46,7 @@ export type {
   FlowNodeType,
   FlowProblem,
   FlowPendingForm,
+  FlowPendingReview,
   FlowRunStatus,
   FlowNodeRunStatus,
   PublicApiKeyView,
@@ -168,6 +169,7 @@ export interface ScriptDryRunResult {
 export interface FlowRunRow {
   resumeBlockReason?: string | null;
   pendingForm?: FlowPendingForm | null;
+  pendingReview?: FlowPendingReview | null;
   id: string;
   flowId: string;
   flow?: { name: string };

@@ -349,8 +349,8 @@ Schema Records（按契约落地的数据）· Database（内嵌 Prisma Studio�
 | Filesync | — | 扫 `resource/playbooks/*.json` upsert 成 `Book` 行；**只读文件，从不回写 JSON** |
 | Runs | `api/runs` | 入队去重与参数校验 → 并发租约推进状态机 → 产物落地 → 投递（file / print / webhook / message，可重投） |
 | Scheduler / Schedules | `api/schedules` | 每分钟 tick，用 `CronLease` 做 DB 分布式锁；排期目标可以是 book / flow / script |
-| Flows | `api/flows`、`api/flow-runs` | 编排图（节点 = book / script / form / transform / 控制流 / subflow）的 CRUD、校验、触发、取消、续跑与人工表单提交 |
-| Public API | `api/v1`、`api/public-api` | 对外 HTTP 接口：API Key 管理、暴露已勾选的 Book / 流程、触发与查询运行、暂停表单的读取与提交、SchemaRecord 产物读取 |
+| Flows | `api/flows`、`api/flow-runs` | 编排图（节点 = book / script / form / review / transform / 控制流 / subflow）的 CRUD、校验、触发、取消、续跑、人工表单与审阅确认提交 |
+| Public API | `api/v1`、`api/public-api` | 对外 HTTP 接口：API Key 管理、暴露已勾选的 Book / 流程、触发与查询运行、暂停表单/审阅的读取与提交、SchemaRecord 产物读取 |
 | Scripts | `api/scripts` | 内联脚本 CRUD + 试跑，与 flow 共用子进程沙箱 |
 | Schemas / SchemaRecords | `api/schemas`、`api/schema-records` | `name@version` 契约注册表（同版本内容不可变）+ 按契约落地的数据行，含软删与恢复 |
 | Records | `api/records/:name` | **只读**下发运行产出的非 JSON 文件 |
@@ -378,9 +378,11 @@ Schema Records（按契约落地的数据）· Database（内嵌 Prisma Studio�
 | GET | `/api/v1/runs/:id` | Book 运行状态 |
 | GET | `/api/v1/flows` · `/api/v1/flows/:id` | 已暴露流程的列表与出入参契约 |
 | POST | `/api/v1/flows/:id/run` | `{ params, mode? }`，`202` 返回运行 id |
-| GET | `/api/v1/flow-runs/:id` | 流程运行状态，等待人工表单时带 `pendingForm` |
+| GET | `/api/v1/flow-runs/:id` | 流程运行状态，等待人工表单时带 `pendingForm`，等待审阅时带 `pendingReview` |
 | GET | `/api/v1/flow-runs/:id/form` | 当前等待填写的表单定义（无则 `pending:false`；子流程表单带 `runId`） |
 | POST | `/api/v1/flow-runs/:id/form` | `{ nodeId?, values }`，提交后流程继续执行 |
+| GET | `/api/v1/flow-runs/:id/review` | 当前等待审阅的文档、结构化 issues 与可选动作（无则 `pending:false`） |
+| POST | `/api/v1/flow-runs/:id/review` | `{ nodeId?, action, document?, note? }`，提交审阅决定（可带编辑后的文档），流程继续执行 |
 | GET | `/api/v1/schema-records` | 已暴露 Book/流程对应的产物列表，支持 `schemaName`、`source`、`sourcePrefix`、`limit`、`offset` |
 | GET | `/api/v1/schema-records/:id` | 单条记录（列表只带 200 字预览，详情返回完整 `data` 与 `contentUrl`） |
 | GET | `/api/v1/schema-records/:id/content` | 读取记录原始字节（JSON payload 或文件分支） |
@@ -397,6 +399,16 @@ SchemaRecord 只返回 `source` 属于已暴露且未删除的 Book 运行（`ru
 流程画布新增「人工表单」节点（控制流分组）：连线进入后流程会进入 `paused`，节点保持待填写状态并释放全局执行槽；
 在流程运行详情页填写表单并提交（或调用 `POST /api/v1/flow-runs/:id/form`）后，节点产出按字段名交给下游，流程继续执行。
 字段沿用 `ParamSpec` 契约，支持必填、默认值、枚举、对象/数组等约束。暂停期间仍可取消运行。
+
+### 审阅确认节点
+
+「审阅确认」（`review`）节点同属控制流等待节点：连线进入后流程 `paused` 并释放全局执行槽。上游传入审阅信封
+`{ document, issues?, title?, description?, allowedActions?, meta? }`，运行详情页展示字段级问题标记与可编辑 JSON；
+用户选择节点配置的动作（默认 `publish` / `draft` / `cancel`）并可附带 `note` 与编辑后的 `document`。
+提交时服务端校验动作合法性、不可变路径（`immutablePaths`，如 `/category`）与 `documentSchema` 契约，重复提交被拒绝。
+节点产出 `{ result, decision, document, edited, edits, note, reviewId, reviewedAt, ...hash }`，其中 `edits` 是 JSON Pointer 级 diff。
+发布流程在填表预检（`doudian-publish-preview`，只填表+填写检查，不保存不发布）后暂停在审阅节点；取消走独立分支，
+继续发布/存草稿会用编辑后的 canonical 重新校验、重算 `publication` 后重跑 `doudian-publish-canonical`。
 
 ---
 

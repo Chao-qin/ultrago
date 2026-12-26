@@ -75,9 +75,11 @@ function sourceGraphFor(graph) {
   const publishId = node('book-publish')?.config?.bookId
     ?? node('book-publish-draft')?.config?.bookId
     ?? '__missing_publish_book__';
+  const previewId = node('book-preview')?.config?.bookId ?? '__missing_preview_book__';
   return syncProductPreprocessPublishGraph({ nodes: [], edges: [] }, {
     capture: { id: captureId },
     publish: { id: publishId },
+    preview: { id: previewId },
     resolveCategory: { id: resolveCategoryId },
   });
 }

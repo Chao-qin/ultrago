@@ -38,6 +38,7 @@ export function diagnosticRun(run: FlowRunRow): FlowRunRow {
   const redacted = redactDiagnostic(run) as FlowRunRow;
   // pendingForm is the form definition (field schemas), not run output.
   // Redacting keys like schema.properties.password would break rendering.
+  if (run.pendingReview !== undefined) return { ...(run.pendingForm === undefined ? redacted : { ...redacted, pendingForm: run.pendingForm }), pendingReview: run.pendingReview };
   return run.pendingForm === undefined ? redacted : { ...redacted, pendingForm: run.pendingForm };
 }
 

@@ -24,7 +24,7 @@ test('shop book output matches the bundled snapshot contract and leaves customiz
   await installShopBook(library, dir);
   const path = join(dir, 'doudian-shopprofile.json');
   const book = JSON.parse(await readFile(path, 'utf8'));
-  for (const ref of [book.paramSchemaRef, book.outputSchemaRef, 'shop-profile@2', 'product-preprocess-config@2', 'canonical-product@9']) {
+  for (const ref of [book.paramSchemaRef, book.outputSchemaRef, 'shop-profile@2', 'product-preprocess-config@3', 'canonical-product@10']) {
     assert.ok(contracts.some(s => s.name + '@' + s.version === ref), ref);
   }
   assert.equal(book.steps.at(-2).action.method, 'local.eval');
@@ -40,7 +40,7 @@ test('bundled DouDian books install fresh, upgrade shipped releases, and keep us
   const dir = await mkdtemp(join(tmpdir(), 'bundled-books-'));
   t.after(() => rm(dir, { recursive: true }));
   const fresh = await installBundledBooks(library, dir);
-  for (const name of ['doudian-publish-canonical', 'doudian-image-text-publish', 'doudian-after-watch-config', 'doudian-freight-templates']) {
+  for (const name of ['doudian-publish-canonical', 'doudian-publish-preview', 'doudian-image-text-publish', 'doudian-after-watch-config', 'doudian-freight-templates']) {
     assert.ok(fresh.includes(name), `${name} 应被安装`);
     assert.equal(await readFile(join(dir, `${name}.json`), 'utf8'), await readFile(join(library, `${name}.json`), 'utf8'));
   }

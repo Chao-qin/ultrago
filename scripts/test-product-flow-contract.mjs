@@ -14,6 +14,7 @@ const books = {
   capture: { id: 'capture-id', name: '1688-offer-snatch' },
   resolveCategory: { id: 'resolve-category-id', name: 'doudian-resolve-category' },
   publish: { id: 'publish-id', name: 'doudian-publish-canonical' },
+  preview: { id: 'preview-id', name: 'doudian-publish-preview' },
 };
 
 function sourceGraph() {
@@ -58,7 +59,7 @@ test('extra incoming edges and duplicate edge ids fail the managed graph contrac
     targetHandle: 'product',
     kind: 'data',
   });
-  graph.edges.push({ ...graph.edges.find((edge) => edge.id === 'edge-product') });
+  graph.edges.push({ ...graph.edges.find((edge) => edge.id === 'edge-preview-product') });
 
   const result = checkProductFlowContract({ graph });
   assert.equal(result.ok, false);
@@ -67,8 +68,8 @@ test('extra incoming edges and duplicate edge ids fail the managed graph contrac
       && difference.path === '/edges/edge-direct-publish-bypass'
       && /未声明/.test(difference.message)));
   assert.ok(result.differences.some((difference) =>
-    difference.nodeId === 'book-publish'
-      && difference.path === '/edges/edge-product'
+    difference.nodeId === 'book-preview'
+      && difference.path === '/edges/edge-preview-product'
       && /重复/.test(difference.message)));
 });
 

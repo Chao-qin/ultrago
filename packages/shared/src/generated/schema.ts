@@ -497,6 +497,62 @@ export const BOOK_PARAM_SCHEMAS = {
       }
     }
   ] as BookParamSchema[],
+  "doudian-publish-preview": [
+    {
+      "name": "product",
+      "required": true,
+      "description": "canonical 商品中间层（符合 canonical-product 契约）。图片 url 为预处理后图床 CDN URL。",
+      "schema": {
+        "type": "object",
+        "additionalProperties": true
+      }
+    },
+    {
+      "name": "mode",
+      "required": true,
+      "description": "auto 按预处理发布条件选择发布或草稿；draft 保存草稿；publish 请求发布。填写检查有错误时保存草稿。",
+      "schema": {
+        "type": "string",
+        "enum": [
+          "draft",
+          "publish",
+          "auto"
+        ]
+      }
+    },
+    {
+      "name": "publication",
+      "required": false,
+      "description": "预处理发布条件；auto 模式必须具备可存草稿条件。",
+      "default": {
+        "canPublish": false,
+        "canDraft": false,
+        "missingRequired": []
+      },
+      "schema": {
+        "type": "object",
+        "required": [
+          "canPublish",
+          "canDraft",
+          "missingRequired"
+        ],
+        "properties": {
+          "canPublish": {
+            "type": "boolean"
+          },
+          "canDraft": {
+            "type": "boolean"
+          },
+          "missingRequired": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  ] as BookParamSchema[],
   "doudian-resolve-category": [
     {
       "name": "title",
@@ -927,6 +983,102 @@ export const BOOK_OUTPUT_SCHEMAS = {
           "null"
         ],
         "description": "productUrl 的来源：record=取自行数据；anchor=取自行内锚点；null=没取到"
+      }
+    }
+  } as ParamSchemaFragment | null,
+  "doudian-publish-preview": {
+    "type": "object",
+    "required": [
+      "ok",
+      "requestedMode",
+      "mode",
+      "checkErrors",
+      "missingRequired",
+      "formSnapshot"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "requestedMode": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "enum": [
+          "auto",
+          "draft",
+          "publish",
+          null
+        ]
+      },
+      "mode": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "enum": [
+          "draft",
+          "publish",
+          null
+        ]
+      },
+      "checkErrors": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "missingRequired": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "formSnapshot": {
+        "type": "object",
+        "additionalProperties": true,
+        "required": [
+          "url",
+          "title",
+          "fields",
+          "capturedAt"
+        ],
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true,
+              "required": [
+                "label",
+                "value",
+                "kind"
+              ],
+              "properties": {
+                "label": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "capturedAt": {
+            "type": "string"
+          }
+        }
       }
     }
   } as ParamSchemaFragment | null,

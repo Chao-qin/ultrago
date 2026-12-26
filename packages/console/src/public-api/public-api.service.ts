@@ -6,6 +6,7 @@ import {
   normalizeTags,
   parseConsoleParamSchema,
   type FlowPendingForm,
+  type FlowPendingReview,
   type ParamMap,
   type ParamSchemaFragment,
   type ParamSpec,
@@ -321,6 +322,7 @@ export class PublicApiService {
     errorMessage: string | null;
     failedNodeId: string | null;
     pendingForm?: FlowPendingForm | null;
+    pendingReview?: FlowPendingReview | null;
   }): PublicFlowRun {
     return {
       id: run.id,
@@ -335,6 +337,7 @@ export class PublicApiService {
       errorMessage: run.errorMessage,
       failedNodeId: run.failedNodeId,
       pendingForm: run.pendingForm ?? null,
+      pendingReview: run.pendingReview ?? null,
     };
   }
 
@@ -376,6 +379,29 @@ export class PublicApiService {
       : parent.pendingForm?.nodeId;
     const values = assertPlainParams(body?.values, "values");
     const run = await this.flows.submitForm(targetRunId, nodeId, values);
+    return this.toPublicFlowRun(targetRunId === id ? run : await this.flows.getRun(id));
+  }
+
+  async getFlowReview(id: string): Promise<{ pending: boolean; review: FlowPendingReview | null }> {
+    const run = await this.exposedFlowRun(id);
+    return { pending: !!run.pendingReview, review: run.pendingReview ?? null };
+  }
+
+  async submitFlowReview(
+    id: string,
+    body: { nodeId?: unknown; action?: unknown; document?: unknown; note?: unknown } | undefined,
+  ): Promise<PublicFlowRun> {
+    const parent = await this.exposedFlowRun(id);
+    const targetRunId = parent.pendingReview?.runId ?? id;
+    const nodeId = typeof body?.nodeId === "string" && body.nodeId.trim()
+      ? body.nodeId
+      : parent.pendingReview?.nodeId;
+    const action = typeof body?.action === "string" ? body.action : "";
+    const run = await this.flows.submitReview(targetRunId, nodeId, {
+      action,
+      ...(body && Object.prototype.hasOwnProperty.call(body, "document") ? { document: body.document } : {}),
+      ...(body && Object.prototype.hasOwnProperty.call(body, "note") ? { note: body.note } : {}),
+    });
     return this.toPublicFlowRun(targetRunId === id ? run : await this.flows.getRun(id));
   }
 

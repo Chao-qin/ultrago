@@ -9,6 +9,7 @@
 
 import { normalizeDelivery, type Delivery, type ResolvedDelivery } from "./deliveries.js";
 import { isParamMap, type ParamMap, type ParamSchemaFragment, type ParamSpec } from "./param-runtime.js";
+import type { ReviewAction, ReviewIssue } from "./flow-types.js";
 
 // ── Book ────────────────────────────────────────────────────────────────
 
@@ -206,6 +207,23 @@ export interface FlowPendingForm {
   description: string | null;
   iteration: number | null;
   fields: ParamSpec[];
+}
+
+/** A flow node waiting for a person to review (and optionally edit) a document. */
+export interface FlowPendingReview {
+  /** The flow run that owns the waiting review node. For a paused subflow this
+   *  is the descendant run; submissions must be sent to this run id. */
+  runId: string;
+  nodeId: string;
+  label: string;
+  title: string;
+  description: string | null;
+  iteration: number | null;
+  document: unknown;
+  issues: ReviewIssue[];
+  meta: Record<string, unknown> | null;
+  actions: ReviewAction[];
+  immutablePaths: string[];
 }
 
 export interface RunSummary {
@@ -1103,6 +1121,7 @@ export interface PublicFlowRun {
   errorMessage: string | null;
   failedNodeId: string | null;
   pendingForm: FlowPendingForm | null;
+  pendingReview?: FlowPendingReview | null;
 }
 
 export interface PublicRunAccepted {

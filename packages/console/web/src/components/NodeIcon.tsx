@@ -59,6 +59,14 @@ const GLYPHS: Record<FlowNodeType, JSX.Element> = {
       <path d="M12.5 13l1.3 1.3 2.2-2.6" />
     </>
   ),
+  // 放大镜 + 对勾 —— 先审阅再放行
+  review: (
+    <>
+      <circle cx="8.5" cy="8.5" r="4.5" />
+      <path d="M12 12l4.5 4.5" />
+      <path d="M6.5 8.5l1.4 1.4 2.4-2.8" />
+    </>
+  ),
   // 左右各三点，中间交叉 —— 字段重映射
   transform: (
     <>
