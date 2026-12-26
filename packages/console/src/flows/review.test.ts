@@ -57,6 +57,7 @@ const graph: FlowGraph = {
             title: { type: "object", required: ["text"], properties: { text: { type: "string", minLength: 2 } } },
             category: { type: "object" },
           },
+          "x-doudian-total-limit": "demo",
         },
       },
     },
@@ -195,6 +196,13 @@ test("an explicit undefined document falls back to the original envelope documen
   assert.deepEqual(output.document, document);
   assert.equal(output.edited, false);
   assert.deepEqual(output.edits, []);
+});
+
+test("schema-check notices (unsupported keywords) do not block a valid review submit", async () => {
+  const { service, nodeWrites } = fixture();
+  await service.submitReview("run-1", "review", { action: "cancel" });
+  assert.equal(nodeWrites.length, 1);
+  assert.equal(JSON.parse(String(nodeWrites[0].outputJson)).decision, "cancel");
 });
 
 test("duplicate submit is rejected once the run resumed", async () => {
