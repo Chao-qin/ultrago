@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { tsImport } from '../packages/shared/node_modules/tsx/dist/esm/api/index.mjs';
 import Ajv2020 from '../packages/shared/node_modules/ajv/dist/2020.js';
 import { BUSINESS_OUTCOME_SCHEMA } from '../packages/shared/dist/flow-business-outcome.js';
+import { getResumeBlockReason } from '../packages/shared/dist/flow-resume-protection.js';
 import { syncProductPreprocessPublishGraph } from "./sync-product-preprocess-publish-flow.mjs";
 import { PRODUCT_INPUT_SCHEMA } from "./sync-product-preprocess-flow.mjs";
 
@@ -17,7 +18,7 @@ test('sync selects profile and routes through preview + review before publish', 
   const graph = syncProductPreprocessPublishGraph({ nodes: [], edges: [] }, books);
   const input = graph.nodes.find((node) => node.id === 'flow-input');
    assert.deepEqual(input.config.params.map((param) => param.name), ['offerUrl', 'profile', 'category', 'preprocessConfig', 'model']);
-  assert.deepEqual(input.config.params[2].schema, PRODUCT_INPUT_SCHEMA.properties.category);
+  assert.deepEqual(input.config.params[2].schema, { ...PRODUCT_INPUT_SCHEMA.properties.category, 'x-bcp-hidden': true });
   const branch = graph.nodes.find((node) => node.id === 'branch-ready');
   assert.deepEqual(branch.config, {
     cases: [{ id: 'draftable', label: '具备填表条件', left: '$.publication.canDraft', op: 'isTrue' }], otherwise: true,
@@ -27,14 +28,28 @@ test('sync selects profile and routes through preview + review before publish', 
   assert.equal(graph.nodes.some((node) => node.id === 'book-publish-draft'), false);
   assert.deepEqual(
     graph.edges.filter((edge) => edge.target === publish.id).map((edge) => [edge.targetHandle, edge.source, edge.srcPath]),
-    [['product', 'script-revalidate', '$.canonical'], ['publication', 'script-revalidate', '$.publication'], ['mode', 'branch-review-decision', '$.decision']],
+    [['product', 'script-revalidate', '$.canonical'], ['publication', 'script-revalidate', '$.publication'], ['mode', 'script-revalidate', '$.mode']],
   );
   const preview = graph.nodes.find((node) => node.id === 'book-preview');
   assert.deepEqual(preview.config, { bookId: books.preview.id, mode: 'auto', constants: { mode: 'auto' }, resumePolicy: 'verify-before-retry' });
   const review = graph.nodes.find((node) => node.id === 'review-confirm');
   assert.equal(review.type, 'review');
   assert.deepEqual(review.config.documentSchemaRef, { name: 'canonical-product', version: 10 });
-  assert.deepEqual(review.config.immutablePaths, ['/category']);
+  for (const path of ['/category', '/images', '/qualityReport', '/source', '/qualifications', '/preprocessConfig', '/brand', '/listing', '/shipping', '/afterSale', '/pricing', '/specs', '/schemaVersion']) {
+    assert.ok(review.config.immutablePaths.includes(path), `immutablePaths 缺少 ${path}`);
+  }
+  const revalidate = graph.nodes.find((node) => node.id === 'script-revalidate');
+  assert.deepEqual(revalidate.config.inputSchema.required, ['document', 'decision']);
+  assert.deepEqual(revalidate.config.outputSchema.required, ['canonical', 'publication', 'mode', 'downgraded', 'validation']);
+});
+
+test('failed preview/publish attempts cannot be auto-resumed into duplicate side effects', () => {
+  const graph = syncProductPreprocessPublishGraph({ nodes: [], edges: [] }, books);
+  for (const nodeId of ['book-preview', 'book-publish']) {
+    const reason = getResumeBlockReason(graph, [{ nodeId, nodeType: 'book', status: 'failed', startedAt: new Date().toISOString() }]);
+    assert.match(reason ?? '', /禁止自动重试/, nodeId);
+  }
+  assert.equal(getResumeBlockReason(graph, [{ nodeId: 'book-capture', nodeType: 'book', status: 'failed', startedAt: new Date().toISOString() }]), null);
 });
 
 test("sync is idempotent", () => {
@@ -125,7 +140,9 @@ function executeAfterPreprocessing(preprocess, bookReceipt, { decision = 'publis
         if (id === 'script-build-review') {
           outputs.set(id, { output: { title: '商品审阅确认', document: preprocess.canonical, issues: [], allowedActions: ['publish', 'draft', 'cancel'] } });
         } else if (id === 'script-revalidate') {
-          outputs.set(id, { output: { canonical: reviewDocument, publication: preprocess.publication, validation: {} } });
+          const canPublish = preprocess.publication.canPublish === true;
+          const mode = decision === 'publish' && canPublish ? 'publish' : 'draft';
+          outputs.set(id, { output: { canonical: reviewDocument, publication: preprocess.publication, mode, downgraded: decision === 'publish' && !canPublish, validation: {} } });
         } else if (id === 'script-cancel-outcome') {
           outputs.set(id, { output: { status: 'cancelled', label: '已取消', level: 'info', reason: '人工审阅取消发布', missingRequired: [] } });
         } else assert.fail(`unexpected script node: ${id}`);
@@ -152,7 +169,8 @@ for (const [name, publication, options, expectedBooks, expectedStatus] of [
   assert.deepEqual(result.calledBooks.map((call) => call.id), expectedBooks);
   if (expectedBooks.includes('book-publish')) {
     const publishCall = result.calledBooks.find((call) => call.id === 'book-publish');
-    assert.deepEqual(publishCall.input, { product: { title: '商品' }, publication, mode: options.decision });
+    const expectedMode = options.decision === 'publish' && publication.canPublish === true ? 'publish' : 'draft';
+    assert.deepEqual(publishCall.input, { product: { title: '商品' }, publication, mode: expectedMode });
   }
   assert.equal(result.statuses.get('flow-business-outcome'), 'success');
   assert.equal(validateOutcome(result.outputs.get('flow-business-outcome')?.value), true, JSON.stringify(validateOutcome.errors));
@@ -172,6 +190,17 @@ test('edited canonical from review flows into publish book after revalidate', ()
   const publishCall = result.calledBooks.find((call) => call.id === 'book-publish');
   assert.deepEqual(publishCall.input.product, edited);
   assert.equal(publishCall.input.mode, 'publish');
+});
+
+test('review publish decision is downgraded to draft when publication is not publishable', () => {
+  const publication = { canPublish: false, canDraft: true, missingRequired: ['缺少必填属性'] };
+  const preprocess = { canonical: { title: { text: '商品' } }, publication, outcome: { status: 'needs_input', reason: '缺项', missingRequired: ['缺少必填属性'] } };
+  const result = executeAfterPreprocessing(preprocess, { outcome: { status: 'draft_saved', reason: 'ok', missingRequired: [] } }, { decision: 'publish' });
+  const publishCall = result.calledBooks.find((call) => call.id === 'book-publish');
+  assert.equal(publishCall.input.mode, 'draft');
+  const revalidate = result.outputs.get('script-revalidate');
+  assert.equal(revalidate.output.mode, 'draft');
+  assert.equal(revalidate.output.downgraded, true);
 });
 
 test('business exit wires use real resolved ports and shared outcome schema', () => {

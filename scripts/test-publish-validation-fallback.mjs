@@ -7,7 +7,8 @@ const book = JSON.parse(readFileSync(new URL('../resource/playbooks/doudian-publ
 const validation = book.steps.find((step) => step.action?.params?.code?.some((line) => line.includes(".find(b => (b.innerText || '').trim() === '填写检查')")));
 const submit = book.steps.find((step) => step.action?.params?.code?.some((line) => line.includes("const want = mode === 'publish'")));
 const receiptReload = book.steps.find((step) => step.goal?.startsWith('独立刷新回执页'));
-const receipt = book.steps.find((step) => step.action?.params?.code?.some((line) => line.includes('const recordOf =')));
+const receiptRead = book.steps.find((step) => step.goal?.startsWith('读回执页全文'));
+const receiptCollect = book.steps.find((step) => step.goal?.startsWith('将本次回执读数归集为商品发布产出'));
 
 function harness(errors, requestedMode = 'publish', publication = { canPublish: false, canDraft: false, missingRequired: [] }) {
   const storage = new Map();
@@ -46,7 +47,13 @@ function harness(errors, requestedMode = 'publish', publication = { canPublish: 
   };
   const context = {
     document, location, bcpDeadline: Date.now() + 60_000,
-    bcpWait: { sleep: async () => {} }, setTimeout: (callback) => callback(),
+    bcpWait: {
+      sleep: async () => {},
+      until: async (fn) => { for (let i = 0; i < 5; i += 1) { const value = await fn(); if (value) return value; } return null; },
+      netIdle: async () => true,
+      domQuiet: async () => true,
+    },
+    setTimeout: (callback) => callback(),
     bcpDom: {
       visible: () => true,
       press: (target) => { target.dispatchEvent({ type: 'click' }); return true; },
@@ -66,19 +73,19 @@ function harness(errors, requestedMode = 'publish', publication = { canPublish: 
   return { run, clicks, location };
 }
 
-test('publish falls back to draft after platform validation errors and reports actual receipt', async () => {
+test('publish falls back to draft after platform validation errors and keeps error text', async () => {
   const h = harness(['适用年龄必填']);
   const checked = await h.run(validation.action.params.code);
   assert.equal(checked.ok, true);
   assert.equal(checked.mode, 'draft');
+  assert.equal(checked.checkErrors.length, 1);
+  assert.equal(checked.checkErrors[0], '适用年龄必填');
   assert.equal(await h.run(validation.verify.evalCheck.code), true);
   const submitted = await h.run(submit.action.params.code);
   assert.equal(submitted.mode, 'draft');
   assert.equal(h.clicks.includes('发布商品'), false);
+  assert.equal(h.clicks.at(-1), '保存草稿');
   assert.equal(h.location.pathname, '/ffa/g/draft');
-  const result = await h.run(receipt.action.params.code);
-  assert.equal(result.mode, 'draft');
-  assert.match(result.reason, /适用年龄必填/);
 });
 
 test('complete fields publish; explicit draft remains draft', async () => {
@@ -116,10 +123,12 @@ test('submission requires a completed validation result', async () => {
   assert.deepEqual(h.clicks, []);
 });
 
-test('receipt refresh is separate from the read eval', () => {
+test('receipt refresh is an explicit reload and readback has no navigation side effect', () => {
   assert.equal(receiptReload?.action?.method, 'browser.reload');
   assert.deepEqual(receiptReload?.after, { all: ['receiptReady'] });
-  const receiptCode = receipt.action.params.code.join('\n');
+  assert.equal(receiptRead?.action?.method, 'browser.readContent');
+  assert.equal(receiptCollect?.action?.method, 'local.eval');
+  const receiptCode = receiptRead.action.params ? JSON.stringify(receiptRead.action.params) : '';
   assert.doesNotMatch(receiptCode, /location\.reload\(\)/);
-  assert.match(receiptCode, /bcpWait\.until\(\(\) => !!findRow\(\)/);
+  assert.match(receiptCollect.action.params.code.join('\n'), /missing submit receipt/);
 });

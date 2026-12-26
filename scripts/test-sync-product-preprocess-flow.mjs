@@ -75,7 +75,7 @@ test("sync exposes only raw, category override, and one persistence union", () =
     // 引用同一个常量而不是把 schema 再抄一遍：重复的那份不会自己跟着改，
     // 结果是「schema 修好了、测试却红了」——本条断言压的是【哪些参数、怎么接线】，
     // schema 内容由 sync-product-preprocess-flow 自己的用例守。
-    schema: CATEGORY_OVERRIDE_SCHEMA,
+    schema: { ...CATEGORY_OVERRIDE_SCHEMA, "x-bcp-hidden": true },
   }, {
     name: "persist",
     portId: "p-persist",

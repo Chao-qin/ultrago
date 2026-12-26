@@ -19,7 +19,9 @@ test('listing graph has one publishing book and no intermediate artifact output'
   assert.equal(publish.config.resumePolicy, 'verify-before-retry');
   assert.equal(graph.edges.find((edge) => edge.target === publish.id && edge.targetHandle === 'publication').srcPath, '$.publication');
   const review = graph.nodes.find((node) => node.type === 'review');
-  assert.deepEqual(review.config.immutablePaths, ['/category']);
+  assert.ok(review.config.immutablePaths.includes('/category'));
+  assert.ok(review.config.immutablePaths.includes('/images'));
+  assert.ok(review.config.immutablePaths.includes('/qualityReport'));
 });
 
 test('preprocess output contains one product and references the existing canonical contract', () => {

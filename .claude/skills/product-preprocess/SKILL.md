@@ -38,7 +38,8 @@ Console 的 flow 只继承 PATH/HOME 等系统变量，不继承 `.env`，所以
 组合发布流程的 `profile` 决定店铺，`product-preprocess-config@3` 只提供定价、文案、
 库存和图片策略。旧策略里的店铺可以单独选用。仅接收策略的独立流程仍支持内嵌
 `shopProfile`。`category`
-可省略，或指定 `{ "kind": "fixed", "leafId": 123 }`；固定类目仍需通过商品适配检查。
+可省略，或指定 `{ "kind": "fixed", "leafId": 123 }`；固定类目仍需通过商品适配检查。流程运行表单中
+`category` 默认隐藏（`x-bcp-hidden: true`），需要覆盖时走 API/画布参数或让类目解析 book 给出结果。
 
 | 输出 | 内容 |
 |---|---|
@@ -50,8 +51,10 @@ Console 的 flow 只继承 PATH/HOME 等系统变量，不继承 `.env`，所以
 组合发布流程在预处理通过、具备填表条件后先运行 `doudian-publish-preview`（只填表并运行抖店「填写检查」，
 不保存草稿也不发布，完成后关闭窗口），再由 `review_pipeline.py build` 把 canonical 与检查结果整理成审阅文档，
 流程暂停在 `review` 节点等待人工确认/修改/取消。编辑后的 canonical 经 `review_pipeline.py revalidate`
-重新校验并重算 `publication` 后才重跑 `doudian-publish-canonical`；取消则直接输出 `cancelled` 业务结果。
-审阅节点禁止修改 `/category`（改类目须重跑预处理/类目解析），新加入的未检测图片与非法 SKU 会被重校验拒绝。
+按 `decision` 重新校验、重算 `publication` 并唯一决定 `mode` 后才重跑 `doudian-publish-canonical`；取消则直接输出 `cancelled` 业务结果。
+审阅节点禁止修改 `/category`、`/images`、`/qualityReport`、`/source`、`/qualifications`、`/preprocessConfig`、`/brand`、`/listing`、`/shipping`、`/afterSale`、`/pricing`、`/specs`、`/schemaVersion`（可改标题、SKU 价格/库存和类目属性；改类目须重跑预处理/类目解析）。重校验按类目属性表校验 `doudianPropertyId` / 枚举值/自由文本并校验 SKU 规格组合；编辑后重算标题极限词/联系方式/品牌词/长度与毛利风险，仅修改引入的新风险阻断发布。选择发布但不满足 `canPublish` 时自动降级草稿并写明原因，`canDraft=false` 拒绝。
+预检会向抖店素材库上传图片/视频但不会保存或发布，取消不回滚素材（审阅卡显式提示）；表单回读为 DOM 尽力而为并带 `complete`/`truncated`/`limitations`。
+`book-preview` / `book-publish` 采用 `verify-before-retry`，失败运行已启动该节点时禁止自动续跑，避免跨运行重复上传或重复发布。
 
 商品属性和值 ID 保存在 `canonical.attributes[].doudianValues`；缺项、错误和检测发现保存在 canonical 中。默认不写商品中间文件。独立预处理可显式传 `persist: { "kind": "file", "path": "..." }` 导出结果；组合上架 Flow 不暴露该参数。
 
@@ -71,7 +74,7 @@ Schema 真相源是 Console 注册表。运行时通过 GET 获取 canonical 契
 - `canDraft` 表示具备填表条件；类目缺失、阻断错误、检测失败均不能视为可填表。
 - `canPublish` 还要求必填字段齐全且发布校验通过。只看进程退出码无法判断是否已发布。
 - `outcome` 是预处理结果；最终发布或草稿结果由发布 book 根据实际回执生成。
-- 发布 book 的 `mode: auto` 根据 `publication` 选择发布或草稿。页面填写检查未通过时退回草稿；回执不完整或不一致时返回待核验。人工确认和重试前核验继续生效。
+- 审阅后发布 book 的 `mode` 由 `revalidate` 输出的 `publish` / `draft` 唯一供给；页面填写检查未通过时仍会退回草稿；回执不完整或不一致时返回待核验。人工确认和重试前核验继续生效。
 
 ## 数据处理约束
 

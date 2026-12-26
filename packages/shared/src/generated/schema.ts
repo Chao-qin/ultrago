@@ -1077,6 +1077,18 @@ export const BOOK_OUTPUT_SCHEMAS = {
           },
           "capturedAt": {
             "type": "string"
+          },
+          "complete": {
+            "type": "boolean"
+          },
+          "truncated": {
+            "type": "integer"
+          },
+          "limitations": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       }

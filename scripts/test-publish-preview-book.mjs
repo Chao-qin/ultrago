@@ -24,3 +24,46 @@ test("preview book stays derived from the publish book and never submits", async
   assert.ok(readStep.verify.evalCheck, "readback step needs a meaningful verify predicate");
   assert.deepEqual(committed.outputSchema.required, ["ok", "requestedMode", "mode", "checkErrors", "missingRequired", "formSnapshot"]);
 });
+
+test("preview readback labels native and custom controls and reports completeness honestly", async () => {
+  const committed = JSON.parse(await readFile(new URL("../resource/playbooks/doudian-publish-preview.json", import.meta.url), "utf8"));
+  const readStep = committed.steps.find((step) => step.goal?.startsWith("读取预检表单快照与填写检查结果"));
+  assert.ok(readStep?.action?.params?.code);
+  const makeEl = (props = {}) => ({
+    tagName: "input", attributes: {}, textContent: "", innerText: "", children: [], parentElement: null,
+    getAttribute(name) { return this.attributes[name] ?? null; },
+    closest() { return null; },
+    querySelector() { return null; },
+    ...props,
+  });
+  const titleLabel = makeEl({ textContent: "商品标题", getAttribute(name) { return name === "for" ? "title" : null; } });
+  const titleInput = makeEl({ id: "title", type: "text", value: "测试标题", disabled: false, tagName: "INPUT" });
+  const wrapLabel = makeEl({ textContent: "同意协议" });
+  const checkbox = makeEl({ type: "checkbox", checked: true, value: "on", disabled: false, tagName: "INPUT", closest(selector) { return selector === "label" ? wrapLabel : null; } });
+  const customSelect = makeEl({ textContent: "材质A", getAttribute(name) { return name === "aria-label" ? "材质" : null; } });
+  const titleEl = makeEl({ value: "测试标题" });
+  const document = {
+    querySelectorAll(selector) {
+      if (selector === "label") return [titleLabel];
+      if (selector === "input,textarea") return [titleInput, checkbox];
+      if (selector === "select") return [];
+      if (selector.startsWith('[role="combobox"]')) return [customSelect];
+      return [];
+    },
+    querySelector(selector) { return selector === "#pg-title-input" ? titleEl : null; },
+  };
+  const storage = new Map([["bcp:doudian:submission", JSON.stringify({ checked: true, requestedMode: "auto", mode: "draft", checkErrors: [], missingRequired: [] })]]);
+  const run = new Function("document", "bcpDom", "sessionStorage", "location", `return ${readStep.action.params.code.join("\n")};`);
+  const result = run(
+    document,
+    { visible: () => true },
+    { getItem: (key) => storage.get(key) ?? null },
+    { href: "https://fxg.jinritemai.com/ffa/g/create?category_leaf_id=1000001549" },
+  );
+  const fields = result.formSnapshot.fields;
+  assert.ok(fields.some((field) => field.kind === "input" && field.label === "商品标题" && field.value === "测试标题"), JSON.stringify(fields));
+  assert.ok(fields.some((field) => field.kind === "checkbox" && field.label === "同意协议" && field.value === "已勾选"), JSON.stringify(fields));
+  assert.ok(fields.some((field) => field.kind === "custom-select" && field.label === "材质" && field.value === "材质A"), JSON.stringify(fields));
+  assert.equal(result.formSnapshot.complete, true);
+  assert.ok(Array.isArray(result.formSnapshot.limitations) && result.formSnapshot.limitations.length > 0);
+});

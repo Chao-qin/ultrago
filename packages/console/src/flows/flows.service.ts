@@ -889,6 +889,9 @@ export class FlowsService {
       } catch { inputs = {}; }
       const envelope = normalizeReviewEnvelope(Object.prototype.hasOwnProperty.call(inputs, "input") ? inputs.input : inputs);
       const actions = availableReviewActions(config, envelope);
+      if (actions.length === 0) {
+        throw new BadRequestException("该审阅节点没有可用的允许动作（allowedActions 与节点配置无交集）");
+      }
       const action = typeof input.action === "string" ? input.action.trim() : "";
       if (!action || !actions.some((candidate) => candidate.id === action)) {
         throw new BadRequestException(`action 必须是以下之一：${actions.map((candidate) => candidate.id).join(", ")}`);

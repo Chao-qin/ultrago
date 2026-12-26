@@ -42,6 +42,13 @@ export interface ParamSpec {
   schemaRef?: SchemaCitationInput;
 }
 
+/** JSON Schema annotation: omit this parameter from user-facing run forms.
+ *  The port and its default still exist in the graph/runtime contract. */
+export const HIDDEN_PARAM_KEYWORD = "x-bcp-hidden";
+export function isHiddenParam(schema: ParamSchemaFragment | undefined): boolean {
+  return schema?.[HIDDEN_PARAM_KEYWORD] === true;
+}
+
 export type ParamSchemaResolver = (ref: SchemaCitationInput) => ParamSchemaFragment | null | undefined;
 
 export type ResolvedParamSchemaStatus = "resolved" | "inline" | "unconstrained" | "missing" | "invalid" | "conflict";

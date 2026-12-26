@@ -603,18 +603,39 @@ const REVIEW_SEVERITY_LABEL: Record<string, string> = { error: '错误', warning
 
 function renderFormSnapshot(meta: Record<string, unknown> | null) {
   const snapshot = meta && typeof meta.formSnapshot === 'object' && meta.formSnapshot !== null
-    ? meta.formSnapshot as { fields?: Array<{ label?: unknown; value?: unknown; kind?: unknown }>; title?: unknown; url?: unknown; capturedAt?: unknown }
+    ? meta.formSnapshot as {
+      fields?: Array<{ label?: unknown; value?: unknown; kind?: unknown }>;
+      title?: unknown;
+      url?: unknown;
+      capturedAt?: unknown;
+      complete?: unknown;
+      truncated?: unknown;
+      limitations?: unknown;
+    }
     : null;
   if (!snapshot) return null;
   const fields = Array.isArray(snapshot.fields) ? snapshot.fields : [];
+  const limitations = Array.isArray(snapshot.limitations)
+    ? snapshot.limitations.filter((item): item is string => typeof item === 'string')
+    : [];
+  const truncated = snapshot.complete === false;
   return (
     <details style={{ marginBottom: 12 }}>
       <summary style={{ cursor: 'pointer', fontSize: 12 }}>
-        <Typography.Text strong>抖店表单回读</Typography.Text>
+        <Typography.Text strong>抖店表单回读（尽力回读，非完整表单）</Typography.Text>
         <Typography.Text type="secondary" style={{ marginLeft: 8 }}>
           {fields.length} 个可见字段{typeof snapshot.title === 'string' && snapshot.title ? ` · 标题：${snapshot.title}` : ''}
+          {truncated ? ` · 已截断${typeof snapshot.truncated === 'number' ? ` ${snapshot.truncated} 项` : ''}` : ''}
         </Typography.Text>
       </summary>
+      {limitations.length > 0 && (
+        <Alert
+          type={truncated ? 'warning' : 'info'}
+          showIcon
+          style={{ marginTop: 8 }}
+          message={limitations.join('；')}
+        />
+      )}
       <div style={{ marginTop: 8, maxHeight: 220, overflow: 'auto', fontSize: 12 }}>
         {fields.length === 0 ? (
           <Typography.Text type="secondary">未回读到可展示的字段（HTML 控件可能不是原生 input/textarea/select）。</Typography.Text>
@@ -686,6 +707,23 @@ function FlowPendingReviewCard({
         <Typography.Paragraph type="secondary" style={{ marginBottom: 12 }}>{review.description}</Typography.Paragraph>
       )}
       {(error || localError) && <Alert type="error" showIcon message={error || localError} style={{ marginBottom: 12 }} />}
+      {Array.isArray(review.meta?.sideEffects) && review.meta.sideEffects.some((item) => typeof item === 'string') && (
+        <Alert
+          type="warning"
+          showIcon
+          style={{ marginBottom: 12 }}
+          message="预检副作用提醒"
+          description={(review.meta.sideEffects as unknown[]).filter((item): item is string => typeof item === 'string').join('；')}
+        />
+      )}
+      {review.actions.length === 0 && (
+        <Alert
+          type="error"
+          showIcon
+          style={{ marginBottom: 12 }}
+          message="当前审阅信封没有允许的动作（allowedActions 与节点配置无交集），无法提交。"
+        />
+      )}
 
       <div style={{ marginBottom: 12 }}>
         <Typography.Text strong>检查发现（{review.issues.length}）</Typography.Text>
@@ -709,6 +747,15 @@ function FlowPendingReviewCard({
           </div>
         )}
       </div>
+
+      {edited && (
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 12 }}
+          message="已修改数据：上方检查发现是原始文档的快照；提交继续发布/保存草稿时服务端会重新校验并重算发布条件，不满足发布条件会自动降级为草稿，严重问题会阻断。"
+        />
+      )}
 
       {renderFormSnapshot(review.meta)}
 
