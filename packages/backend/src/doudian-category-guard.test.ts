@@ -104,6 +104,24 @@ for (const stage of ["before_fill", "before_submit"]) {
       /页面实际类目与预处理类目不一致[\s\S]*1000001525/
     );
   });
+
+  test(`category guard ${stage}: DOM and network are both checked before submit`, async () => {
+    const code = codeFor(stage);
+    const mixed = harness({
+      domPath: "玩具 > 角色扮演玩具 > 过家家玩具",
+      requests: [{ rq: JSON.stringify({ context: { category_id: "1000001525" } }) }],
+    });
+    if (stage === "before_submit") {
+      await assert.rejects(
+        () => mixed(code),
+        /页面实际类目与预处理类目不一致[\s\S]*1000001525/
+      );
+    } else {
+      const ok = await mixed(code);
+      assert.equal(ok.ok, true);
+      assert.equal(ok.how, "dom");
+    }
+  });
 }
 
 test("category guard fails closed when neither DOM nor network category is readable", async () => {
