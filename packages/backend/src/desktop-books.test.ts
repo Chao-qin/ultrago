@@ -38,7 +38,7 @@ for (const name of DESKTOP_BOOK_NAMES) test(`desktop book ${name} validates and 
 
 test('bundled desktop schema citations resolve to their precise input/output contracts', async () => {
   const schemas = await desktopBookSchemas(directory, rawSchema);
-  assert.deepEqual(schemas.map((schema) => [schema.name, schema.version]), [['book-input-baidu-hot-search', 1], ['book-input-1688-offer-snatch', 2], ['raw-1688-offer', 2]]);
+  assert.deepEqual(schemas.map((schema) => [schema.name, schema.version]), [['book-input-baidu-hot-search', 1], ['book-input-1688-offer-snatch', 2], ['raw-1688-offer', 3]]);
   assert.ok(schemas[1].jsonSchema.required?.includes('offerUrl'));
   assert.ok(schemas[2].jsonSchema.required?.includes('captureMeta'));
 });
