@@ -7,6 +7,7 @@ const FLOW_NAME = '商品预处理与发布';
 const CAPTURE_BOOK_NAME = '1688-offer-snatch';
 const RESOLVE_CATEGORY_BOOK_NAME = 'doudian-resolve-category';
 const PUBLISH_BOOK_NAME = 'doudian-publish-canonical';
+const PUBLISH_PREVIEW_BOOK_NAME = 'doudian-publish-preview';
 const DEFAULT_CONSOLE_URL = process.env.CONSOLE_URL || 'http://127.0.0.1:8790';
 
 function clone(value) {
@@ -23,6 +24,75 @@ const LEGACY_POSITIONS = {
   'flow-business-outcome': [{ x: 1800, y: 0 }, { x: 2800, y: 0 }],
 };
 
+const REVIEW_DOCUMENT_SCHEMA = {
+  type: 'object',
+  required: ['document'],
+  additionalProperties: true,
+  properties: {
+    title: { type: 'string' },
+    description: { type: 'string' },
+    document: { type: 'object' },
+    issues: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['severity', 'message'],
+        additionalProperties: true,
+        properties: {
+          path: { type: 'string' },
+          label: { type: 'string' },
+          severity: { enum: ['error', 'warning', 'info'] },
+          source: { type: 'string' },
+          message: { type: 'string' },
+        },
+      },
+    },
+    meta: { type: 'object', additionalProperties: true },
+    allowedActions: { type: 'array', items: { type: 'string' } },
+  },
+};
+
+const REVIEW_BUILD_INPUT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['canonical', 'publication', 'preview'],
+  properties: {
+    canonical: { 'x-bcp-schema-ref': { name: 'canonical-product', version: 10 } },
+    publication: clone(PRODUCT_PREPROCESS_OUTPUT_SCHEMA.properties.publication),
+    preview: {
+      type: 'object',
+      additionalProperties: true,
+      required: ['ok', 'checkErrors', 'missingRequired', 'formSnapshot'],
+    },
+  },
+};
+
+const REVIEW_REVALIDATE_INPUT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['document'],
+  properties: {
+    document: { 'x-bcp-schema-ref': { name: 'canonical-product', version: 10 } },
+  },
+};
+
+const REVIEW_REVALIDATE_OUTPUT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['canonical', 'publication', 'validation'],
+  properties: {
+    canonical: { 'x-bcp-schema-ref': { name: 'canonical-product', version: 10 } },
+    publication: clone(PRODUCT_PREPROCESS_OUTPUT_SCHEMA.properties.publication),
+    validation: { type: 'object', additionalProperties: true },
+  },
+};
+
+const REVIEW_CANCEL_INPUT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: { note: { type: 'string' } },
+};
+
 function ensureNode(graph, id, type, position) {
   const existing = graph.nodes.find((node) => node.id === id);
   if (existing) {
@@ -37,10 +107,11 @@ function ensureNode(graph, id, type, position) {
   return created;
 }
 
-export function syncProductPreprocessPublishGraph(graph, { capture, publish, resolveCategory }) {
+export function syncProductPreprocessPublishGraph(graph, { capture, publish, preview, resolveCategory }) {
   if (!capture?.id) throw new Error(`找不到采集 book「${CAPTURE_BOOK_NAME}」`);
   if (!resolveCategory?.id) throw new Error(`找不到类目解析 book「${RESOLVE_CATEGORY_BOOK_NAME}」`);
   if (!publish?.id) throw new Error(`找不到发布 book「${PUBLISH_BOOK_NAME}」`);
+  if (!preview?.id) throw new Error(`找不到发布预检 book「${PUBLISH_PREVIEW_BOOK_NAME}」`);
   const next = clone(graph);
   next.nodes ??= [];
   next.edges ??= [];
@@ -55,9 +126,15 @@ export function syncProductPreprocessPublishGraph(graph, { capture, publish, res
   const mergeCategory = ensureNode(next, 'merge-category', 'merge', { x: 1350, y: 0 });
   const preprocess = ensureNode(next, 'script-preprocess', 'script', { x: 1600, y: 0 });
   const branch = ensureNode(next, 'branch-ready', 'branch', { x: 1900, y: 0 });
-  const publishNode = ensureNode(next, 'book-publish', 'book', { x: 2200, y: -100 });
-  const merge = ensureNode(next, 'merge-business-outcome', 'merge', { x: 2500, y: 0 });
-  const output = ensureNode(next, 'flow-business-outcome', 'flowOutput', { x: 2800, y: 0 });
+  const previewNode = ensureNode(next, 'book-preview', 'book', { x: 2200, y: -200 });
+  const buildReview = ensureNode(next, 'script-build-review', 'script', { x: 2500, y: -200 });
+  const reviewNode = ensureNode(next, 'review-confirm', 'review', { x: 2800, y: -200 });
+  const decisionBranch = ensureNode(next, 'branch-review-decision', 'branch', { x: 3100, y: -200 });
+  const cancelOutcome = ensureNode(next, 'script-cancel-outcome', 'script', { x: 3400, y: 120 });
+  const revalidate = ensureNode(next, 'script-revalidate', 'script', { x: 3400, y: -200 });
+  const publishNode = ensureNode(next, 'book-publish', 'book', { x: 3700, y: -100 });
+  const merge = ensureNode(next, 'merge-business-outcome', 'merge', { x: 4000, y: 0 });
+  const output = ensureNode(next, 'flow-business-outcome', 'flowOutput', { x: 4300, y: 0 });
 
   input.label = '商品预处理与发布入参';
   input.config = {
@@ -65,7 +142,7 @@ export function syncProductPreprocessPublishGraph(graph, { capture, publish, res
       { name: 'offerUrl', portId: 'p-offer-url', required: true, description: '1688 商品详情页 URL', schema: { type: 'string', minLength: 1 } },
       { name: 'profile', portId: 'p-profile', required: true, schemaRef: { name: 'shop-profile' } },
       { name: 'category', portId: 'p-category', required: false, schema: clone(PRODUCT_INPUT_SCHEMA.properties.category) },
-      { name: 'preprocessConfig', portId: 'p-preprocess-config', required: false, description: '商品预处理策略配置：从 product-preprocess-config SchemaRecord 选择；省略时使用默认策略。', schemaRef: { name: 'product-preprocess-config', version: 2 } },
+      { name: 'preprocessConfig', portId: 'p-preprocess-config', required: false, description: '商品预处理策略配置：从 product-preprocess-config SchemaRecord 选择；省略时使用默认策略。', schemaRef: { name: 'product-preprocess-config', version: 3 } },
       { name: 'model', portId: 'p-model', required: false, description: '可选：本次运行使用的网关模型 id（网关 /v1/models 里的，例如 gpt-5.6-terra）。留空则由脚本按网关模型表自动选择。', schema: { type: 'string', 'x-bcp-options-source': 'llm-models' } },
     ],
   };
@@ -105,16 +182,52 @@ export function syncProductPreprocessPublishGraph(graph, { capture, publish, res
     cases: [{ id: 'draftable', label: '具备填表条件', left: '$.publication.canDraft', op: 'isTrue' }],
     otherwise: true,
   };
+  previewNode.label = '抖店填表预检（不保存）';
+  previewNode.config = { bookId: preview.id, mode: 'auto', constants: { mode: 'auto' }, resumePolicy: 'verify-before-retry' };
+  buildReview.label = '生成审阅文档';
+  buildReview.config = {
+    command: ['python3', '.claude/skills/product-preprocess/scripts/review_pipeline.py', 'build'],
+    timeoutMs: 120_000,
+    inputSchema: clone(REVIEW_BUILD_INPUT_SCHEMA),
+    outputSchema: clone(REVIEW_DOCUMENT_SCHEMA),
+  };
+  reviewNode.label = '人工审阅确认';
+  reviewNode.config = {
+    title: '商品审阅确认',
+    description: '核对表单预检问题；可直接修改数据，确认后会重新校验并重跑发布 book（不重做采集与预处理）。',
+    documentSchemaRef: { name: 'canonical-product', version: 10 },
+    immutablePaths: ['/category'],
+  };
+  decisionBranch.label = '审阅决定是否取消';
+  decisionBranch.config = {
+    cases: [{ id: 'cancel', label: '取消发布', left: '$.decision', op: 'eq', right: 'cancel' }],
+    otherwise: true,
+  };
+  cancelOutcome.label = '生成取消结果';
+  cancelOutcome.config = {
+    command: ['python3', '.claude/skills/product-preprocess/scripts/review_pipeline.py', 'cancel'],
+    timeoutMs: 60_000,
+    inputSchema: clone(REVIEW_CANCEL_INPUT_SCHEMA),
+    outputSchema: clone(BUSINESS_OUTCOME_SCHEMA),
+  };
+  revalidate.label = '校验编辑数据并重算发布条件';
+  revalidate.config = {
+    command: ['python3', '.claude/skills/product-preprocess/scripts/review_pipeline.py', 'revalidate'],
+    timeoutMs: 180_000,
+    inputSchema: clone(REVIEW_REVALIDATE_INPUT_SCHEMA),
+    outputSchema: clone(REVIEW_REVALIDATE_OUTPUT_SCHEMA),
+  };
   publishNode.label = '抖店发布或存草稿';
-  publishNode.config = { bookId: publish.id, mode: 'auto', constants: { mode: 'auto' }, resumePolicy: 'verify-before-retry' };
+  publishNode.config = { bookId: publish.id, mode: 'auto', resumePolicy: 'verify-before-retry' };
   merge.label = '业务结果';
-  merge.config = { inputs: [{ id: 'completed' }, { id: 'stopped' }] };
+  merge.config = { inputs: [{ id: 'completed' }, { id: 'stopped' }, { id: 'cancelled' }] };
   output.label = '业务结果';
   output.config = { portId: 'value', schema: clone(BUSINESS_OUTCOME_SCHEMA) };
 
   const managedTargets = new Set([
     captureNode.id, resolveNode.id, categoryBranch.id, resolvedTransform.id, mergeCategory.id,
-    preprocess.id, branch.id, publishNode.id, merge.id, output.id,
+    preprocess.id, branch.id, previewNode.id, buildReview.id, reviewNode.id, decisionBranch.id,
+    cancelOutcome.id, revalidate.id, publishNode.id, merge.id, output.id,
   ]);
   for (const edge of next.edges) {
     if (retired.has(edge.target) || managedTargets.has(edge.target)) continue;
@@ -156,8 +269,19 @@ export function syncProductPreprocessPublishGraph(graph, { capture, publish, res
     wire('edge-resolved-to-merge', resolvedTransform, 'category', mergeCategory, 'resolved'),
     wire('edge-category-to-preprocess', mergeCategory, 'output', preprocess, 'category'),
     wire('edge-preprocess-ready', preprocess, 'output', branch, 'input'),
-    wire('edge-product', branch, 'draftable', publishNode, 'product', '$.canonical'),
-    wire('edge-publication', branch, 'draftable', publishNode, 'publication', '$.publication'),
+    wire('edge-preview-product', branch, 'draftable', previewNode, 'product', '$.canonical'),
+    wire('edge-preview-publication', branch, 'draftable', previewNode, 'publication', '$.publication'),
+    wire('edge-build-review-canonical', branch, 'draftable', buildReview, 'canonical', '$.canonical'),
+    wire('edge-build-review-publication', branch, 'draftable', buildReview, 'publication', '$.publication'),
+    wire('edge-build-review-preview', previewNode, 'outputs', buildReview, 'preview'),
+    wire('edge-review-document', buildReview, 'output', reviewNode, 'input'),
+    wire('edge-review-result', reviewNode, 'result', decisionBranch, 'input'),
+    wire('edge-cancel-note', decisionBranch, 'cancel', cancelOutcome, 'note', '$.note'),
+    wire('edge-revalidate-canonical', revalidate, 'output', publishNode, 'product', '$.canonical'),
+    wire('edge-revalidate-publication', revalidate, 'output', publishNode, 'publication', '$.publication'),
+    wire('edge-review-proceed', decisionBranch, 'otherwise', revalidate, 'document', '$.document'),
+    wire('edge-review-decision-mode', decisionBranch, 'otherwise', publishNode, 'mode', '$.decision'),
+    wire('edge-cancelled', cancelOutcome, 'output', merge, 'cancelled'),
     wire('edge-completed', publishNode, 'outputs', merge, 'completed', '$.outcome'),
     wire('edge-stopped', branch, 'otherwise', merge, 'stopped', '$.outcome'),
     wire('edge-business-outcome', merge, 'output', output, 'value'),
@@ -178,15 +302,16 @@ export async function syncProductPreprocessPublishFlow({ baseUrl = DEFAULT_CONSO
   const capture = books.find((candidate) => candidate.name === CAPTURE_BOOK_NAME);
   const resolveCategory = books.find((candidate) => candidate.name === RESOLVE_CATEGORY_BOOK_NAME);
   const publish = books.find((candidate) => candidate.name === PUBLISH_BOOK_NAME);
-  if (!capture || !resolveCategory || !publish) {
-    throw new Error(`未索引采集、类目解析或发布 book（${CAPTURE_BOOK_NAME} / ${RESOLVE_CATEGORY_BOOK_NAME} / ${PUBLISH_BOOK_NAME}），请先重新扫描 books`);
+  const preview = books.find((candidate) => candidate.name === PUBLISH_PREVIEW_BOOK_NAME);
+  if (!capture || !resolveCategory || !publish || !preview) {
+    throw new Error(`未索引采集、类目解析、发布或预检 book（${CAPTURE_BOOK_NAME} / ${RESOLVE_CATEGORY_BOOK_NAME} / ${PUBLISH_BOOK_NAME} / ${PUBLISH_PREVIEW_BOOK_NAME}），请先重新扫描 books`);
   }
   const matches = flows.filter((flow) => flow.name === FLOW_NAME);
   if (matches.length > 1) throw new Error(`找到 ${matches.length} 个「${FLOW_NAME}」flow，不确定该同步哪一个，请先清理`);
   let flow = matches[0];
   let created = false;
   if (!flow) {
-    if (dryRun) return { id: null, name: FLOW_NAME, created: true, changed: true, graph: syncProductPreprocessPublishGraph({ nodes: [], edges: [] }, { capture, publish, resolveCategory }) };
+    if (dryRun) return { id: null, name: FLOW_NAME, created: true, changed: true, graph: syncProductPreprocessPublishGraph({ nodes: [], edges: [] }, { capture, publish, preview, resolveCategory }) };
     flow = await requestJson(baseUrl, '/api/flows', {
       method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ name: FLOW_NAME, description: '采集与预处理商品，由发布 book 选择发布或草稿并核验回执', graphJson: JSON.stringify({ nodes: [], edges: [] }) }),
@@ -194,7 +319,7 @@ export async function syncProductPreprocessPublishFlow({ baseUrl = DEFAULT_CONSO
     created = true;
   }
   const graph = JSON.parse(flow.graphJson);
-  const updatedGraph = syncProductPreprocessPublishGraph(graph, { capture, publish, resolveCategory });
+  const updatedGraph = syncProductPreprocessPublishGraph(graph, { capture, publish, preview, resolveCategory });
   const changed = JSON.stringify(graph) !== JSON.stringify(updatedGraph);
   if (dryRun) return { id: flow.id, name: flow.name, created, changed, graph: updatedGraph };
   if (!changed) return { id: flow.id, name: flow.name, created, changed: false };

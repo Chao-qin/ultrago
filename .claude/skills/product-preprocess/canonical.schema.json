@@ -839,7 +839,7 @@
           "description": "配置契约名称。"
         },
         "schemaVersion": {
-          "const": 2,
+          "const": 3,
           "description": "配置契约版本：product-preprocess-config 的 registry 版本（不是本 canonical 的 schemaVersion）。Python 侧由 preprocess_config.PREPROCESS_CONFIG_SCHEMA_VERSION 写入，两边必须一致。"
         },
         "effective": {

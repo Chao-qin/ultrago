@@ -102,14 +102,18 @@ export class FlowRunsController {
 
   @Get(":id")
   async find(@Param("id") id: string) {
-    const run = await this.flows.getRun(id) as Record<string, unknown> & { pendingForm?: unknown };
-    const { pendingForm, ...rest } = run;
+    const run = await this.flows.getRun(id) as Record<string, unknown> & { pendingForm?: unknown; pendingReview?: unknown };
+    const { pendingForm, pendingReview, ...rest } = run;
     const safe = redactDiagnostic(rest) as Record<string, unknown>;
-    // pendingForm is the form DEFINITION (field names/schema), not run output.
-    // Passing it through generic credential redaction would rewrite schema
-    // properties named password/token/secret into "[REDACTED]" and break the
-    // console renderer. Only the rest of the run is diagnostic evidence.
-    return pendingForm === undefined ? safe : { ...safe, pendingForm };
+    // pendingForm/pendingReview are node DEFINITIONS and editable documents,
+    // not diagnostic run output. Passing them through generic credential
+    // redaction would rewrite schema properties named password/token/secret
+    // into "[REDACTED]" and break rendering/editing. Only the rest of the run
+    // is diagnostic evidence.
+    const out: Record<string, unknown> = { ...safe };
+    if (pendingForm !== undefined) out.pendingForm = pendingForm;
+    if (pendingReview !== undefined) out.pendingReview = pendingReview;
+    return out;
   }
 
   @Post(":id/cancel")
@@ -134,5 +138,19 @@ export class FlowRunsController {
     @Body() body: { nodeId?: string; values?: unknown },
   ) {
     return this.flows.submitForm(id, body?.nodeId, body?.values ?? {});
+  }
+
+  /** Submit a paused review node's decision (and optional edited document). */
+  @Post(":id/review")
+  @HttpCode(200)
+  submitReview(
+    @Param("id") id: string,
+    @Body() body: { nodeId?: string; action?: unknown; document?: unknown; note?: unknown },
+  ) {
+    return this.flows.submitReview(id, body?.nodeId, {
+      action: body?.action,
+      document: body?.document,
+      note: body?.note,
+    });
   }
 }

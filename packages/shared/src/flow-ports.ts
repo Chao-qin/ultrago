@@ -15,7 +15,8 @@ import { isAssignable } from "./schema-compat.js";
 import { parseConsoleParamSchema } from "./console-types.js";
 import { jsonSchemaToParamSpecs } from "./param-schema-bridge.js";
 import { BRANCH_OPERATOR_LABELS, BRANCH_OTHERWISE_PORT, COLLECT_RESULT_PORT, MAP_ITEM_PORT, isUnaryBranchOperator, topoOrder } from "./flow-types.js";
-import type { BranchCase, BranchNodeConfig, FlowEdge, FlowGraph, FlowNode, FlowNodeType, FlowPort, FlowProblem, FormNodeConfig, MergeNodeConfig } from "./flow-types.js";
+import type { BranchCase, BranchNodeConfig, FlowEdge, FlowGraph, FlowNode, FlowNodeType, FlowPort, FlowProblem, FormNodeConfig, MergeNodeConfig, ReviewNodeConfig } from "./flow-types.js";
+import { DEFAULT_REVIEW_ACTIONS } from "./flow-types.js";
 import { resolveParamSchema, type ParamSchemaFragment, type ParamSchemaResolver, type ParamSpec } from "./param-runtime.js";
 
 /** Every port a node exposes, keyed by node id. Built by the service, which is
@@ -203,6 +204,56 @@ export function formPorts(fields: ParamSpec[], resolveCitation?: ParamSchemaReso
 
 export function formFieldPortId(field: ParamSpec): string {
   return field.portId ?? field.name;
+}
+
+/**
+ * A review node's ports: one required input carrying the review envelope, and
+ * one output per product field produced by a submitted decision.
+ *
+ * The input schema is intentionally open: the envelope shape is validated by
+ * the runner at pause time so a malformed review document fails where it was
+ * produced rather than as a mystery on the canvas.
+ */
+export function reviewPorts(
+  config: ReviewNodeConfig | undefined,
+  resolveCitation?: ParamSchemaResolver,
+): FlowPort[] {
+  const docSchema = config?.documentSchema
+    ? (config.documentSchema as ParamSchemaFragment)
+    : config?.documentSchemaRef
+      ? resolveParamSchema(
+          { name: "document", required: false, schemaRef: config.documentSchemaRef },
+          resolveCitation,
+        ).schema
+      : ({ type: "object" } as ParamSchemaFragment);
+  const editsSchema: ParamSchemaFragment = {
+    type: "array",
+    items: {
+      type: "object",
+      required: ["path"],
+      properties: {
+        path: { type: "string" },
+        before: {},
+        after: {},
+      },
+    },
+  };
+  return [
+    { id: "input", label: "审阅文档", direction: "in", required: true, schema: null },
+    { id: "result", label: "审阅结果", direction: "out", required: false, schema: { type: "object" } },
+    { id: "decision", label: "决定", direction: "out", required: false, schema: { type: "string" } },
+    { id: "document", label: "编辑后的文档", direction: "out", required: false, schema: docSchema },
+    { id: "edited", label: "是否修改", direction: "out", required: false, schema: { type: "boolean" } },
+    { id: "edits", label: "修改明细", direction: "out", required: false, schema: editsSchema },
+    { id: "note", label: "备注", direction: "out", required: false, schema: { type: "string" } },
+  ];
+}
+
+/** Allowed actions for a review node config, falling back to the defaults. */
+export function reviewActions(config: ReviewNodeConfig | undefined): { id: string; label?: string; description?: string }[] {
+  return config?.actions && config.actions.length > 0
+    ? config.actions
+    : DEFAULT_REVIEW_ACTIONS.map((action) => ({ ...action }));
 }
 
 /**

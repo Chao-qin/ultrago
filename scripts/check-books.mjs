@@ -399,6 +399,19 @@ const HAND_POLL_BASELINE = new Map([
   ["doudian-publish-canonical:26:action", 2],
   ["doudian-publish-canonical:30:action", 1],
   ["doudian-publish-canonical:37:action", 1],
+  // doudian-publish-preview copies canonical steps 1..36 verbatim (fill + check,
+  // no submit). Keep the same polling baselines for those copied steps.
+  ["doudian-publish-preview:10:action", 1],
+  ["doudian-publish-preview:11:action", 3],
+  ["doudian-publish-preview:18:action", 1],
+  ["doudian-publish-preview:19:action", 1],
+  ["doudian-publish-preview:20:action", 1],
+  ["doudian-publish-preview:21:action", 4],
+  ["doudian-publish-preview:22:action", 2],
+  ["doudian-publish-preview:23:action", 1],
+  ["doudian-publish-preview:25:action", 3],
+  ["doudian-publish-preview:26:action", 2],
+  ["doudian-publish-preview:30:action", 1],
 ]);
 
 // ── 手抄 DOM 原语（§3.5）──────────────────────────────────────────────

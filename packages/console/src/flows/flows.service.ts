@@ -1,8 +1,9 @@
 import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
-import { EMPTY_GRAPH, FLOW_NODE_TYPE_LABELS, bookOutputPorts, branchPorts, collectPorts, deriveInputSchema, flowInputParams, flowInputPortId, flowOutputKey, formPorts, isParamMap, mapPorts, mergePorts, normalizeParams, paramsToInputPorts, parseFlowGraph, parseParamSpecs, propagateRouterSchemas, resolveEmbeddedSchemaRefs, resolveParamDefaults, resolveParamSchema, scriptInputPorts, subflowPorts, transformOutputKey, type BranchNodeConfig, type FlowGraph, type FlowNode, type FlowPort, type FlowProblem, type FormNodeConfig, type MergeNodeConfig, type ParamMap, type ParamSchemaFragment, type ParamSchemaResolver, type ParamSpec, type PortMap, type SchemaRefResolver, type ScriptNodeConfig, validateGraphShape, validateParams, validatePorts } from "@bcp/shared";
-import type { FlowPendingForm, SubflowNodeConfig } from "@bcp/shared";
+import { EMPTY_GRAPH, FLOW_NODE_TYPE_LABELS, bookOutputPorts, branchPorts, collectPorts, deriveInputSchema, flowInputParams, flowInputPortId, flowOutputKey, formPorts, reviewPorts, isParamMap, mapPorts, mergePorts, normalizeParams, paramsToInputPorts, parseFlowGraph, parseParamSpecs, propagateRouterSchemas, resolveEmbeddedSchemaRefs, resolveParamDefaults, resolveParamSchema, scriptInputPorts, subflowPorts, transformOutputKey, type BranchNodeConfig, type FlowGraph, type FlowNode, type FlowPort, type FlowProblem, type FormNodeConfig, type MergeNodeConfig, type ParamMap, type ParamSchemaFragment, type ParamSchemaResolver, type ParamSpec, type PortMap, type SchemaRefResolver, type ReviewNodeConfig, type ScriptNodeConfig, validateGraphShape, validateParams, validateOutput, validatePorts } from "@bcp/shared";
+import type { FlowPendingForm, FlowPendingReview, SubflowNodeConfig } from "@bcp/shared";
+import { availableReviewActions, computeReviewEdits, firstImmutableViolation, normalizeReviewEnvelope } from "./flow-review.js";
 import { getResumeBlockReason } from '@bcp/shared';
 import type { ResumeRunRow } from '@bcp/shared';
 import { mapOwners, mapScope } from "./flow-exec.js";
@@ -333,6 +334,11 @@ export class FlowsService {
         const fields = (node.config as FormNodeConfig).fields ?? [];
         return formPorts(fields, await this.paramResolver(fields));
       }
+      case "review": {
+        const config = node.config as ReviewNodeConfig;
+        const refs = config.documentSchemaRef ? [{ name: "document", required: false, schemaRef: config.documentSchemaRef }] : [];
+        return reviewPorts(config, await this.paramResolver(refs));
+      }
       case "map":
       case "collect": {
         // Both take their shape from upstream, filled in by
@@ -471,6 +477,14 @@ export class FlowsService {
       }
       if (node.type === "flowOutput") await checkRef(node, "产出契约", config.schemaRef);
       if (node.type === "form") await check(node, "表单字段", config.fields ?? []);
+      if (node.type === "review") {
+        const review = node.config as ReviewNodeConfig;
+        if (review.documentSchema && review.documentSchemaRef) {
+          problems.push({ level: "error", at: node.id, path: "documentSchema", tab: "io", message: `${node.label ?? node.id} / documentSchema 与 documentSchemaRef 不能同时存在` });
+        } else {
+          await checkRef(node, "documentSchemaRef", review.documentSchemaRef);
+        }
+      }
       if (node.type === "script") {
         if (config.inputSchema) await check(node, "input", parseJsonSchemaParams(config.inputSchema));
         else await checkRef(node, "input 契约", config.inputSchemaRef);
@@ -721,7 +735,8 @@ export class FlowsService {
     // 那样会让所有 pending 节点霸占时间线顶端），所以走应用层稳定排序。
     const nodes = [...run.nodes].sort(compareFlowNodesByExecution);
     const pendingForm = await this.pendingFormFor(run, nodes);
-    return { ...run, nodes, resumeBlockReason, pendingForm };
+    const pendingReview = await this.pendingReviewFor(run, nodes);
+    return { ...run, nodes, resumeBlockReason, pendingForm, pendingReview };
   }
 
   /** Resolve a form's field schemas into inline `schema`, so consumers render
@@ -772,6 +787,170 @@ export class FlowsService {
       child.nodes,
       visited,
     );
+  }
+
+  /** Resolve a waiting review node's envelope into the console/public shape. */
+  private async pendingReviewFor(
+    run: { id: string; status: string; graphSnapshot: string },
+    nodes: Array<{ nodeId: string; nodeType: string; status: string; iteration: number | null; childFlowRunId?: string | null; inputJson?: string | null }>,
+    visited = new Set<string>(),
+  ): Promise<FlowPendingReview | null> {
+    if (visited.has(run.id)) return null;
+    visited.add(run.id);
+    if (run.status !== "paused") return null;
+    const row = nodes.find((node) => node.nodeType === "review" && node.status === "running");
+    if (row) {
+      const graph = parseFlowGraph(run.graphSnapshot);
+      const node = graph.nodes.find((candidate) => candidate.id === row.nodeId);
+      if (!node || node.type !== "review") return null;
+      const config = node.config as ReviewNodeConfig;
+      let inputs: Record<string, unknown> = {};
+      try {
+        const parsed = row.inputJson ? JSON.parse(row.inputJson) : {};
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) inputs = parsed as Record<string, unknown>;
+      } catch { inputs = {}; }
+      const envelope = normalizeReviewEnvelope(Object.prototype.hasOwnProperty.call(inputs, "input") ? inputs.input : inputs);
+      return {
+        runId: run.id,
+        nodeId: node.id,
+        label: node.label ?? node.id,
+        title: config.title ?? envelope.title ?? node.label ?? FLOW_NODE_TYPE_LABELS.review,
+        description: config.description ?? envelope.description ?? null,
+        iteration: row.iteration,
+        document: envelope.document,
+        issues: envelope.issues,
+        meta: envelope.meta,
+        actions: availableReviewActions(config, envelope),
+        immutablePaths: config.immutablePaths ?? [],
+      };
+    }
+    const subflow = nodes.find((node) => node.nodeType === "flow" && node.status === "running" && node.childFlowRunId);
+    if (!subflow?.childFlowRunId) return null;
+    const child = await this.prisma.flowRun.findFirst({
+      where: { id: subflow.childFlowRunId, deletedAt: null },
+      include: { nodes: { where: { deletedAt: null } } },
+    });
+    if (!child) return null;
+    return this.pendingReviewFor(
+      { id: child.id, status: child.status, graphSnapshot: child.graphSnapshot },
+      child.nodes,
+      visited,
+    );
+  }
+
+  /**
+   * Submit a review decision for a paused review node.
+   *
+   * `action` must be one of the node's allowed actions (intersected with the
+   * envelope's optional restriction). Editing is optional; an edited document
+   * is validated against the node's declared document schema, immutable paths
+   * are refused, and the same optimistic status transition as form submission
+   * rejects duplicate/racing decisions. The node's product is
+   * `{ decision, document, edited, edits, note, reviewId, reviewedAt, ... }`.
+   */
+  async submitReview(
+    id: string,
+    nodeId: string | undefined,
+    input: { action?: unknown; document?: unknown; note?: unknown } = {},
+  ) {
+    const topId = id;
+    const visited = new Set<string>();
+    let currentId = id;
+    for (;;) {
+      if (visited.has(currentId)) throw new BadRequestException(`flow run ${currentId} 的子流程引用成环`);
+      visited.add(currentId);
+      const run = await this.prisma.flowRun.findFirst({
+        where: { id: currentId, deletedAt: null },
+        include: { nodes: { where: { deletedAt: null } } },
+      });
+      if (!run) throw new NotFoundException(`flow run ${currentId} not found`);
+      if (run.status !== "paused") {
+        throw new BadRequestException(`flow run ${currentId} is ${run.status} — 当前没有等待审阅的节点`);
+      }
+      const waiting = run.nodes.filter((node) => node.nodeType === "review" && node.status === "running");
+      if (waiting.length === 0) {
+        const subflow = run.nodes.find((node) => node.nodeType === "flow" && node.status === "running" && node.childFlowRunId);
+        if (!subflow?.childFlowRunId) {
+          throw new BadRequestException(nodeId ? `flow node ${nodeId} is not waiting for review` : "当前没有等待审阅的节点");
+        }
+        currentId = subflow.childFlowRunId;
+        continue;
+      }
+      const row = nodeId ? waiting.find((node) => node.nodeId === nodeId) : waiting[0];
+      if (!row) throw new BadRequestException(`flow node ${nodeId} is not waiting for review`);
+      const graph = parseFlowGraph(run.graphSnapshot);
+      const node = graph.nodes.find((candidate) => candidate.id === row.nodeId);
+      if (!node || node.type !== "review") throw new BadRequestException(`flow node ${row.nodeId} is not a review node`);
+      const config = node.config as ReviewNodeConfig;
+      let inputs: Record<string, unknown> = {};
+      try {
+        const parsed = row.inputJson ? JSON.parse(row.inputJson) : {};
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) inputs = parsed as Record<string, unknown>;
+      } catch { inputs = {}; }
+      const envelope = normalizeReviewEnvelope(Object.prototype.hasOwnProperty.call(inputs, "input") ? inputs.input : inputs);
+      const actions = availableReviewActions(config, envelope);
+      const action = typeof input.action === "string" ? input.action.trim() : "";
+      if (!action || !actions.some((candidate) => candidate.id === action)) {
+        throw new BadRequestException(`action 必须是以下之一：${actions.map((candidate) => candidate.id).join(", ")}`);
+      }
+      const document = Object.prototype.hasOwnProperty.call(input, "document") ? input.document : envelope.document;
+      const edits = computeReviewEdits(envelope.document, document);
+      const locked = firstImmutableViolation(edits, config.immutablePaths);
+      if (locked) throw new BadRequestException(`字段 ${locked} 不可修改（immutablePaths 保护）`);
+      const schema = config.documentSchema ?? (config.documentSchemaRef ? await this.schemaFor(config.documentSchemaRef) : null);
+      if (schema) {
+        const resolved = await resolveEmbeddedSchemaRefs(schema, (ref) => this.schemaFor(ref));
+        const violations = validateOutput(resolved, document);
+        if (violations.length > 0) {
+          throw new BadRequestException(`编辑后的数据不符合声明契约：${violations.slice(0, 5).join("; ")}`);
+        }
+      }
+      if (input.note !== undefined && typeof input.note !== "string") throw new BadRequestException("note 必须是字符串");
+      const note = typeof input.note === "string" ? input.note.trim().slice(0, 4000) : "";
+      const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value ?? null)).digest("hex");
+      const reviewedAt = new Date().toISOString();
+      const baseResult = {
+        decision: action,
+        document,
+        edited: edits.length > 0,
+        edits,
+        note,
+        reviewId: `${run.id}:${row.nodeId}:${row.iteration ?? 0}`,
+        reviewedAt,
+      };
+      const product = {
+        ...baseResult,
+        originalDocumentHash: hash(envelope.document),
+        documentHash: hash(document),
+        result: baseResult,
+      };
+      const outputJson = storeNodeOutput(product, {
+        flowRunId: run.id,
+        nodeId: row.nodeId,
+        iteration: row.iteration,
+      }, (message) => this.logger.warn(message));
+      const finishedAt = new Date();
+      await this.prisma.$transaction(async (tx) => {
+        const submitted = await tx.flowNodeRun.updateMany({
+          where: { id: row.id, status: "running" },
+          data: {
+            status: "success",
+            finishedAt,
+            durationMs: row.startedAt ? finishedAt.getTime() - row.startedAt.getTime() : null,
+            outputJson,
+            errorMessage: null,
+          },
+        });
+        if (submitted.count !== 1) throw new ConflictException("审阅已提交或流程已不再等待");
+        const resumed = await tx.flowRun.updateMany({
+          where: { id: run.id, status: "paused" },
+          data: { status: "running" },
+        });
+        if (resumed.count !== 1) throw new ConflictException("流程已不再等待审阅");
+        await this.resumePausedAncestors(tx, run.id, run.parentFlowRunId);
+      });
+      return this.getRun(topId);
+    }
   }
 
   /**
@@ -883,7 +1062,7 @@ export class FlowsService {
         // The parent may also be paused on a form of its own in a parallel
         // branch. Resuming it on the child's behalf would hide that form.
         const ownWaitingForm = await tx.flowNodeRun.findFirst({
-          where: { flowRunId: currentParentId, nodeType: "form", status: "running" },
+          where: { flowRunId: currentParentId, nodeType: { in: ["form", "review"] }, status: "running" },
           select: { id: true },
         });
         if (ownWaitingForm) break;

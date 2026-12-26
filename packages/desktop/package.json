@@ -58,6 +58,7 @@
       { "from": "../../resource/playbooks/baidu-hot-search.json", "to": "templates/baidu-hot-search.json" },
       { "from": "../../resource/playbooks/doudian-shopprofile.json", "to": "templates/doudian-shopprofile.json" },
       { "from": "../../resource/playbooks/doudian-publish-canonical.json", "to": "templates/doudian-publish-canonical.json" },
+      { "from": "../../resource/playbooks/doudian-publish-preview.json", "to": "templates/doudian-publish-preview.json" },
       { "from": "../../resource/playbooks/doudian-image-text-publish.json", "to": "templates/doudian-image-text-publish.json" },
       { "from": "../../resource/playbooks/doudian-after-watch-config.json", "to": "templates/doudian-after-watch-config.json" },
       { "from": "../../resource/playbooks/doudian-freight-templates.json", "to": "templates/doudian-freight-templates.json" },

@@ -26,7 +26,7 @@ import type { ScriptLanguage } from "./script-skeleton.js";
 import { jsonSchemaToParamSpecs } from "./param-schema-bridge.js";
 import type { SchemaCitationInput } from "./schema-citation.js";
 
-export const FLOW_NODE_TYPES = ["flowInput", "book", "script", "form", "transform", "branch", "merge", "map", "collect", "flow", "flowOutput"] as const;
+export const FLOW_NODE_TYPES = ["flowInput", "book", "script", "form", "review", "transform", "branch", "merge", "map", "collect", "flow", "flowOutput"] as const;
 export type FlowNodeType = (typeof FLOW_NODE_TYPES)[number];
 
 export const FLOW_NODE_TYPE_LABELS: Record<FlowNodeType, string> = {
@@ -34,6 +34,7 @@ export const FLOW_NODE_TYPE_LABELS: Record<FlowNodeType, string> = {
   book: "Book",
   script: "本地脚本",
   form: "人工表单",
+  review: "审阅确认",
   transform: "数据映射",
   branch: "条件分支",
   merge: "分支汇合",
@@ -67,7 +68,7 @@ export function isInstantNode(type: FlowNodeType): boolean {
  * ("a new type is acting until someone declares it instant, the safe default").
  * For a waiting node, acting is not the safe default — it is the deadlock.
  */
-export const WAITING_NODE_TYPES: readonly FlowNodeType[] = ["flow", "form"];
+export const WAITING_NODE_TYPES: readonly FlowNodeType[] = ["flow", "form", "review"];
 
 export function isWaitingNode(type: FlowNodeType): boolean {
   return WAITING_NODE_TYPES.includes(type);
@@ -192,6 +193,58 @@ export interface FormNodeConfig {
   title?: string;
   description?: string;
   fields: ParamSpec[];
+  constants?: Record<string, unknown>;
+}
+
+/** Severity of one issue attached to a review document. */
+export type ReviewIssueSeverity = "error" | "warning" | "info";
+
+export interface ReviewIssue {
+  /** JSON Pointer or dot path into the editable document, when the issue maps to one field. */
+  path?: string;
+  /** Human label shown to the reviewer. */
+  label?: string;
+  severity: ReviewIssueSeverity;
+  /** Where the issue came from: preprocess / publication / doudian_check / … */
+  source?: string;
+  message: string;
+}
+
+export interface ReviewAction {
+  id: string;
+  label?: string;
+  description?: string;
+}
+
+/** One decision a review node accepts. `cancel` is not hard-coded: a flow may
+ *  offer any closed set of actions and branch on the chosen id. */
+export const DEFAULT_REVIEW_ACTIONS: readonly ReviewAction[] = [
+  { id: "publish", label: "继续发布" },
+  { id: "draft", label: "保存草稿" },
+  { id: "cancel", label: "取消发布" },
+];
+
+/**
+ * Pauses the flow and waits for a person to review (and optionally edit) an
+ * upstream review document.
+ *
+ * The input port carries a review envelope:
+ *   { title?, description?, document, issues?, meta?, allowedActions? }
+ * `document` is the editable payload; `issues` tells the reviewer which fields
+ * are suspicious. On submit the chosen action, edited document, diff, note and
+ * hash/review metadata become the node's product, one output port each.
+ */
+export interface ReviewNodeConfig {
+  title?: string;
+  description?: string;
+  /** Allowed decisions. Omitted = DEFAULT_REVIEW_ACTIONS. */
+  actions?: ReviewAction[];
+  /** Inline schema validating the edited `document`. Mutually exclusive with
+   *  documentSchemaRef, matching script/flowOutput contracts. */
+  documentSchema?: ParamSchemaFragment | null;
+  documentSchemaRef?: SchemaCitationInput;
+  /** JSON Pointers that the edit UI is not allowed to change (e.g. /category). */
+  immutablePaths?: string[];
   constants?: Record<string, unknown>;
 }
 
@@ -380,6 +433,7 @@ export type FlowNodeConfig =
   | ScriptNodeConfig
   | TransformNodeConfig
   | FormNodeConfig
+  | ReviewNodeConfig
   | BranchNodeConfig
   | MergeNodeConfig
   | MapNodeConfig
@@ -583,17 +637,39 @@ export function validateGraphShape(graph: FlowGraph): FlowProblem[] {
   }
 
   for (const node of graph.nodes) {
-    if (node.type !== "form") continue;
-    const seen = new Set<string>();
-    for (const field of (node.config as FormNodeConfig).fields ?? []) {
-      if (!field.name.trim()) {
-        problems.push({ level: "error", at: node.id, message: `${node.label ?? node.id}：表单字段名不能为空` });
-        continue;
+    if (node.type === "form") {
+      const seen = new Set<string>();
+      for (const field of (node.config as FormNodeConfig).fields ?? []) {
+        if (!field.name.trim()) {
+          problems.push({ level: "error", at: node.id, message: `${node.label ?? node.id}：表单字段名不能为空` });
+          continue;
+        }
+        if (seen.has(field.name)) {
+          problems.push({ level: "error", at: node.id, message: `${node.label ?? node.id}：表单字段名重复「${field.name}」，提交后只会保留一个` });
+        }
+        seen.add(field.name);
       }
-      if (seen.has(field.name)) {
-        problems.push({ level: "error", at: node.id, message: `${node.label ?? node.id}：表单字段名重复「${field.name}」，提交后只会保留一个` });
+    }
+    if (node.type === "review") {
+      const actions = ((node.config as ReviewNodeConfig).actions ?? DEFAULT_REVIEW_ACTIONS);
+      if (!Array.isArray(actions) || actions.length === 0) {
+        problems.push({ level: "error", at: node.id, message: `${node.label ?? node.id}：审阅节点至少需要一个可选动作` });
+      } else {
+        const seen = new Set<string>();
+        for (const action of actions) {
+          const id = typeof action?.id === "string" ? action.id.trim() : "";
+          if (!id) {
+            problems.push({ level: "error", at: node.id, message: `${node.label ?? node.id}：审阅动作 id 不能为空` });
+            continue;
+          }
+          if (seen.has(id)) problems.push({ level: "error", at: node.id, message: `${node.label ?? node.id}：审阅动作 id 重复「${id}」` });
+          seen.add(id);
+        }
       }
-      seen.add(field.name);
+      const locked = (node.config as ReviewNodeConfig).immutablePaths ?? [];
+      if (!Array.isArray(locked) || locked.some((path) => typeof path !== "string" || !path.startsWith("/"))) {
+        problems.push({ level: "error", at: node.id, message: `${node.label ?? node.id}：不可变路径必须是 JSON Pointer（以 / 开头）` });
+      }
     }
   }
 
@@ -720,7 +796,7 @@ export const FLOW_NODE_GROUPS = [
     id: "control",
     label: "控制流",
     hint: "决定哪些节点跑、何时暂停与跑几次",
-    types: ["branch", "merge", "map", "collect", "flow", "form"],
+    types: ["branch", "merge", "map", "collect", "flow", "form", "review"],
   },
   {
     id: "data",
@@ -745,6 +821,7 @@ export const FLOW_NODE_TYPE_HINTS: Record<FlowNodeType, string> = {
   book: "要操作网页时用：打开、点击、填表、抓数据",
   script: "要算一算或调接口时用，代码就地写，跑在沙箱里",
   form: "流程走到这里暂停，等用户手填表单后继续",
+  review: "流程走到这里暂停，让人查看/修改数据后选择继续、存草稿或取消",
   transform: "字段改名、取子字段、拼成新形状，不跑进程",
   branch: "同一份数据要分情况走不同的路时用",
   merge: "几条分支各跑各的，之后要合回一条时用",

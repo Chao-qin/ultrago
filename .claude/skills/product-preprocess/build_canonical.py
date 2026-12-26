@@ -36,7 +36,7 @@ from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 from preprocess import BRAND_RISK_KEYWORDS, check_brand_risk, load_json, save_json
-from preprocess_config import apply_regex_rules, audit_config, normalize_config, select_image_urls
+from preprocess_config import apply_regex_rules, audit_config, normalize_config, resolve_stock, select_image_urls
 from execution_budget import announce_work
 from runtime_env import auth_headers, console_url
 
@@ -1020,6 +1020,7 @@ def build_specs_and_skus(raw, report, preprocess_config=None):
             specs.append({"name": name, "values": values})
 
     skus = []
+    sku_policy = (preprocess_config or {}).get("sku") or {}
     for sku in price_stock.get("Skus") or []:
         price = sku.get("Price")
         if not isinstance(price, (int, float)) or price <= 0:
@@ -1030,6 +1031,25 @@ def build_specs_and_skus(raw, report, preprocess_config=None):
                 json.dumps(sku.get("SkuSpec"), ensure_ascii=False),
             ))
             continue
+        stock, stock_notes = resolve_stock(sku.get("Quantity"), sku_policy)
+        specs_label = [
+            f"{sanitize_text(s.get('PropertyName'))}:{sanitize_text(s.get('ValueName'))}"
+            for s in sku.get("SkuSpec") or []
+            if s.get("PropertyName") and s.get("ValueName")
+        ]
+        for note in stock_notes:
+            if note == "defaulted":
+                code, message = "sku_stock_defaulted", f"来源库存缺失，按配置 defaultStock 设为 {stock}"
+            elif note == "clampedMin":
+                code, message = "sku_stock_clamped_min", f"来源库存低于 minStock，抬高为 {stock}"
+            else:
+                code, message = "sku_stock_clamped_max", f"来源库存高于 maxStock，压到 {stock}"
+            report.warnings.append(finding(
+                code,
+                message,
+                "/skus",
+                " / ".join(specs_label) or str(sku.get("OuterID") or ""),
+            ))
         entry = {
             "specs": [
                  {"name": apply_regex_rules(sanitize_text(s.get("PropertyName")), preprocess_config["text"].get("compiledReplaceRules", [])) if preprocess_config else sanitize_text(s.get("PropertyName")),
@@ -1039,7 +1059,7 @@ def build_specs_and_skus(raw, report, preprocess_config=None):
             ],
             "price": round(float(price), 2),
             "sourcePrice": round(float(price), 2),
-            "stock": int(sku.get("Quantity") or 0),
+            "stock": stock,
         }
         if sku.get("OuterID"):
             entry["merchantCode"] = sku["OuterID"]

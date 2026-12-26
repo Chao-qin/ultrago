@@ -26,6 +26,7 @@ export const BOOK_UPGRADES = {
     // and supports multi-input measure attributes from category schema.
     'f9d4a315f54af5e051a2e2d73a1c06f1cb386321c151a64e09cbb0a64d94a66f',
   ]),
+  'doudian-publish-preview': new Set([]),
   'doudian-image-text-publish': new Set([
     // 68b3dea
     'f12a851416057490b9d02e826ad31295ac8edc4932baca1518be5045c1a7afba',
@@ -97,11 +98,11 @@ export async function shopContracts(directory) {
   for (const [name, version, kind, entity] of [
     ['doudian-shop-profile', 1, 'entity', 'shop'],
     ['shop-profile', 2, 'config', 'shop'],
-    ['product-preprocess-config', 2, 'config', 'product'],
+    ['product-preprocess-config', 3, 'config', 'product'],
   ]) {
     contracts.push({ name, version, kind, entity, jsonSchema: JSON.parse(await readFile(join(directory, name + '.schema.json'), 'utf8')) });
   }
-  contracts.push({ name: 'canonical-product', version: 9, kind: 'canonical', entity: 'product',
+  contracts.push({ name: 'canonical-product', version: 10, kind: 'canonical', entity: 'product',
     jsonSchema: JSON.parse(await readFile(join(directory, 'canonical.schema.json'), 'utf8')) });
   return contracts;
 }

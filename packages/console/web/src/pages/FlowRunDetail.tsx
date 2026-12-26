@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams, Link, useSearchParams, useLocation } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Card, Drawer, Form, Space, Spin, Tag, Tooltip, Typography, message } from "antd";
+import { Alert, Button, Card, Drawer, Form, Input, Space, Spin, Tag, Tooltip, Typography, message } from "antd";
 import {
   CalendarOutlined,
   ClockCircleOutlined,
@@ -15,7 +15,8 @@ import { api } from "../lib/api";
 import { topoOrder } from "@bcp/shared";
 import { FLOW_NODE_TYPE_LABELS, flowProductSource, parseFlowGraph } from "../lib/types";
 import { ContractTag, PayloadView } from "../components/PayloadView";
-import type { FlowNodeRunRow, FlowNodeType, FlowPendingForm, FlowRunRow } from "../lib/types";
+import type { FlowNodeRunRow, FlowNodeType, FlowPendingForm, FlowPendingReview, FlowRunRow } from "../lib/types";
+import { JsonEditor } from "../components/JsonEditorLazy";
 import { ParamFields, paramInitialValues } from "../components/ParamForm";
 import { RunStatusTag } from "../components/RunStatusTag";
 import { formatBytes, formatDuration } from "../lib/format";
@@ -67,7 +68,7 @@ const STATUS_TONE: Record<string, { color: string; label: string }> = {
   ready: { color: "var(--c-info)", label: "就绪" },
   cancelled: { color: "var(--c-ink-3)", label: "已取消" },
   skipped: { color: "var(--c-warn)", label: "已跳过" },
-  paused: { color: "var(--c-warn)", label: "等待填写表单" },
+  paused: { color: "var(--c-warn)", label: "等待人工处理" },
 };
 
 /** 节点状态 → 时间线圆点颜色 */
@@ -183,6 +184,18 @@ export function FlowRunDetail() {
       api.submitFlowForm(runId, nodeId, values),
     onSuccess: () => {
       message.success("表单已提交，流程继续执行");
+      qc.invalidateQueries({ queryKey: ["flow-run", id] });
+    },
+    onError: (e: Error) => message.error(e.message),
+  });
+
+  const submitReview = useMutation({
+    mutationFn: ({
+      runId, nodeId, body,
+    }: { runId: string; nodeId: string; body: { action: string; document?: unknown; note?: string } }) =>
+      api.submitFlowReview(runId, nodeId, body),
+    onSuccess: () => {
+      message.success("审阅已提交，流程继续执行");
       qc.invalidateQueries({ queryKey: ["flow-run", id] });
     },
     onError: (e: Error) => message.error(e.message),
@@ -370,6 +383,23 @@ export function FlowRunDetail() {
               runId: safeRun.pendingForm.runId,
               nodeId: safeRun.pendingForm.nodeId,
               values,
+            });
+          }}
+        />
+      )}
+
+      {safeRun.pendingReview && (
+        <FlowPendingReviewCard
+          key={`${safeRun.pendingReview.runId}:${safeRun.pendingReview.nodeId}:${safeRun.pendingReview.iteration ?? 0}`}
+          review={safeRun.pendingReview}
+          fromSubflow={safeRun.pendingReview.runId !== safeRun.id}
+          pending={submitReview.isPending}
+          error={submitReview.error?.message}
+          onSubmit={(body) => {
+            if (safeRun.pendingReview) submitReview.mutate({
+              runId: safeRun.pendingReview.runId,
+              nodeId: safeRun.pendingReview.nodeId,
+              body,
             });
           }}
         />
@@ -565,6 +595,168 @@ export function FlowRunDetail() {
         )}
       </Drawer>
     </div>
+  );
+}
+
+const REVIEW_SEVERITY_COLOR: Record<string, string> = { error: 'error', warning: 'warning', info: 'processing' };
+const REVIEW_SEVERITY_LABEL: Record<string, string> = { error: '错误', warning: '警告', info: '提示' };
+
+function renderFormSnapshot(meta: Record<string, unknown> | null) {
+  const snapshot = meta && typeof meta.formSnapshot === 'object' && meta.formSnapshot !== null
+    ? meta.formSnapshot as { fields?: Array<{ label?: unknown; value?: unknown; kind?: unknown }>; title?: unknown; url?: unknown; capturedAt?: unknown }
+    : null;
+  if (!snapshot) return null;
+  const fields = Array.isArray(snapshot.fields) ? snapshot.fields : [];
+  return (
+    <details style={{ marginBottom: 12 }}>
+      <summary style={{ cursor: 'pointer', fontSize: 12 }}>
+        <Typography.Text strong>抖店表单回读</Typography.Text>
+        <Typography.Text type="secondary" style={{ marginLeft: 8 }}>
+          {fields.length} 个可见字段{typeof snapshot.title === 'string' && snapshot.title ? ` · 标题：${snapshot.title}` : ''}
+        </Typography.Text>
+      </summary>
+      <div style={{ marginTop: 8, maxHeight: 220, overflow: 'auto', fontSize: 12 }}>
+        {fields.length === 0 ? (
+          <Typography.Text type="secondary">未回读到可展示的字段（HTML 控件可能不是原生 input/textarea/select）。</Typography.Text>
+        ) : (
+          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+            <thead>
+              <tr><th style={{ textAlign: 'left' }}>字段</th><th style={{ textAlign: 'left' }}>值</th><th style={{ textAlign: 'left' }}>类型</th></tr>
+            </thead>
+            <tbody>
+              {fields.map((field, index) => (
+                <tr key={index}>
+                  <td style={{ verticalAlign: 'top', paddingRight: 8 }}>{String(field.label ?? '')}</td>
+                  <td style={{ verticalAlign: 'top', paddingRight: 8, wordBreak: 'break-all' }}>{String(field.value ?? '')}</td>
+                  <td style={{ verticalAlign: 'top' }}>{String(field.kind ?? '')}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </details>
+  );
+}
+
+function FlowPendingReviewCard({
+  review,
+  fromSubflow,
+  pending,
+  error,
+  onSubmit,
+}: {
+  review: FlowPendingReview;
+  fromSubflow: boolean;
+  pending: boolean;
+  error?: string;
+  onSubmit: (body: { action: string; document?: unknown; note?: string }) => void;
+}) {
+  const initialJson = useMemo(() => JSON.stringify(review.document ?? null, null, 2), [review]);
+  const [draft, setDraft] = useState(initialJson);
+  const [note, setNote] = useState('');
+  const [localError, setLocalError] = useState<string | null>(null);
+  const parsed = useMemo(() => {
+    try { return { ok: true as const, value: JSON.parse(draft) }; }
+    catch (e) { return { ok: false as const, message: e instanceof Error ? e.message : String(e) }; }
+  }, [draft]);
+  const edited = draft !== initialJson;
+
+  const submit = (action: string) => {
+    setLocalError(null);
+    if (!parsed.ok) {
+      setLocalError(`JSON 格式无效：${parsed.message}`);
+      return;
+    }
+    if (action === 'publish' && review.issues.some((issue) => issue.severity === 'error')) {
+      const ok = window.confirm('当前审阅还有「错误」级问题，仍要选择继续发布吗？（抖店填写检查有错误时仍会退回落草稿）');
+      if (!ok) return;
+    }
+    onSubmit({ action, ...(edited ? { document: parsed.value } : {}), ...(note.trim() ? { note: note.trim() } : {}) });
+  };
+
+  return (
+    <Card
+      size="small"
+      className="frd-form-card"
+      title={<Space size={8}><Tag color="warning">{fromSubflow ? '子流程待审阅' : '待审阅'}</Tag><span>{review.title || review.label}</span></Space>}
+      style={{ marginBottom: 12 }}
+    >
+      {review.description && (
+        <Typography.Paragraph type="secondary" style={{ marginBottom: 12 }}>{review.description}</Typography.Paragraph>
+      )}
+      {(error || localError) && <Alert type="error" showIcon message={error || localError} style={{ marginBottom: 12 }} />}
+
+      <div style={{ marginBottom: 12 }}>
+        <Typography.Text strong>检查发现（{review.issues.length}）</Typography.Text>
+        {review.issues.length === 0 ? (
+          <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>没有发现阻断项或风险提示。</Typography.Paragraph>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 8 }}>
+            {review.issues.map((issue, index) => (
+              <div key={index} style={{ display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: 12 }}>
+                <Tag color={REVIEW_SEVERITY_COLOR[issue.severity] ?? 'default'} bordered={false} style={{ marginInlineEnd: 0 }}>
+                  {REVIEW_SEVERITY_LABEL[issue.severity] ?? issue.severity}
+                </Tag>
+                <div style={{ flex: 1 }}>
+                  {issue.path && <Typography.Text code style={{ marginRight: 6 }}>{issue.path}</Typography.Text>}
+                  {issue.label && <Typography.Text strong style={{ marginRight: 6 }}>{issue.label}</Typography.Text>}
+                  <Typography.Text>{issue.message}</Typography.Text>
+                  {issue.source && <Typography.Text type="secondary" style={{ marginLeft: 6 }}>（{issue.source}）</Typography.Text>}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {renderFormSnapshot(review.meta)}
+
+      <div style={{ marginBottom: 12 }}>
+        <Space size={8} style={{ marginBottom: 6 }}>
+          <Typography.Text strong>待发布数据</Typography.Text>
+          {edited && <Tag color="blue">已修改</Tag>}
+          {review.immutablePaths.length > 0 && (
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              不可修改：{review.immutablePaths.join('、')}
+            </Typography.Text>
+          )}
+        </Space>
+        <JsonEditor
+          value={draft}
+          onChange={setDraft}
+          expected="object"
+          height={360}
+          ariaLabel="待审阅数据 JSON"
+        />
+      </div>
+
+      <div style={{ marginBottom: 12 }}>
+        <Typography.Text type="secondary">备注（可选，记录在审阅结果里）</Typography.Text>
+        <Input.TextArea
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          autoSize={{ minRows: 1, maxRows: 4 }}
+          placeholder="例如：已核对生产企业信息"
+          disabled={pending}
+        />
+      </div>
+
+      <Space wrap>
+        {review.actions.map((action) => (
+          <Button
+            key={action.id}
+            type={action.id === 'publish' ? 'primary' : action.id === 'cancel' ? 'default' : 'default'}
+            danger={action.id === 'cancel'}
+            loading={pending}
+            title={action.description}
+            onClick={() => submit(action.id)}
+          >
+            {action.label || action.id}
+          </Button>
+        ))}
+      </Space>
+    </Card>
   );
 }
 

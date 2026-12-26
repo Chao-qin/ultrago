@@ -15,7 +15,12 @@ DEFAULT_CONFIG = {
         "replaceRules": [],
         "enableAiShortTitle": False,
     },
-    "sku": {"dropZeroStock": True},
+    "sku": {
+        "dropZeroStock": True,
+        "defaultStock": None,
+        "minStock": None,
+        "maxStock": None,
+    },
     "images": {
         "main": {"start": 1, "end": None, "shuffle": False},
         "detail": {"start": 1, "end": None, "shuffle": False},
@@ -27,6 +32,7 @@ _TOP_KEYS = {"configId", "shopProfile", "pricing", "text", "sku", "images"}
 _PRICING_KEYS = {"strategy", "markup", "markupPercent", "markupFixed", "minPriceYuan", "maxPriceYuan", "minMarginYuan"}
 _TEXT_KEYS = {"removeSensitiveByAi", "removeBrandByAi", "replaceRules", "enableAiShortTitle"}
 _IMAGE_KEYS = {"main", "detail", "seed"}
+_SKU_KEYS = {"dropZeroStock", "defaultStock", "minStock", "maxStock"}
 _SELECTION_KEYS = {"start", "end", "shuffle"}
 _STRATEGIES = {"fixed_amount", "percentage", "percentage_plus_fixed", "min_max"}
 
@@ -36,7 +42,7 @@ _STRATEGIES = {"fixed_amount", "percentage", "percentage_plus_fixed", "min_max"}
 # test_preprocess_config.py 有一条测试直接读 canonical.schema.json 的
 # properties.preprocessConfig.properties.schemaVersion.const 与之比对，
 # 两边一旦漂移就红。改契约版本时，这里和 canonical 的 const 一起改。
-PREPROCESS_CONFIG_SCHEMA_VERSION = 2
+PREPROCESS_CONFIG_SCHEMA_VERSION = 3
 
 
 def _object(value, path):
@@ -166,10 +172,24 @@ def normalize_config(config, profile=None):
     out["text"]["compiledReplaceRules"] = compile_replace_rules(out["text"].get("replaceRules"))
 
     sku = _object(config.get("sku", {}), "preprocessConfig.sku")
-    _keys(sku, {"dropZeroStock"}, "preprocessConfig.sku")
+    _keys(sku, _SKU_KEYS, "preprocessConfig.sku")
     out["sku"].update(copy.deepcopy(sku))
     if not isinstance(out["sku"]["dropZeroStock"], bool):
         raise ValueError("preprocessConfig.sku.dropZeroStock 必须是 boolean")
+    for key in ("defaultStock", "minStock", "maxStock"):
+        value = out["sku"].get(key)
+        if value is None:
+            continue
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise ValueError(f"preprocessConfig.sku.{key} 必须是非负整数或 null")
+    if out["sku"].get("maxStock") is not None and out["sku"]["maxStock"] < 1:
+        raise ValueError("preprocessConfig.sku.maxStock 必须大于等于 1 或 null")
+    if (
+        out["sku"].get("minStock") is not None
+        and out["sku"].get("maxStock") is not None
+        and out["sku"]["minStock"] > out["sku"]["maxStock"]
+    ):
+        raise ValueError("preprocessConfig.sku.minStock 不能大于 maxStock")
 
     images = _object(config.get("images", {}), "preprocessConfig.images")
     _keys(images, _IMAGE_KEYS, "preprocessConfig.images")
@@ -190,6 +210,48 @@ def select_image_urls(urls, selection, seed=None):
         rng = random.Random(seed)
         rng.shuffle(selected)
     return selected
+
+
+def resolve_stock(raw_quantity, sku_config):
+    """Apply the documented stock policy to one source SKU.
+
+    Order:
+      1. Missing/null stock -> defaultStock when configured (never turns an
+         explicit 0 into stock, since 0 means out-of-stock at the source).
+      2. Explicit 0 stays 0 here; dropZeroStock filtering happens later in
+         build_doudian_product so callers see the same threshold.
+      3. minStock clamps positive stock only; it never resurrects zero stock.
+      4. maxStock caps stock after the lower bound.
+
+    Returns (stock, notes) where notes lists the applied policy codes in order:
+    "defaulted", "clampedMin", "clampedMax". Explicit zero is never raised by
+    minStock and is not replaced by defaultStock.
+    """
+    cfg = (sku_config or {})
+    notes = []
+    if raw_quantity is None or raw_quantity == "":
+        default = cfg.get("defaultStock")
+        if default is not None:
+            stock = int(default)
+            notes.append("defaulted")
+        else:
+            return 0, notes
+    else:
+        try:
+            stock = int(raw_quantity)
+        except (TypeError, ValueError):
+            return 0, notes
+        if stock < 0:
+            stock = 0
+    minimum = cfg.get("minStock")
+    maximum = cfg.get("maxStock")
+    if stock > 0 and minimum is not None and stock < minimum:
+        stock = int(minimum)
+        notes.append("clampedMin")
+    if maximum is not None and stock > maximum:
+        stock = int(maximum)
+        notes.append("clampedMax")
+    return stock, notes
 
 
 def audit_config(config):
