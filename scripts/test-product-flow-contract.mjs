@@ -12,6 +12,7 @@ import { syncProductPreprocessPublishGraph } from './sync-product-preprocess-pub
 
 const books = {
   capture: { id: 'capture-id', name: '1688-offer-snatch' },
+  resolveCategory: { id: 'resolve-category-id', name: 'doudian-resolve-category' },
   publish: { id: 'publish-id', name: 'doudian-publish-canonical' },
 };
 
