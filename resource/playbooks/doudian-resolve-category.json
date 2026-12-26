@@ -400,7 +400,7 @@
       },
       "onFail": "retry",
       "maxRetries": 1,
-      "goal": "读取抖店自动推荐类目结果：等待 predictCategoryN 返回候选且页面出现已选类目，匹配二者后输出精确 leafId 与完整路径。",
+      "goal": "读取抖店自动推荐类目结果：等待 predictCategoryN 返回候选且页面出现已选类目，匹配二者后输出精确 leafId 与完整路径；超时/空候选/页面未选中/不一致返回结构化 ok=false，供 flow 回退现有预处理类目。",
       "action": {
         "method": "browser.eval",
         "params": {
@@ -420,10 +420,18 @@
             "    return hits[0] || '';",
             "  };",
             "",
-            "  const readPrediction = () => {",
-            "    const entries = (window.__bcpCatNet || []).filter(",
-            "      (e) => e && e.st === 200 && /\\/product\\/tproduct\\/predictCategoryN$/.test(String(e.u || ''))",
+            "  const predictEntries = () =>",
+            "    (window.__bcpCatNet || []).filter(",
+            "      (e) => e && /\\/product\\/tproduct\\/predictCategoryN$/.test(String(e.u || ''))",
             "    );",
+            "",
+            "  const latest200 = () => {",
+            "    const entries = predictEntries().filter((e) => e.st === 200);",
+            "    return entries.length ? entries[entries.length - 1] : null;",
+            "  };",
+            "",
+            "  const readPrediction = () => {",
+            "    const entries = predictEntries().filter((e) => e.st === 200);",
             "    for (let i = entries.length - 1; i >= 0; i--) {",
             "      let parsed;",
             "      try {",
@@ -467,19 +475,70 @@
             "      const dom = selectedDomPath();",
             "      return pred && dom ? { pred, dom } : null;",
             "    },",
-            "    20000,",
+            "    15000,",
             "    300",
             "  );",
             "",
+            "  const input = document.querySelector('#pg-title-input');",
+            "  const title = (input && input.value) || '';",
+            "  const domSeen = selectedDomPath();",
+            "  const emptyResp = latest200();",
+            "  const emptyData = (() => {",
+            "    if (!emptyResp) return null;",
+            "    try {",
+            "      const parsed = JSON.parse(emptyResp.b || '');",
+            "      return parsed && parsed.data ? parsed.data : parsed;",
+            "    } catch (e) {",
+            "      return null;",
+            "    }",
+            "  })();",
+            "",
             "  if (!ready) {",
             "    const pred = readPrediction();",
-            "    const dom = selectedDomPath();",
-            "    throw new Error(",
-            "      !pred",
-            "        ? '等待抖店自动类目匹配超时：没有收到 predictCategoryN 推荐结果（可能图片未上传成功或平台未触发自动匹配）'",
-            "        : '抖店已返回推荐类目但页面没有已选类目路径：' +",
-            "            JSON.stringify(pred.candidates.map((c) => c.pathText))",
-            "    );",
+            "    let reason = 'no_recommendation';",
+            "    let message = '等待抖店自动类目匹配超时：没有收到 predictCategoryN 推荐结果';",
+            "    let candidates = [];",
+            "    if (pred && !domSeen) {",
+            "      reason = 'no_visible_selection';",
+            "      message = '抖店已返回推荐类目但页面没有已选类目路径：' + JSON.stringify(pred.candidates.map((c) => c.pathText));",
+            "      candidates = pred.candidates.map((c) => ({",
+            "        leafId: c.leafId,",
+            "        path: c.path.slice(),",
+            "        pathText: c.pathText,",
+            "        rawPath: c.rawPath,",
+            "      }));",
+            "    } else if (!pred && emptyResp) {",
+            "      reason = 'no_recommendation';",
+            "      message = '抖店 predictCategoryN 返回了空候选（未推荐类目）';",
+            "    } else if (!pred) {",
+            "      const failed = predictEntries().filter((e) => e.st !== 200).slice(-1)[0];",
+            "      if (failed) {",
+            "        reason = 'prediction_failed';",
+            "        message = '抖店 predictCategoryN 请求失败：HTTP ' + failed.st;",
+            "      }",
+            "    }",
+            "    const result = {",
+            "      ok: false,",
+            "      reason,",
+            "      message,",
+            "      leafId: 0,",
+            "      path: [],",
+            "      pathText: '',",
+            "      domPath: domSeen || '',",
+            "      title,",
+            "      candidates,",
+            "      selectCategoryLimit:",
+            "        emptyData && typeof emptyData.select_category_limit === 'string'",
+            "          ? emptyData.select_category_limit",
+            "          : '',",
+            "      recommendRecordId:",
+            "        emptyData && typeof emptyData.category_recommend_record_id === 'string'",
+            "          ? emptyData.category_recommend_record_id",
+            "          : '',",
+            "      source: '/product/tproduct/predictCategoryN',",
+            "    };",
+            "    window.__bcpCategoryResult = result;",
+            "    return result;",
             "  }",
             "",
             "  const pred = ready.pred;",
@@ -496,37 +555,59 @@
             "      (c) => domNorm.includes(norm(c.path.join(''))) || norm(c.rawPath).includes(domNorm)",
             "    );",
             "  }",
+            "  const candidates = pred.candidates.map((c) => ({",
+            "    leafId: c.leafId,",
+            "    path: c.path.slice(),",
+            "    pathText: c.pathText,",
+            "    rawPath: c.rawPath,",
+            "  }));",
+            "  const selectCategoryLimit =",
+            "    typeof pred.data.select_category_limit === 'string' ? pred.data.select_category_limit : '';",
+            "  const recommendRecordId =",
+            "    typeof pred.data.category_recommend_record_id === 'string'",
+            "      ? pred.data.category_recommend_record_id",
+            "      : '';",
+            "",
             "  if (!hit) {",
-            "    throw new Error(",
-            "      '页面已选类目「' +",
+            "    const result = {",
+            "      ok: false,",
+            "      reason: 'category_mismatch',",
+            "      message:",
+            "        '页面已选类目「' +",
             "        dom +",
             "        '」与抖店推荐候选不一致：' +",
-            "        pred.candidates.map((c) => c.pathText).join('；')",
-            "    );",
+            "        pred.candidates.map((c) => c.pathText).join('；'),",
+            "      leafId: 0,",
+            "      path: [],",
+            "      pathText: '',",
+            "      domPath: dom,",
+            "      title,",
+            "      candidates,",
+            "      selectCategoryLimit,",
+            "      recommendRecordId,",
+            "      source: '/product/tproduct/predictCategoryN',",
+            "    };",
+            "    window.__bcpCategoryResult = result;",
+            "    return result;",
             "  }",
             "",
-            "  const input = document.querySelector('#pg-title-input');",
-            "  return {",
+            "  const result = {",
             "    ok: true,",
+            "    reason: 'category_resolved',",
+            "    message: '抖店自动推荐类目已解析',",
             "    leafId: hit.leafId,",
             "    path: hit.path.slice(),",
             "    pathText: hit.pathText,",
             "    domPath: dom,",
-            "    title: (input && input.value) || '',",
-            "    candidates: pred.candidates.map((c) => ({",
-            "      leafId: c.leafId,",
-            "      path: c.path.slice(),",
-            "      pathText: c.pathText,",
-            "      rawPath: c.rawPath,",
-            "    })),",
-            "    selectCategoryLimit:",
-            "      typeof pred.data.select_category_limit === 'string' ? pred.data.select_category_limit : null,",
-            "    recommendRecordId:",
-            "      typeof pred.data.category_recommend_record_id === 'string'",
-            "        ? pred.data.category_recommend_record_id",
-            "        : null,",
+            "    title,",
+            "    candidates,",
+            "    selectCategoryLimit,",
+            "    recommendRecordId,",
             "    source: '/product/tproduct/predictCategoryN',",
+            "    category: { kind: 'fixed', leafId: hit.leafId },",
             "  };",
+            "  window.__bcpCategoryResult = result;",
+            "  return result;",
             "})()"
           ]
         }
@@ -535,14 +616,8 @@
         "evalCheck": {
           "code": [
             "(() => {",
-            "  const okNet = (window.__bcpCatNet || []).some(",
-            "    (e) => e && e.st === 200 && /\\/product\\/tproduct\\/predictCategoryN$/.test(String(e.u || ''))",
-            "  );",
-            "  const vis = bcpDom.visible;",
-            "  const okDom = [...document.querySelectorAll('[class*=itemSelected]')]",
-            "    .filter(vis)",
-            "    .some((e) => String(e.innerText || '').includes('>'));",
-            "  return okNet && okDom;",
+            "  const r = window.__bcpCategoryResult;",
+            "  return !!r && typeof r.ok === 'boolean' && typeof r.reason === 'string';",
             "})()"
           ]
         }
@@ -573,25 +648,38 @@
             "if (!entry) throw new Error('missing category resolution result');",
             "const wrapped = entry.value;",
             "const value = wrapped && typeof wrapped === 'object' && 'value' in wrapped ? wrapped.value : wrapped;",
-            "if (!value || typeof value !== 'object' || value.ok !== true) {",
+            "if (!value || typeof value !== 'object' || typeof value.ok !== 'boolean') {",
             "  throw new Error('invalid category resolution result');",
             "}",
-            "const leafId = Number(value.leafId);",
-            "if (!Number.isInteger(leafId) || leafId <= 0) throw new Error('invalid category leafId');",
-            "if (",
-            "  !Array.isArray(value.path) ||",
-            "  !value.path.length ||",
-            "  value.path.some((part) => typeof part !== 'string' || !part.trim())",
-            ") {",
-            "  throw new Error('invalid category path');",
-            "}",
-            "if (typeof value.pathText !== 'string' || !value.pathText.trim()) {",
-            "  throw new Error('invalid category pathText');",
+            "const ok = value.ok === true;",
+            "const reason = typeof value.reason === 'string' && value.reason.trim() ? value.reason.trim() : (ok ? 'category_resolved' : 'invalid_result');",
+            "const message = typeof value.message === 'string' ? value.message : '';",
+            "const rawLeaf = Number(value.leafId || 0);",
+            "let leafId = 0;",
+            "let path = [];",
+            "let pathText = '';",
+            "if (ok) {",
+            "  if (!Number.isInteger(rawLeaf) || rawLeaf <= 0) throw new Error('invalid category leafId');",
+            "  if (",
+            "    !Array.isArray(value.path) ||",
+            "    !value.path.length ||",
+            "    value.path.some((part) => typeof part !== 'string' || !part.trim())",
+            "  ) {",
+            "    throw new Error('invalid category path');",
+            "  }",
+            "  if (typeof value.pathText !== 'string' || !value.pathText.trim()) {",
+            "    throw new Error('invalid category pathText');",
+            "  }",
+            "  leafId = rawLeaf;",
+            "  path = value.path.map(String);",
+            "  pathText = value.pathText.trim();",
+            "} else if (rawLeaf !== 0 || !reason) {",
+            "  throw new Error('invalid category failure result');",
             "}",
             "if (typeof value.title !== 'string') throw new Error('invalid title');",
             "const candidates = Array.isArray(value.candidates)",
             "  ? value.candidates",
-            "      .filter((c) => c && Number.isInteger(Number(c.leafId)) && Array.isArray(c.path))",
+            "      .filter((c) => c && Number.isInteger(Number(c.leafId)) && Number(c.leafId) > 0 && Array.isArray(c.path))",
             "      .map((c) => ({",
             "        leafId: Number(c.leafId),",
             "        path: c.path.map(String),",
@@ -599,18 +687,22 @@
             "        rawPath: String(c.rawPath || ''),",
             "      }))",
             "  : [];",
-            "return {",
-            "  ok: true,",
+            "const out = {",
+            "  ok,",
+            "  reason,",
+            "  message,",
             "  leafId,",
-            "  path: value.path.map(String),",
-            "  pathText: value.pathText.trim(),",
-            "  domPath: typeof value.domPath === 'string' ? value.domPath : value.pathText.trim(),",
+            "  path,",
+            "  pathText,",
+            "  domPath: typeof value.domPath === 'string' ? value.domPath : '',",
             "  title: value.title,",
             "  candidates,",
-            "  selectCategoryLimit: typeof value.selectCategoryLimit === 'string' ? value.selectCategoryLimit : null,",
-            "  recommendRecordId: typeof value.recommendRecordId === 'string' ? value.recommendRecordId : null,",
+            "  selectCategoryLimit: typeof value.selectCategoryLimit === 'string' ? value.selectCategoryLimit : '',",
+            "  recommendRecordId: typeof value.recommendRecordId === 'string' ? value.recommendRecordId : '',",
             "  source: '/product/tproduct/predictCategoryN',",
-            "};"
+            "};",
+            "if (ok) out.category = { kind: 'fixed', leafId };",
+            "return out;"
           ]
         }
       },
@@ -641,6 +733,8 @@
     "additionalProperties": false,
     "required": [
       "ok",
+      "reason",
+      "message",
       "leafId",
       "path",
       "pathText",
@@ -655,25 +749,28 @@
       "ok": {
         "type": "boolean"
       },
+      "reason": {
+        "type": "string",
+        "minLength": 1
+      },
+      "message": {
+        "type": "string"
+      },
       "leafId": {
         "type": "integer",
-        "minimum": 1
+        "minimum": 0
       },
       "path": {
         "type": "array",
         "items": {
-          "type": "string",
-          "minLength": 1
-        },
-        "minItems": 1
+          "type": "string"
+        }
       },
       "pathText": {
-        "type": "string",
-        "minLength": 1
+        "type": "string"
       },
       "domPath": {
-        "type": "string",
-        "minLength": 1
+        "type": "string"
       },
       "title": {
         "type": "string"
@@ -710,19 +807,33 @@
         }
       },
       "selectCategoryLimit": {
-        "type": [
-          "string",
-          "null"
-        ]
+        "type": "string"
       },
       "recommendRecordId": {
-        "type": [
-          "string",
-          "null"
-        ]
+        "type": "string"
       },
       "source": {
         "type": "string"
+      },
+      "category": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "leafId"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "fixed"
+            ]
+          },
+          "leafId": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
       }
     }
   }

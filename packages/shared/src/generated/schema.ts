@@ -935,6 +935,8 @@ export const BOOK_OUTPUT_SCHEMAS = {
     "additionalProperties": false,
     "required": [
       "ok",
+      "reason",
+      "message",
       "leafId",
       "path",
       "pathText",
@@ -949,25 +951,28 @@ export const BOOK_OUTPUT_SCHEMAS = {
       "ok": {
         "type": "boolean"
       },
+      "reason": {
+        "type": "string",
+        "minLength": 1
+      },
+      "message": {
+        "type": "string"
+      },
       "leafId": {
         "type": "integer",
-        "minimum": 1
+        "minimum": 0
       },
       "path": {
         "type": "array",
         "items": {
-          "type": "string",
-          "minLength": 1
-        },
-        "minItems": 1
+          "type": "string"
+        }
       },
       "pathText": {
-        "type": "string",
-        "minLength": 1
+        "type": "string"
       },
       "domPath": {
-        "type": "string",
-        "minLength": 1
+        "type": "string"
       },
       "title": {
         "type": "string"
@@ -1004,19 +1009,33 @@ export const BOOK_OUTPUT_SCHEMAS = {
         }
       },
       "selectCategoryLimit": {
-        "type": [
-          "string",
-          "null"
-        ]
+        "type": "string"
       },
       "recommendRecordId": {
-        "type": [
-          "string",
-          "null"
-        ]
+        "type": "string"
       },
       "source": {
         "type": "string"
+      },
+      "category": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "leafId"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "fixed"
+            ]
+          },
+          "leafId": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
       }
     }
   } as ParamSchemaFragment | null,
