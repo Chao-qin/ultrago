@@ -893,7 +893,8 @@ export class FlowsService {
       if (!action || !actions.some((candidate) => candidate.id === action)) {
         throw new BadRequestException(`action 必须是以下之一：${actions.map((candidate) => candidate.id).join(", ")}`);
       }
-      const document = Object.prototype.hasOwnProperty.call(input, "document") ? input.document : envelope.document;
+      const hasDocument = Object.prototype.hasOwnProperty.call(input, "document") && input.document !== undefined;
+      const document = hasDocument ? input.document : envelope.document;
       const edits = computeReviewEdits(envelope.document, document);
       const locked = firstImmutableViolation(edits, config.immutablePaths);
       if (locked) throw new BadRequestException(`字段 ${locked} 不可修改（immutablePaths 保护）`);
