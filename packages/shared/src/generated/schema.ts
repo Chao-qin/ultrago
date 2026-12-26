@@ -497,6 +497,31 @@ export const BOOK_PARAM_SCHEMAS = {
       }
     }
   ] as BookParamSchema[],
+  "doudian-resolve-category": [
+    {
+      "name": "title",
+      "required": true,
+      "description": "商品标题，用于触发抖店自动类目匹配；可直接传 1688 采集结果的 title。",
+      "schema": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    {
+      "name": "mainImages",
+      "required": true,
+      "description": "主图 URL 数组，至少 1 张、最多 5 张；可直接传 1688 采集结果的 mainImages。抖店需要标题 + 主图才会触发自动类目推荐。",
+      "schema": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 5,
+        "items": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  ] as BookParamSchema[],
   "doudian-shopprofile": [] as BookParamSchema[],
 } satisfies Record<BookName, BookParamSchema[]>;
 
@@ -902,6 +927,96 @@ export const BOOK_OUTPUT_SCHEMAS = {
           "null"
         ],
         "description": "productUrl 的来源：record=取自行数据；anchor=取自行内锚点；null=没取到"
+      }
+    }
+  } as ParamSchemaFragment | null,
+  "doudian-resolve-category": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "ok",
+      "leafId",
+      "path",
+      "pathText",
+      "domPath",
+      "title",
+      "candidates",
+      "selectCategoryLimit",
+      "recommendRecordId",
+      "source"
+    ],
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "leafId": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "path": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1
+        },
+        "minItems": 1
+      },
+      "pathText": {
+        "type": "string",
+        "minLength": 1
+      },
+      "domPath": {
+        "type": "string",
+        "minLength": 1
+      },
+      "title": {
+        "type": "string"
+      },
+      "candidates": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "leafId",
+            "path",
+            "pathText",
+            "rawPath"
+          ],
+          "properties": {
+            "leafId": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "path": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "pathText": {
+              "type": "string"
+            },
+            "rawPath": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "selectCategoryLimit": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "recommendRecordId": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "source": {
+        "type": "string"
       }
     }
   } as ParamSchemaFragment | null,
