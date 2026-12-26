@@ -25,9 +25,13 @@ export interface ResolvedUploadSource {
   bytes: number;
 }
 
-/** Test seams for name resolution and the address policy; production uses the
- *  system resolver and refuses every non-public address. */
-export type UploadSourceDeps = PublicFetchDeps;
+/** Test seams for name resolution, the address policy, the HTTP fetch and
+ *  retry sleep; production uses the system resolver, `fetchPublicUrl` and a
+ *  real timer. */
+export type UploadSourceDeps = PublicFetchDeps & {
+  fetchPublicUrl?: typeof fetchPublicUrl;
+  sleep?: (ms: number) => Promise<void>;
+};
 
 export async function resolveUploadSources(sources: UploadSource[], deps: UploadSourceDeps = {}): Promise<ResolvedUploadSource[]> {
   return Promise.all(sources.map((source) => resolveUploadSource(source, deps)));
@@ -81,41 +85,133 @@ export async function resolveUploadSource(source: UploadSource, deps: UploadSour
 
 const DOWNLOAD_ATTEMPTS = 3;
 const DOWNLOAD_TIMEOUT_MS = 15000;
-const RETRYABLE_STATUS = new Set([408, 429, 500, 502, 503, 504]);
+const RETRY_BASE_DELAY_MS = 300;
 
-async function downloadUpload(url: string, deps: PublicFetchDeps): Promise<PublicFetchResponse> {
-  for (let attempt = 1; attempt <= DOWNLOAD_ATTEMPTS; attempt++) {
-    let retryable = false;
-    try {
-      const res = await fetchPublicUrl(
-        url,
-        // A same-origin Referer on every hop, so hotlink checks pass on the host that serves the file.
-        { headers: (hop) => ({ Referer: hop.origin + '/', 'User-Agent': UPLOAD_UA }), timeoutMs: DOWNLOAD_TIMEOUT_MS, maxBytes: UPLOAD_MAX_BYTES },
-        deps,
-      );
-      if (res.status < 200 || res.status >= 300) {
-        retryable = RETRYABLE_STATUS.has(res.status);
-        throw new Error(`HTTP ${res.status}${res.url !== url ? ` (redirected to ${res.url})` : ''}`);
+function isRetryableStatus(status: number): boolean {
+  return status === 408 || status === 425 || status === 429 || (status >= 500 && status < 600);
+}
+
+function isFallbackStatus(status: number): boolean {
+  return status === 403 || status === 404 || isRetryableStatus(status);
+}
+const JSDELIVR_MIRROR_HOSTS = [
+  "cdn.jsdelivr.net",
+  "fastly.jsdelivr.net",
+  "gcore.jsdelivr.net",
+  "testingcf.jsdelivr.net",
+];
+
+/** Image-bed URLs point at a jsDelivr CDN over a GitHub repo. jsDelivr's
+ *  50 MB package guard is intermittent across PoPs/caches, so retrying the
+ *  same hostname is not enough: derive the same file on raw.githubusercontent.com
+ *  and the other jsDelivr mirrors as fallbacks. Non-image-bed URLs stay as-is. */
+export function uploadUrlCandidates(url: string): string[] {
+  const candidates: string[] = [];
+  const add = (candidate: string) => {
+    if (!candidates.includes(candidate)) candidates.push(candidate);
+  };
+  add(url);
+
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return candidates;
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (!host.endsWith(".jsdelivr.net")) return candidates;
+  const match = /^\/gh\/([^/]+)\/([^/@]+)@([^/]+)\/(.+)$/.exec(parsed.pathname);
+  if (!match) return candidates;
+  const [, owner, repo, ref, rest] = match;
+  if (!owner || !repo || !ref || !rest) return candidates;
+
+  // raw.githubusercontent.com does not have jsDelivr's 50 MB package limit.
+  // It can be briefly unavailable right after a push, so the mirrors remain
+  // useful fallbacks when its retry budget is exhausted.
+  add(`https://raw.githubusercontent.com/${owner}/${repo}/${ref}/${rest}`);
+  for (const mirrorHost of JSDELIVR_MIRROR_HOSTS) {
+    add(`https://${mirrorHost}/gh/${owner}/${repo}@${ref}/${rest}`);
+  }
+  return candidates;
+}
+
+type DownloadAttempt =
+  | { kind: "ok"; res: PublicFetchResponse }
+  | { kind: "retry"; error: unknown }
+  | { kind: "next"; error: unknown }
+  | { kind: "fatal"; error: unknown };
+
+async function fetchUploadCandidate(
+  candidate: string,
+  deps: UploadSourceDeps,
+  fetchImpl: typeof fetchPublicUrl,
+): Promise<DownloadAttempt> {
+  try {
+    const res = await fetchImpl(
+      candidate,
+      // A same-origin Referer on every hop, so hotlink checks pass on the host that serves the file.
+      { headers: (hop) => ({ Referer: hop.origin + '/', 'User-Agent': UPLOAD_UA }), timeoutMs: DOWNLOAD_TIMEOUT_MS, maxBytes: UPLOAD_MAX_BYTES },
+      deps,
+    );
+    if (res.status >= 200 && res.status < 300) return { kind: "ok", res };
+    const error = new Error(`HTTP ${res.status}${res.url !== candidate ? ` (redirected to ${res.url})` : ''}`);
+    if (isRetryableStatus(res.status)) return { kind: "retry", error };
+    if (isFallbackStatus(res.status)) return { kind: "next", error };
+    return { kind: "fatal", error };
+  } catch (error) {
+    // A refused address never gets a connection and is the same on every attempt.
+    if (error instanceof PublicUrlRefused) throw error;
+    const cause = error instanceof Error ? error.cause : undefined;
+    const code = error && typeof error === 'object' && 'code' in error ? String(error.code)
+      : cause && typeof cause === 'object' && 'code' in cause ? String(cause.code) : '';
+    const transient = (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')) ||
+      /^(ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|EPIPE|ECONNABORTED)$/.test(code);
+    return transient ? { kind: "retry", error } : { kind: "next", error };
+  }
+}
+
+function downloadFailure(url: string, attempts: number, candidateCount: number, error: unknown): Error {
+  const cause = error instanceof Error ? error.cause : undefined;
+  const code = error && typeof error === 'object' && 'code' in error ? String(error.code)
+    : cause && typeof cause === 'object' && 'code' in cause ? String(cause.code) : '';
+  const message = error instanceof Error ? error.message : String(error);
+  const detail = cause instanceof Error ? cause.message : cause ? String(cause) : '';
+  const scope = candidateCount > 1
+    ? ` after ${attempts} attempt(s) across ${candidateCount} URL(s)`
+    : ` after ${attempts} attempt(s)`;
+  return new Error(
+    `download ${url} failed${scope}: ${message}${code ? ` [${code}]` : ''}${detail ? `; ${detail}` : ''}. Backend download; browser focus does not affect this request.`,
+    { cause: error },
+  );
+}
+
+async function downloadUpload(url: string, deps: UploadSourceDeps): Promise<PublicFetchResponse> {
+  const candidates = uploadUrlCandidates(url);
+  const fetchImpl = deps.fetchPublicUrl ?? fetchPublicUrl;
+  const sleep = deps.sleep ?? delay;
+  let totalAttempts = 0;
+  let lastError: unknown;
+
+  for (let candidateIndex = 0; candidateIndex < candidates.length; candidateIndex++) {
+    const candidate = candidates[candidateIndex]!;
+    for (let attempt = 1; attempt <= DOWNLOAD_ATTEMPTS; attempt++) {
+      totalAttempts++;
+      const outcome = await fetchUploadCandidate(candidate, deps, fetchImpl);
+      if (outcome.kind === "ok") return outcome.res;
+      lastError = outcome.error;
+      if (outcome.kind === "fatal") {
+        throw downloadFailure(url, totalAttempts, candidateIndex + 1, lastError);
       }
-      return res;
-    } catch (error) {
-      // A refused address or an oversized file is the same on every attempt.
-      if (error instanceof PublicUrlRefused) throw error;
-      const cause = error instanceof Error ? error.cause : undefined;
-      const code = error && typeof error === 'object' && 'code' in error ? String(error.code)
-        : cause && typeof cause === 'object' && 'code' in cause ? String(cause.code) : '';
-      const transient = retryable || (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')) ||
-        /^(ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|EPIPE|ECONNABORTED)$/.test(code);
-      if (!transient || attempt === DOWNLOAD_ATTEMPTS) {
-        const message = error instanceof Error ? error.message : String(error);
-        const detail = cause instanceof Error ? cause.message : cause ? String(cause) : '';
-        throw new Error(`download ${url} failed after ${attempt} attempt(s): ${message}${code ? ` [${code}]` : ''}${detail ? `; ${detail}` : ''}. Backend download; browser focus does not affect this request.`, { cause: error });
+      if (outcome.kind === "next") break; // 403/404 is final for this URL; try the next candidate
+      if (attempt < DOWNLOAD_ATTEMPTS) {
+        // 只重试下载，文件成功读取后才交给页面，重试不会重复上传。
+        await sleep(RETRY_BASE_DELAY_MS * 2 ** (attempt - 1));
+        continue;
       }
-      // 只重试下载，文件成功读取后才交给页面，重试不会重复上传。
-      await delay(300 * attempt);
+      // This URL's retry budget is spent; fall through to the next candidate.
     }
   }
-  throw new Error(`download ${url}: retry budget exhausted`);
+  throw downloadFailure(url, totalAttempts, candidates.length, lastError ?? new Error("no URL candidates"));
 }
 
 function guessMime(pathOrUrl: string): string {

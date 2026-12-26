@@ -2243,6 +2243,154 @@ class TestImageBedUpload(unittest.TestCase):
         self.assertEqual(canonical["specs"][0]["values"][0]["imageUrl"], "https://cdn.example/red.jpg")
         self.assertNotIn("imageUrl", canonical["specs"][1]["values"][0])
 
+    def test_相同图片使用内容哈希文件名并覆盖上传(self):
+        from urllib.parse import parse_qs, urlparse
+        canonical = {
+            "images": {
+                "main": [{"url": "https://source.example/a.jpg", "sourceUrl": "https://source.example/a.jpg"}],
+                "detail": [{"url": "https://source.example/b.png", "sourceUrl": "https://source.example/b.png"}],
+            },
+        }
+        jpeg = b"\xff\xd8\xff\xe0same-bytes"
+        assets = {"/images/main/0": jpeg, "/images/detail/0": jpeg}
+        calls = []
+
+        class Response:
+            def __enter__(self): return self
+            def __exit__(self, *_): return False
+            def read(self): return json.dumps({"cdn_url": "https://cdn.example/same.jpg"}).encode()
+
+        def fake_urlopen(request, timeout=None):
+            calls.append(request)
+            return Response()
+
+        with patch("scripts.build_doudian_product.urlopen", side_effect=fake_urlopen):
+            upload_canonical_images(canonical, assets, "http://console.test")
+
+        self.assertEqual(len(calls), 2)
+        query0 = parse_qs(urlparse(calls[0].full_url).query)
+        query1 = parse_qs(urlparse(calls[1].full_url).query)
+        self.assertRegex(query0["remoteName"][0], r"^img-[0-9a-f]{32}\.jpg$")
+        self.assertEqual(query0["remoteName"], query1["remoteName"])
+        self.assertEqual(query0["overwrite"], ["true"])
+        self.assertEqual(query1["overwrite"], ["true"])
+
+    def test_上传遇到_503_会指数退避重试(self):
+        from urllib.error import HTTPError
+        canonical = {
+            "images": {
+                "main": [{"url": "https://source.example/main.jpg", "sourceUrl": "https://source.example/main.jpg"}],
+                "detail": [],
+            },
+        }
+        assets = {"/images/main/0": b"main"}
+        calls = []
+        sleeps = []
+
+        class Response:
+            def __enter__(self): return self
+            def __exit__(self, *_): return False
+            def read(self): return json.dumps({"cdn_url": "https://cdn.example/upload.jpg"}).encode()
+
+        def fake_urlopen(request, timeout=None):
+            calls.append(request)
+            if len(calls) <= 2:
+                raise HTTPError(request.full_url, 503, "unavailable", hdrs=None, fp=None)
+            return Response()
+
+        with patch("scripts.build_doudian_product.urlopen", side_effect=fake_urlopen), \
+             patch("scripts.build_doudian_product.time.sleep", side_effect=sleeps.append):
+            upload_canonical_images(canonical, assets, "http://console.test")
+
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(sleeps, [0.4, 0.8])
+        self.assertEqual(canonical["images"]["main"][0]["url"], "https://cdn.example/upload.jpg")
+
+    def test_上传遇到网关_520_会重试(self):
+        from urllib.error import HTTPError
+        canonical = {
+            "images": {
+                "main": [{"url": "https://source.example/main.jpg", "sourceUrl": "https://source.example/main.jpg"}],
+                "detail": [],
+            },
+        }
+        assets = {"/images/main/0": b"main"}
+        calls = []
+
+        class Response:
+            def __enter__(self): return self
+            def __exit__(self, *_): return False
+            def read(self): return json.dumps({"cdn_url": "https://cdn.example/upload.jpg"}).encode()
+
+        def fake_urlopen(request, timeout=None):
+            calls.append(request)
+            if len(calls) == 1:
+                raise HTTPError(request.full_url, 520, "gateway", hdrs=None, fp=None)
+            return Response()
+
+        with patch("scripts.build_doudian_product.urlopen", side_effect=fake_urlopen), \
+             patch("scripts.build_doudian_product.time.sleep"):
+            upload_canonical_images(canonical, assets, "http://console.test")
+
+        self.assertEqual(len(calls), 2)
+
+    def test_上传_2xx_返回业务瞬时错误会重试(self):
+        canonical = {
+            "images": {
+                "main": [{"url": "https://source.example/main.jpg", "sourceUrl": "https://source.example/main.jpg"}],
+                "detail": [],
+            },
+        }
+        assets = {"/images/main/0": b"main"}
+        calls = []
+        sleeps = []
+        responses = [
+            {"success": False, "error_code": "NETWORK_ERROR", "error": "网络错误: socket hang up"},
+            {"success": True, "cdn_url": "https://cdn.example/upload.jpg"},
+        ]
+
+        class Response:
+            def __init__(self, body): self.body = body
+            def __enter__(self): return self
+            def __exit__(self, *_): return False
+            def read(self): return json.dumps(self.body).encode()
+
+        def fake_urlopen(request, timeout=None):
+            calls.append(request)
+            return Response(responses[len(calls) - 1])
+
+        with patch("scripts.build_doudian_product.urlopen", side_effect=fake_urlopen), \
+             patch("scripts.build_doudian_product.time.sleep", side_effect=sleeps.append):
+            upload_canonical_images(canonical, assets, "http://console.test")
+
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(sleeps, [0.4])
+        self.assertEqual(canonical["images"]["main"][0]["url"], "https://cdn.example/upload.jpg")
+
+    def test_上传遇到不可重试的_400_不重试(self):
+        from urllib.error import HTTPError
+        canonical = {
+            "images": {
+                "main": [{"url": "https://source.example/main.jpg", "sourceUrl": "https://source.example/main.jpg"}],
+                "detail": [],
+            },
+        }
+        assets = {"/images/main/0": b"main"}
+        calls = []
+        sleeps = []
+
+        def fake_urlopen(request, timeout=None):
+            calls.append(request)
+            raise HTTPError(request.full_url, 400, "bad request", hdrs=None, fp=None)
+
+        with patch("scripts.build_doudian_product.urlopen", side_effect=fake_urlopen), \
+             patch("scripts.build_doudian_product.time.sleep", side_effect=sleeps.append):
+            with self.assertRaisesRegex(RuntimeError, "图床上传失败"):
+                upload_canonical_images(canonical, assets, "http://console.test")
+
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(sleeps, [])
+
 
 if __name__ == "__main__":
     unittest.main()

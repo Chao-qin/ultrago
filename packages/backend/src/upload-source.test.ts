@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { resolveUploadSource, resolveUploadSources, type UploadSourceDeps } from "./upload-source.js";
+import { resolveUploadSource, resolveUploadSources, uploadUrlCandidates, type UploadSourceDeps } from "./upload-source.js";
 import { isSpecialPurposeAddress } from "./public-fetch.js";
 
 /** A real HTTP server on loopback, reached through a public-looking name. */
@@ -125,4 +125,105 @@ test("URL download does not retry a refused address", async () => {
     await assert.rejects(resolveUploadSource({ url: `${origin}/a.png` }, LOCAL), /internal\.test resolves to 10\.0\.0\.5/);
     assert.equal(attempts, 1, "a refusal is the same on every attempt");
   });
+});
+
+test("jsDelivr image-bed URLs derive raw and mirror fallbacks", () => {
+  const primary = "https://cdn.jsdelivr.net/gh/Chao-qin/image-bed@main/images/products/a.jpg";
+  const urls = uploadUrlCandidates(primary);
+  assert.equal(urls[0], primary);
+  assert.equal(urls[1], "https://raw.githubusercontent.com/Chao-qin/image-bed/main/images/products/a.jpg");
+  assert.ok(urls.includes("https://fastly.jsdelivr.net/gh/Chao-qin/image-bed@main/images/products/a.jpg"));
+  assert.ok(urls.includes("https://testingcf.jsdelivr.net/gh/Chao-qin/image-bed@main/images/products/a.jpg"));
+  assert.equal(new Set(urls).size, urls.length);
+  assert.deepEqual(uploadUrlCandidates("https://example.com/a.jpg"), ["https://example.com/a.jpg"]);
+});
+
+test("URL download falls back to raw GitHub when jsDelivr answers 403", async () => {
+  const primary = "https://cdn.jsdelivr.net/gh/Chao-qin/image-bed@main/images/products/a.jpg";
+  const calls: string[] = [];
+  const deps: UploadSourceDeps = {
+    fetchPublicUrl: async (rawUrl) => {
+      calls.push(rawUrl);
+      if (rawUrl === primary) {
+        return { status: 403, headers: {}, url: rawUrl, body: Buffer.from("Package size exceeded the configured limit of 50 MB.") };
+      }
+      return { status: 200, headers: { "content-type": "image/jpeg" }, url: rawUrl, body: Buffer.from("image-data") };
+    },
+    sleep: async () => {},
+  };
+
+  const result = await resolveUploadSource({ url: primary }, deps);
+  assert.equal(Buffer.from(result.dataBase64, "base64").toString(), "image-data");
+  assert.deepEqual(calls, [primary, "https://raw.githubusercontent.com/Chao-qin/image-bed/main/images/products/a.jpg"]);
+});
+
+test("URL download retries transient failures with exponential backoff", async () => {
+  const url = "https://cdn.jsdelivr.net/gh/Chao-qin/image-bed@main/images/products/a.jpg";
+  const calls: string[] = [];
+  const sleeps: number[] = [];
+  const deps: UploadSourceDeps = {
+    fetchPublicUrl: async (rawUrl) => {
+      calls.push(rawUrl);
+      if (calls.length < 3) return { status: 503, headers: {}, url: rawUrl, body: Buffer.alloc(0) };
+      return { status: 200, headers: { "content-type": "image/jpeg" }, url: rawUrl, body: Buffer.from("image-data") };
+    },
+    sleep: async (ms) => { sleeps.push(ms); },
+  };
+
+  const result = await resolveUploadSource({ url }, deps);
+  assert.equal(Buffer.from(result.dataBase64, "base64").toString(), "image-data");
+  assert.equal(calls.length, 3);
+  assert.deepEqual(sleeps, [300, 600]);
+});
+
+test("URL download retries non-enumerated gateway 5xx statuses", async () => {
+  const url = "https://cdn.jsdelivr.net/gh/Chao-qin/image-bed@main/images/products/a.jpg";
+  const calls: string[] = [];
+  const sleeps: number[] = [];
+  const deps: UploadSourceDeps = {
+    fetchPublicUrl: async (rawUrl) => {
+      calls.push(rawUrl);
+      if (calls.length === 1) return { status: 522, headers: {}, url: rawUrl, body: Buffer.alloc(0) };
+      return { status: 200, headers: { "content-type": "image/jpeg" }, url: rawUrl, body: Buffer.from("image-data") };
+    },
+    sleep: async (ms) => { sleeps.push(ms); },
+  };
+
+  const result = await resolveUploadSource({ url }, deps);
+  assert.equal(Buffer.from(result.dataBase64, "base64").toString(), "image-data");
+  assert.equal(calls.length, 2);
+  assert.deepEqual(sleeps, [300]);
+});
+
+test("URL download stops immediately on a non-retryable status and reports tried URLs", async () => {
+  const primary = "https://cdn.jsdelivr.net/gh/Chao-qin/image-bed@main/images/products/a.jpg";
+  const calls: string[] = [];
+  const deps: UploadSourceDeps = {
+    fetchPublicUrl: async (rawUrl) => {
+      calls.push(rawUrl);
+      return { status: 400, headers: {}, url: rawUrl, body: Buffer.alloc(0) };
+    },
+    sleep: async () => { throw new Error("must not sleep"); },
+  };
+
+  await assert.rejects(resolveUploadSource({ url: primary }, deps), /failed after 1 attempt\(s\):.*HTTP 400/s);
+  assert.deepEqual(calls, [primary]);
+});
+
+test("URL download moves to the next candidate after exhausting a URL's retries", async () => {
+  const primary = "https://cdn.jsdelivr.net/gh/Chao-qin/image-bed@main/images/products/a.jpg";
+  const raw = "https://raw.githubusercontent.com/Chao-qin/image-bed/main/images/products/a.jpg";
+  const calls: string[] = [];
+  const deps: UploadSourceDeps = {
+    fetchPublicUrl: async (rawUrl) => {
+      calls.push(rawUrl);
+      if (rawUrl === primary) return { status: 503, headers: {}, url: rawUrl, body: Buffer.alloc(0) };
+      return { status: 200, headers: { "content-type": "image/jpeg" }, url: rawUrl, body: Buffer.from("image-data") };
+    },
+    sleep: async () => {},
+  };
+
+  const result = await resolveUploadSource({ url: primary }, deps);
+  assert.equal(Buffer.from(result.dataBase64, "base64").toString(), "image-data");
+  assert.deepEqual(calls, [primary, primary, primary, raw]);
 });
