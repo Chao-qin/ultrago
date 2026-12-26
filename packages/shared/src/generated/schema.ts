@@ -454,7 +454,7 @@ export const BOOK_PARAM_SCHEMAS = {
     {
       "name": "mode",
       "required": true,
-      "description": "auto 按预处理发布条件选择发布或草稿；draft 保存草稿；publish 请求发布。填写检查有错误时保存草稿。",
+      "description": "draft 保存草稿；publish 请求发布；auto 仅兼容直接调用 book：按 publication 解析发布或草稿。流程路径由 revalidate 传入显式 mode；填写检查有错误时保存草稿。",
       "schema": {
         "type": "string",
         "enum": [
@@ -467,7 +467,7 @@ export const BOOK_PARAM_SCHEMAS = {
     {
       "name": "publication",
       "required": false,
-      "description": "预处理发布条件；auto 模式必须具备可存草稿条件。",
+      "description": "预处理发布条件；仅兼容 auto 模式使用（流程路径由 revalidate 解析落点），auto 时必须具备可存草稿条件。",
       "default": {
         "canPublish": false,
         "canDraft": false,
@@ -510,20 +510,19 @@ export const BOOK_PARAM_SCHEMAS = {
     {
       "name": "mode",
       "required": true,
-      "description": "auto 按预处理发布条件选择发布或草稿；draft 保存草稿；publish 请求发布。填写检查有错误时保存草稿。",
+      "description": "预检不保存不发布，只接受 draft 或 publish（流程传 draft，不计算发布条件）；填写检查错误照常返回。",
       "schema": {
         "type": "string",
         "enum": [
           "draft",
-          "publish",
-          "auto"
+          "publish"
         ]
       }
     },
     {
       "name": "publication",
       "required": false,
-      "description": "预处理发布条件；auto 模式必须具备可存草稿条件。",
+      "description": "预处理发布条件；预检不计算发布落点，只透传 missingRequired 供审阅参考。",
       "default": {
         "canPublish": false,
         "canDraft": false,

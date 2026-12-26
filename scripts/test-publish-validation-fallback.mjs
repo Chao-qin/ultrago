@@ -4,11 +4,20 @@ import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 
 const book = JSON.parse(readFileSync(new URL('../resource/playbooks/doudian-publish-canonical.json', import.meta.url), 'utf8'));
+const intentStep = book.steps.find((step) => step.goal?.startsWith('解析兼容发布落点'));
 const validation = book.steps.find((step) => step.action?.params?.code?.some((line) => line.includes(".find(b => (b.innerText || '').trim() === '填写检查')")));
 const submit = book.steps.find((step) => step.action?.params?.code?.some((line) => line.includes("const want = mode === 'publish'")));
 const receiptReload = book.steps.find((step) => step.goal?.startsWith('独立刷新回执页'));
 const receiptRead = book.steps.find((step) => step.goal?.startsWith('读回执页全文'));
 const receiptCollect = book.steps.find((step) => step.goal?.startsWith('将本次回执读数归集为商品发布产出'));
+
+test('publish-eligibility mode logic lives only in the compatibility intent step', () => {
+  assert.ok(intentStep, 'missing compatibility intent step');
+  const intentCode = intentStep.action.params.code.join('\n');
+  assert.match(intentCode, /publication\.canPublish/);
+  assert.doesNotMatch(validation.action.params.code.join('\n'), /publication|canPublish/);
+  assert.doesNotMatch(submit.action.params.code.join('\n'), /publication|canPublish/);
+});
 
 function harness(errors, requestedMode = 'publish', publication = { canPublish: false, canDraft: false, missingRequired: [] }) {
   const storage = new Map();
@@ -75,6 +84,9 @@ function harness(errors, requestedMode = 'publish', publication = { canPublish: 
 
 test('publish falls back to draft after platform validation errors and keeps error text', async () => {
   const h = harness(['适用年龄必填']);
+  const intent = await h.run(intentStep.action.params.code);
+  assert.equal(intent.intendedMode, 'publish');
+  assert.equal(intent.requestedMode, 'publish');
   const checked = await h.run(validation.action.params.code);
   assert.equal(checked.ok, true);
   assert.equal(checked.mode, 'draft');
@@ -91,6 +103,7 @@ test('publish falls back to draft after platform validation errors and keeps err
 test('complete fields publish; explicit draft remains draft', async () => {
   for (const mode of ['publish', 'draft']) {
     const h = harness([], mode);
+    await h.run(intentStep.action.params.code);
     assert.equal((await h.run(validation.action.params.code)).mode, mode);
     assert.equal(await h.run(validation.verify.evalCheck.code), true);
     assert.equal((await h.run(submit.action.params.code)).mode, mode);
@@ -98,9 +111,12 @@ test('complete fields publish; explicit draft remains draft', async () => {
   }
 });
 
-test('auto mode selects publish or draft inside the book from preprocessing eligibility', async () => {
+test('auto compatibility mode resolves publish or draft before the check step', async () => {
   for (const canPublish of [true, false]) {
     const h = harness([], 'auto', { canPublish, canDraft: true, missingRequired: canPublish ? [] : ['资质'] });
+    const intent = await h.run(intentStep.action.params.code);
+    assert.equal(intent.intendedMode, canPublish ? 'publish' : 'draft');
+    assert.equal(await h.run(intentStep.verify.evalCheck.code), true);
     const checked = await h.run(validation.action.params.code);
     assert.equal(checked.mode, canPublish ? 'publish' : 'draft');
     assert.equal(await h.run(validation.verify.evalCheck.code), true);
@@ -108,13 +124,20 @@ test('auto mode selects publish or draft inside the book from preprocessing elig
   }
 });
 
-test('auto mode cannot submit a blocked or malformed eligibility decision', async () => {
+test('auto compatibility mode cannot submit a blocked or malformed eligibility decision', async () => {
   for (const publication of [undefined, { canPublish: true, canDraft: false }, { canPublish: 'false', canDraft: true }]) {
     const h = harness([], 'auto', publication);
-    await assert.rejects(() => h.run(validation.action.params.code), /publication/i);
+    await assert.rejects(async () => h.run(intentStep.action.params.code), /publication/i);
     assert.equal((await h.run(submit.action.params.code)).ok, false);
     assert.deepEqual(h.clicks.filter((label) => label !== '填写检查'), []);
   }
+});
+
+test('check step rejects auto without an intent and preview rejects auto entirely', async () => {
+  const h = harness([], 'auto', { canPublish: true, canDraft: true, missingRequired: [] });
+  const checked = await h.run(validation.action.params.code);
+  assert.equal(checked.ok, false);
+  assert.match(checked.reason, /发布落点解析结果/);
 });
 
 test('submission requires a completed validation result', async () => {

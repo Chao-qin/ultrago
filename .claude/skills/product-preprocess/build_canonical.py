@@ -35,35 +35,24 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
-from preprocess import BRAND_RISK_KEYWORDS, check_brand_risk, load_json, save_json
+from preprocess import load_json, save_json
 from preprocess_config import apply_regex_rules, audit_config, normalize_config, resolve_stock, select_image_urls
 from execution_budget import announce_work
 from runtime_env import auth_headers, console_url
+# Re-exported for existing importers (validate_doudian_rules, build_doudian_product,
+# tests). The single rule definition lives in risk_checks so review revalidation
+# and the first preprocessing pass cannot drift.
+from risk_checks import (
+    doudian_char_len,
+    finding,
+    margin_below_floor_risk,
+    price_not_marked_up_risk,
+    title_content_risks,
+    title_truncated_risk,
+)
 
 CONSOLE_URL = console_url()
 CANONICAL_SCHEMA_NAME = "canonical-product"
-
-# Absolute superlatives banned by Article 9 of the PRC Advertising Law
-# (《广告法》第九条：不得使用"国家级""最高级""最佳"等用语).
-#
-# THIS IS A MINIMAL SEED SET, NOT A COMPLIANCE WORD LIST. It covers the terms
-# named in the statute plus their most common variants. Real platform review
-# uses lists running to hundreds of entries that also shift over time. Treat a
-# clean result here as "no obvious violation", never as "cleared for listing" —
-# extend SUPERLATIVE_TERMS from your own compliance source.
-SUPERLATIVE_TERMS = [
-    "国家级", "最高级", "最佳", "最好", "最优", "最强", "最大", "最小",
-    "最新", "最先进", "最低价", "最便宜", "最热", "最流行", "最受欢迎",
-    "第一品牌", "全国第一", "世界第一", "全球第一", "销量第一", "排名第一",
-    "独一无二", "绝无仅有", "史上最", "顶级", "极品", "无敌",
-    "百分百", "100%正品", "永久", "绝对",
-]
-
-CONTACT_PATTERNS = [
-    (re.compile(r"(?<!\d)1[3-9]\d{9}(?!\d)"), "疑似手机号"),
-    (re.compile(r"(微信|weixin|wechat|vx|薇信)\s*[:：]?\s*[a-zA-Z0-9_-]{5,}", re.I), "疑似微信号"),
-    (re.compile(r"(?<!\d)[1-9]\d{5,10}(?!\d)\s*(qq|QQ)"), "疑似 QQ 号"),
-]
 
 
 # --------------------------------------------------------------------------
@@ -129,16 +118,6 @@ def load_constraints(schema):
         raise SystemExit(2)
 
 
-def doudian_char_len(text):
-    """Doudian counts a CJK character as 2 and an ASCII character as 1.
-
-    `len()` is wrong here and wrong in the direction that hurts: a 40-character
-    Chinese title is 80 by Doudian's count and gets rejected, while our check
-    said 40 and waved it through.
-    """
-    return sum(2 if ord(c) > 0x7F else 1 for c in str(text or ""))
-
-
 # --------------------------------------------------------------------------
 # Findings
 # --------------------------------------------------------------------------
@@ -187,15 +166,6 @@ def sanitize_text(value) -> str:
     out = str(value or "")
     for pattern, repl, _ in _TEXT_RULES:
         out = pattern.sub(repl, out)
-    return out
-
-
-def finding(code, message, field=None, evidence=None):
-    out = {"code": code, "message": message}
-    if field:
-        out["field"] = field
-    if evidence:
-        out["evidence"] = evidence
     return out
 
 
@@ -581,12 +551,9 @@ def build_title(raw, limits, report, preprocess_config=None):
             kept.append(ch)
             used += w
         text = "".join(kept)
-        report.risks.append(finding(
-            "title_truncated",
-            f"标题按抖店口径为 {length} 字符，超出上限 {limits['title_max']}，已截断至 {used} 字符，建议人工改写",
-            "/title/text",
-            f"原标题: {source_title}",
-        ))
+        truncated_risk = title_truncated_risk(source_title, limits, truncated_to=used)
+        if truncated_risk:
+            report.risks.append(truncated_risk)
     elif length < limits["title_min"]:
         report.errors.append(finding(
             "title_too_short",
@@ -595,29 +562,7 @@ def build_title(raw, limits, report, preprocess_config=None):
             source_title,
         ))
 
-    hits = [t for t in SUPERLATIVE_TERMS if t in text]
-    if hits:
-        report.risks.append(finding(
-            "title_superlative",
-            f"标题含广告法绝对化用语 {hits}，需改写后才能上架",
-            "/title/text",
-            "、".join(hits),
-        ))
-
-    for pattern, desc in CONTACT_PATTERNS:
-        m = pattern.search(text)
-        if m:
-            report.risks.append(finding(
-                "title_contact_info", f"标题含{desc}", "/title/text", m.group(0)))
-
-    brand_hits = check_brand_risk(text)
-    if brand_hits:
-        report.risks.append(finding(
-            "title_brand_ip",
-            f"标题含品牌/IP 词 {brand_hits}，需确认授权",
-            "/title/text",
-            "、".join(brand_hits),
-        ))
+    report.risks.extend(title_content_risks(text))
 
     return {"text": text, "sourceText": original_title}
 
@@ -1169,12 +1114,9 @@ def apply_profile(canonical, profile, report):
         # Without a profile there is no markup, so `price` still equals the
         # source purchase price. That is a zero-margin listing, and it looks
         # like a normal price unless we say so out loud.
-        if canonical["skus"]:
-            report.risks.append(finding(
-                "price_not_marked_up",
-                f"{len(canonical['skus'])} 个 SKU 的售价仍等于来源采购价（未应用任何加价策略），按此上架即零毛利",
-                "/pricing",
-            ))
+        unpriced = price_not_marked_up_risk(canonical["skus"])
+        if unpriced:
+            report.risks.append(unpriced)
         return
 
     listing = dict(profile.get("listing") or {})
@@ -1230,14 +1172,10 @@ def apply_profile(canonical, profile, report):
 
     min_margin = pricing_cfg.get("minMarginYuan")
     if min_margin is not None:
-        thin = [s for s in canonical["skus"] if s["price"] - s["sourcePrice"] < min_margin]
         canonical["pricing"]["marginChecked"] = True
-        if thin:
-            report.risks.append(finding(
-                "margin_below_floor",
-                f"{len(thin)} 个 SKU 加价后毛利低于下限 {min_margin} 元",
-                "/pricing",
-            ))
+        margin_risk = margin_below_floor_risk(canonical["skus"], min_margin)
+        if margin_risk:
+            report.risks.append(margin_risk)
 
     for required, path in (("productType", "listing"), ("reduceType", "listing"),
                            ("serviceMobile", "listing"), ("freightTemplateId", "shipping")):

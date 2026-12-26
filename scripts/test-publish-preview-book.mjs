@@ -23,6 +23,9 @@ test("preview book stays derived from the publish book and never submits", async
   const readStep = committed.steps.at(-3);
   assert.ok(readStep.verify.evalCheck, "readback step needs a meaningful verify predicate");
   assert.deepEqual(committed.outputSchema.required, ["ok", "requestedMode", "mode", "checkErrors", "missingRequired", "formSnapshot"]);
+  const previewText = JSON.stringify(committed);
+  assert.equal(previewText.includes("publication.canPublish"), false, "preview must not calculate publish eligibility");
+  assert.equal(previewText.includes("invalid publication eligibility"), false, "preview must not calculate publish eligibility");
 });
 
 test("preview readback labels native and custom controls and reports completeness honestly", async () => {
@@ -52,7 +55,7 @@ test("preview readback labels native and custom controls and reports completenes
     },
     querySelector(selector) { return selector === "#pg-title-input" ? titleEl : null; },
   };
-  const storage = new Map([["bcp:doudian:submission", JSON.stringify({ checked: true, requestedMode: "auto", mode: "draft", checkErrors: [], missingRequired: [] })]]);
+  const storage = new Map([["bcp:doudian:submission", JSON.stringify({ checked: true, requestedMode: "draft", mode: "draft", checkErrors: [], missingRequired: [] })]]);
   const run = new Function("document", "bcpDom", "sessionStorage", "location", `return ${readStep.action.params.code.join("\n")};`);
   const result = run(
     document,

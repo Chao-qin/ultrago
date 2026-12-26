@@ -144,6 +144,22 @@ const READ_CODE = [
   "  };",
   "})()",
 ];
+const PREVIEW_INTENT_GOAL_PREFIX = "解析兼容发布落点";
+const PREVIEW_INTENT_CODE = [
+  "(() => {",
+  "  const requestedMode = '{{mode}}';",
+  "  if (requestedMode !== 'draft' && requestedMode !== 'publish') {",
+  "    throw new Error('预检 book 只接受显式 draft 或 publish；发布条件选择由审阅重校验负责');",
+  "  }",
+  "  const publication = {{publication}};",
+  "  const missingRequired = Array.isArray(publication?.missingRequired)",
+  "    ? publication.missingRequired.filter((item) => typeof item === 'string') : [];",
+  "  const result = { ok: true, requestedMode, intendedMode: requestedMode, missingRequired };",
+  "  sessionStorage.setItem('bcp:doudian:intent', JSON.stringify(result));",
+  "  return result;",
+  "})()",
+];
+
 const ASSEMBLE_CODE = [
   "const entry = [...results].reverse().find(",
   "  (r) => r && r.method === 'browser.eval' && typeof r.goal === 'string' && r.goal.startsWith(",
@@ -182,6 +198,13 @@ export function buildPreviewBook(canonicalBook) {
   if (checkIndex < 0) throw new Error("doudian-publish-canonical 里找不到填写检查步骤");
   // Keep through 填写检查 (index inclusive). 提交 and everything after stay out.
   const steps = clone.steps.slice(0, checkIndex + 1);
+  // Preview never submits, so it does not need publish-eligibility mode
+  // calculation. Keep the intent slot (check step reads sessionStorage) but
+  // narrow it to explicit draft/publish; the flow passes mode=draft.
+  const previewIntent = steps.find((step) => typeof step.goal === "string" && step.goal.startsWith(PREVIEW_INTENT_GOAL_PREFIX));
+  if (!previewIntent) throw new Error("doudian-publish-canonical 里找不到发布落点解析步骤");
+  previewIntent.goal = "记录预检落点（不保存不发布，只接受显式 draft/publish；不计算发布条件）";
+  previewIntent.action = { method: "browser.eval", params: { code: PREVIEW_INTENT_CODE } };
   // 填写检查 step writes sessionStorage and its verify checks that result; no
   // submit step exists in this book, so a passed check cannot create a draft.
   const lastCheck = steps[steps.length - 1];
@@ -224,6 +247,22 @@ export function buildPreviewBook(canonicalBook) {
   // page and createReady is the honest readiness signal there.
   previewClose.gate = { all: ["createReady"] };
   steps.push(previewClose);
+
+  // Preview does not submit, so auto publish eligibility does not belong in
+  // its contract: the flow passes explicit draft.
+  clone.params = clone.params.map((param) => {
+    if (param.name === "mode") {
+      return {
+        ...param,
+        description: "预检不保存不发布，只接受 draft 或 publish（流程传 draft，不计算发布条件）；填写检查错误照常返回。",
+        schema: { ...param.schema, enum: ["draft", "publish"] },
+      };
+    }
+    if (param.name === "publication") {
+      return { ...param, description: "预处理发布条件；预检不计算发布落点，只透传 missingRequired 供审阅参考。" };
+    }
+    return param;
+  });
 
   // The last gate step in the preview flow is check (createReady). The
   // canonical book's receipt/spec gates are not referenced by kept steps; a

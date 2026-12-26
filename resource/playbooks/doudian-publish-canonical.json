@@ -17,7 +17,7 @@
     {
       "name": "mode",
       "required": true,
-      "description": "auto 按预处理发布条件选择发布或草稿；draft 保存草稿；publish 请求发布。填写检查有错误时保存草稿。",
+      "description": "draft 保存草稿；publish 请求发布；auto 仅兼容直接调用 book：按 publication 解析发布或草稿。流程路径由 revalidate 传入显式 mode；填写检查有错误时保存草稿。",
       "schema": {
         "type": "string",
         "enum": [
@@ -30,7 +30,7 @@
     {
       "name": "publication",
       "required": false,
-      "description": "预处理发布条件；auto 模式必须具备可存草稿条件。",
+      "description": "预处理发布条件；仅兼容 auto 模式使用（流程路径由 revalidate 解析落点），auto 时必须具备可存草稿条件。",
       "default": {
         "canPublish": false,
         "canDraft": false,
@@ -3582,6 +3582,53 @@
       "onFail": "escalate"
     },
     {
+      "goal": "解析兼容发布落点（单职责：显式 draft/publish 原样透传；仅直接以 auto 调用时按 publication 解析，流程路径始终传显式 mode）",
+      "page": "doudian",
+      "gate": {
+        "all": [
+          "createReady",
+          "noEditorModal"
+        ]
+      },
+      "onFail": "escalate",
+      "action": {
+        "method": "browser.eval",
+        "params": {
+          "code": [
+            "(() => {",
+            "  const requestedMode = '{{mode}}';",
+            "  const publication = {{publication}};",
+            "  if (!['auto', 'draft', 'publish'].includes(requestedMode)) {",
+            "    return { ok: false, reason: '未知的 mode: ' + requestedMode };",
+            "  }",
+            "  let intendedMode = requestedMode;",
+            "  if (requestedMode === 'auto') {",
+            "    if (publication?.canDraft !== true || typeof publication.canPublish !== 'boolean' || !Array.isArray(publication.missingRequired)) {",
+            "      throw new Error('invalid publication eligibility');",
+            "    }",
+            "    intendedMode = publication.canPublish ? 'publish' : 'draft';",
+            "  }",
+            "  const missingRequired = Array.isArray(publication?.missingRequired)",
+            "    ? publication.missingRequired.filter((item) => typeof item === 'string') : [];",
+            "  const result = { ok: true, requestedMode, intendedMode, missingRequired };",
+            "  sessionStorage.setItem('bcp:doudian:intent', JSON.stringify(result));",
+            "  return result;",
+            "})()"
+          ]
+        }
+      },
+      "verify": {
+        "evalCheck": {
+          "code": [
+            "(() => {",
+            "  const intent = JSON.parse(sessionStorage.getItem('bcp:doudian:intent') || 'null');",
+            "  return !!intent && intent.ok === true && intent.requestedMode === '{{mode}}' && ['publish', 'draft'].includes(intent.intendedMode);",
+            "})()"
+          ]
+        }
+      }
+    },
+    {
       "goal": "提交前运行抖店的填写检查。有错误时将实际落点改为草稿并保留错误原文；无错误时按期望落点发布或存草稿。建议与推荐不改变落点。",
       "page": "doudian",
       "gate": {
@@ -3633,12 +3680,16 @@
             "      return (n.innerText || '').trim().replace(/\\s*\\n\\s*/g, ' | ');",
             "    });",
             "  const requestedMode = '{{mode}}';",
-            "  const publication = {{publication}};",
-            "  if (requestedMode === 'auto' && (publication?.canDraft !== true || typeof publication.canPublish !== 'boolean' || !Array.isArray(publication.missingRequired))) throw new Error('invalid publication eligibility');",
-            "  const intendedMode = requestedMode === 'auto' ? (publication.canPublish ? 'publish' : 'draft') : requestedMode;",
+            "  const intent = JSON.parse(sessionStorage.getItem('bcp:doudian:intent') || 'null');",
+            "  const intendedMode = intent && intent.requestedMode === requestedMode",
+            "    ? intent.intendedMode",
+            "    : (requestedMode === 'draft' || requestedMode === 'publish' ? requestedMode : null);",
+            "  if (!['publish', 'draft'].includes(intendedMode)) {",
+            "    return { ok: false, reason: '缺少发布落点解析结果，不能运行填写检查' };",
+            "  }",
             "  const mode = errs.length ? 'draft' : intendedMode;",
-            "  const missingRequired = [...new Set([...(publication?.missingRequired || []), ...errs])];",
-            "  const result = { ok: true, requestedMode, mode, checked: true, checkErrors: errs, missingRequired };",
+            "  const missingRequired = [...new Set([...(intent?.missingRequired || []), ...errs])];",
+            "  const result = { ok: true, requestedMode, intendedMode, mode, checked: true, checkErrors: errs, missingRequired };",
             "  /* 回执导航会重建 window；sessionStorage 隔离于本次运行的独立 tab 并保留校验依据。 */",
             "  sessionStorage.setItem('bcp:doudian:submission', JSON.stringify(result));",
             "  return result;",
