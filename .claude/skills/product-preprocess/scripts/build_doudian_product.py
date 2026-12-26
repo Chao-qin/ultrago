@@ -10,6 +10,7 @@ import collections
 import copy
 from contextlib import contextmanager, nullcontext
 import functools
+import hashlib
 import json
 import math
 import os
@@ -2431,6 +2432,73 @@ def console_url_from_env() -> str:
     return console_url()
 
 
+_IMAGE_UPLOAD_ATTEMPTS = 3
+_IMAGE_UPLOAD_RETRY_BASE_SECONDS = 0.4
+_IMAGE_UPLOAD_TIMEOUT_SECONDS = 60
+_RETRYABLE_IMAGE_UPLOAD_ERROR_CODES = {"NETWORK_ERROR", "RATE_LIMITED", "UNKNOWN_ERROR"}
+
+
+def _is_retryable_image_upload_status(status: int) -> bool:
+    return status in (408, 425, 429) or 500 <= status < 600
+
+
+def _image_extension_from_bytes(data: bytes, source_url: object) -> str:
+    """Use the actual bytes for the content-addressed remote extension.
+
+    The same image can be referenced as .jpg/.jpeg/.png by different sources;
+    keeping the URL extension would give it different remote paths.
+    """
+    if data.startswith(b"\xff\xd8\xff"):
+        return ".jpg"
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ".png"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return ".webp"
+    return _image_extension(source_url)
+
+
+def _upload_image_bytes(upload_url: str, data: bytes) -> dict:
+    """POST raw image bytes to the console image bed with exponential backoff.
+
+    GitHub's contents API and the local console can fail transiently (5xx/timeout
+    or a 2xx UploadResult carrying NETWORK_ERROR/RATE_LIMITED/UNKNOWN_ERROR)
+    without the image being stored. Callers pass a content-hash remoteName with
+    overwrite=true, so a retry overwrites the same path instead of leaving a
+    duplicate image behind. Each attempt announces its own budget because the
+    worst case is longer than the single-request 60s estimate.
+    """
+    last_error: Exception | None = None
+    for attempt in range(1, _IMAGE_UPLOAD_ATTEMPTS + 1):
+        announce_work('image-upload', _IMAGE_UPLOAD_TIMEOUT_SECONDS)
+        request = Request(
+            upload_url,
+            data=data,
+            method="POST",
+            headers=auth_headers({"Content-Type": "application/octet-stream"}),
+        )
+        try:
+            with urlopen(request, timeout=_IMAGE_UPLOAD_TIMEOUT_SECONDS) as response:
+                result = json.loads(response.read().decode("utf-8"))
+        except HTTPError as exc:
+            last_error = exc
+            if not _is_retryable_image_upload_status(exc.code) or attempt == _IMAGE_UPLOAD_ATTEMPTS:
+                raise RuntimeError(f"图床上传失败: {exc}") from exc
+        except (URLError, TimeoutError, OSError) as exc:
+            last_error = exc
+            if attempt == _IMAGE_UPLOAD_ATTEMPTS:
+                raise RuntimeError(f"图床上传失败: {exc}") from exc
+        else:
+            if isinstance(result, dict) and result.get("success") is not False and result.get("cdn_url"):
+                return result
+            error_code = result.get("error_code") if isinstance(result, dict) else None
+            message = (result.get("error") if isinstance(result, dict) else None) or "图床未返回 cdn_url"
+            last_error = RuntimeError(str(message))
+            if error_code not in _RETRYABLE_IMAGE_UPLOAD_ERROR_CODES or attempt == _IMAGE_UPLOAD_ATTEMPTS:
+                raise RuntimeError(f"图床上传失败: {message}") from last_error
+        time.sleep(_IMAGE_UPLOAD_RETRY_BASE_SECONDS * (2 ** (attempt - 1)))
+    raise RuntimeError(f"图床上传失败: {last_error}") from last_error
+
+
 def upload_canonical_images(canonical: dict, image_assets: dict[str, bytes], console_url: str) -> dict[str, int]:
     """Upload in-memory preprocessed images as raw bytes and replace only CDN URLs."""
     pending: list[tuple[str, bytes, dict]] = []
@@ -2454,18 +2522,16 @@ def upload_canonical_images(canonical: dict, image_assets: dict[str, bytes], con
     for role, data, image in pending:
         announce_work('image-upload', (len(pending) - uploaded) * 60)
         source_url = image.get("sourceUrl") or image.get("sourceImageUrl")
-        filename = f"{role}-{uploaded}{_image_extension(source_url)}"
-        request = Request(
-            f"{console_url.rstrip('/')}/api/files/upload?filename={quote(filename)}&subDir=products",
-            data=data,
-            method="POST",
-            headers=auth_headers({"Content-Type": "application/octet-stream"}),
+        extension = _image_extension_from_bytes(data, source_url)
+        filename = f"{role}-{uploaded}{extension}"
+        # Content-addressed name + overwrite make retries and whole-flow reruns
+        # reuse the same remote file instead of adding another copy to the bed.
+        remote_name = f"img-{hashlib.sha256(data).hexdigest()[:32]}{extension}"
+        upload_url = (
+            f"{console_url.rstrip('/')}/api/files/upload?filename={quote(filename)}"
+            f"&subDir=products&remoteName={quote(remote_name)}&overwrite=true"
         )
-        try:
-            with urlopen(request, timeout=60) as response:
-                result = json.loads(response.read().decode("utf-8"))
-        except (HTTPError, URLError) as exc:
-            raise RuntimeError(f"图床上传失败: {exc}") from exc
+        result = _upload_image_bytes(upload_url, data)
         cdn_url = result.get("cdn_url")
         if not isinstance(cdn_url, str) or not cdn_url:
             raise RuntimeError(f"图床上传失败: {result.get('error') or '图床未返回 cdn_url'}")
