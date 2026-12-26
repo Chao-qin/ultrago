@@ -31,7 +31,7 @@ test('sync selects profile and routes through preview + review before publish', 
     [['product', 'script-revalidate', '$.canonical'], ['publication', 'script-revalidate', '$.publication'], ['mode', 'script-revalidate', '$.mode']],
   );
   const preview = graph.nodes.find((node) => node.id === 'book-preview');
-  assert.deepEqual(preview.config, { bookId: books.preview.id, mode: 'auto', constants: { mode: 'auto' }, resumePolicy: 'verify-before-retry' });
+  assert.deepEqual(preview.config, { bookId: books.preview.id, mode: 'auto', constants: { mode: 'draft' }, resumePolicy: 'verify-before-retry' });
   const review = graph.nodes.find((node) => node.id === 'review-confirm');
   assert.equal(review.type, 'review');
   assert.deepEqual(review.config.documentSchemaRef, { name: 'canonical-product', version: 10 });
@@ -119,7 +119,7 @@ function executeAfterPreprocessing(preprocess, bookReceipt, { decision = 'publis
   const settledUpstream = ['flow-input', 'book-capture', 'resolve-category', 'branch-category', 'transform-resolved-category', 'merge-category', 'script-preprocess'];
   const statuses = new Map(graph.nodes.map((node) => [node.id, settledUpstream.includes(node.id) ? 'success' : 'pending']));
   const calledBooks = [];
-  const previewReceipt = { ok: true, requestedMode: 'auto', mode: 'draft', checkErrors: [], missingRequired: [], formSnapshot: { url: 'https://fxg.jinritemai.com/ffa/g/create', title: '商品', fields: [], capturedAt: '2026-01-01T00:00:00.000Z' } };
+  const previewReceipt = { ok: true, requestedMode: 'draft', mode: 'draft', checkErrors: [], missingRequired: [], formSnapshot: { url: 'https://fxg.jinritemai.com/ffa/g/create', title: '商品', fields: [], capturedAt: '2026-01-01T00:00:00.000Z' } };
   const reviewDocument = editedDocument ?? preprocess.canonical;
   for (let tick = 0; tick < graph.nodes.length; tick += 1) {
     for (const id of engine.skippedNodeIds(graph, statuses, engine.branchChoicesOf(graph, outputs))) statuses.set(id, 'skipped');

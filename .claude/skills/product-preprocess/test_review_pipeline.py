@@ -296,5 +296,18 @@ class RevalidateTests(unittest.TestCase):
         self.assertEqual(outcome["missingRequired"], [])
 
 
+class SharedRiskRuleTests(unittest.TestCase):
+    def test_preprocess_and_review_use_the_same_risk_module(self):
+        import build_canonical
+        import review_pipeline
+        import risk_checks
+
+        self.assertIs(build_canonical.title_content_risks, risk_checks.title_content_risks)
+        self.assertIs(build_canonical.title_truncated_risk, risk_checks.title_truncated_risk)
+        self.assertIs(build_canonical.margin_below_floor_risk, risk_checks.margin_below_floor_risk)
+        self.assertIs(build_canonical.price_not_marked_up_risk, risk_checks.price_not_marked_up_risk)
+        self.assertIs(review_pipeline.recompute_quality_risks, risk_checks.recompute_quality_risks)
+
+
 if __name__ == "__main__":
     unittest.main()

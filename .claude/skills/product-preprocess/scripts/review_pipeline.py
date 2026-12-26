@@ -27,33 +27,16 @@ sys.path.insert(0, str(SCRIPT_DIR))
 sys.path.insert(0, str(SKILL_DIR))
 sys.path.insert(0, str(SKILL_DIR / "projection"))
 
-from build_canonical import (  # noqa: E402
-    CONTACT_PATTERNS,
-    SUPERLATIVE_TERMS,
-    doudian_char_len,
-    fetch_schema,
-    load_constraints,
-)
-from preprocess import check_brand_risk  # noqa: E402
+from build_canonical import fetch_schema, load_constraints  # noqa: E402
+from risk_checks import recompute_quality_risks  # noqa: E402
 from runtime_env import console_url  # noqa: E402
 from validate_doudian_rules import load_rule_limits, validate as validate_publication  # noqa: E402
 from project import publication_readiness  # noqa: E402
 
-# Deterministic checks derived from fields a reviewer may edit (title, SKU
-# prices). LLM/vision findings stay in the immutable part of qualityReport.
 PREVIEW_SIDE_EFFECT = (
     "预检已向抖店上传主图/详情图/规格图/主视频到素材库；预检不会保存草稿或发布商品，"
     "但取消发布不会回滚已上传素材。"
 )
-
-DETERMINISTIC_RISK_CODES = {
-    "title_truncated",
-    "title_superlative",
-    "title_contact_info",
-    "title_brand_ip",
-    "margin_below_floor",
-    "price_not_marked_up",
-}
 
 
 def _finding_message(item, fallback="发现问题"):
@@ -348,113 +331,6 @@ def validate_skus(canonical):
             raise ValueError(f"SKU 数 {len(skus)} 与规格组合数 {expected} 不一致")
 
 
-def _risk_key(item):
-    return (item.get("code"), str(item.get("evidence") or ""))
-
-
-def recompute_deterministic_risks(canonical, limits):
-    """Recompute deterministic text/margin risks after review edits.
-
-    Only checks whose inputs a reviewer may edit live here (title and SKU
-    prices; `/images`, `/pricing`, `/preprocessConfig` are immutable). LLM and
-    vision findings stay in the original qualityReport. Stale deterministic
-    findings are replaced with current ones, and findings whose (code, evidence)
-    is not in the original report are returned so revalidate can block publish
-    (draft remains available).
-    """
-    report = canonical.get("qualityReport")
-    if not isinstance(report, dict):
-        raise ValueError("canonical.qualityReport 必须是对象")
-    old_risks = list(report.get("risks") or [])
-    old_deterministic = [
-        item for item in old_risks
-        if isinstance(item, dict) and item.get("code") in DETERMINISTIC_RISK_CODES
-    ]
-    old_keys = {_risk_key(item) for item in old_deterministic}
-    kept = [
-        item for item in old_risks
-        if not (isinstance(item, dict) and item.get("code") in DETERMINISTIC_RISK_CODES)
-    ]
-    current = []
-    title_obj = canonical.get("title") or {}
-    title = (title_obj.get("text") or "").strip() if isinstance(title_obj, dict) else ""
-    if title:
-        length = doudian_char_len(title)
-        title_max = limits.get("title_max")
-        if isinstance(title_max, int) and length > title_max:
-            current.append({
-                "code": "title_truncated",
-                "message": f"标题按抖店口径为 {length} 字符，超出上限 {title_max}，需人工改写",
-                "field": "/title/text",
-                "evidence": f"长度 {length} > {title_max}",
-            })
-        hits = [term for term in SUPERLATIVE_TERMS if term in title]
-        if hits:
-            current.append({
-                "code": "title_superlative",
-                "message": f"标题含广告法绝对化用语 {hits}，需改写后才能上架",
-                "field": "/title/text",
-                "evidence": "、".join(hits),
-            })
-        for pattern, desc in CONTACT_PATTERNS:
-            match = pattern.search(title)
-            if match:
-                current.append({
-                    "code": "title_contact_info",
-                    "message": f"标题含{desc}",
-                    "field": "/title/text",
-                    "evidence": match.group(0),
-                })
-        brand_hits = check_brand_risk(title)
-        if brand_hits:
-            current.append({
-                "code": "title_brand_ip",
-                "message": f"标题含品牌/IP 词 {brand_hits}，需确认授权",
-                "field": "/title/text",
-                "evidence": "、".join(brand_hits),
-            })
-    skus = [sku for sku in (canonical.get("skus") or []) if isinstance(sku, dict)]
-    pricing_cfg = (((canonical.get("preprocessConfig") or {}).get("effective") or {}).get("pricing") or {})
-    min_margin = pricing_cfg.get("minMarginYuan")
-    if isinstance(min_margin, (int, float)) and not isinstance(min_margin, bool):
-        thin_indexes = []
-        for index, sku in enumerate(skus):
-            price = sku.get("price")
-            source = sku.get("sourcePrice")
-            if isinstance(price, (int, float)) and isinstance(source, (int, float)) and price - source < min_margin:
-                thin_indexes.append(index)
-        if thin_indexes:
-            current.append({
-                "code": "margin_below_floor",
-                "message": f"{len(thin_indexes)} 个 SKU 加价后毛利低于下限 {min_margin:g} 元",
-                "field": "/pricing",
-                "evidence": f"skus={thin_indexes}",
-            })
-    if skus and all(
-        isinstance(sku.get("price"), (int, float))
-        and isinstance(sku.get("sourcePrice"), (int, float))
-        and sku["price"] <= sku["sourcePrice"]
-        for sku in skus
-    ):
-        current.append({
-            "code": "price_not_marked_up",
-            "message": f"{len(skus)} 个 SKU 的售价仍不高于来源采购价，按此上架即零毛利或亏损",
-            "field": "/pricing",
-            "evidence": "all_skus",
-        })
-    # Deduplicate current findings by key while preserving order.
-    deduped_current = []
-    seen_current = set()
-    for item in current:
-        key = _risk_key(item)
-        if key not in seen_current:
-            seen_current.add(key)
-            deduped_current.append(item)
-    report["risks"] = kept + deduped_current
-    canonical["qualityReport"] = report
-    return [item for item in deduped_current if _risk_key(item) not in old_keys]
-
-
 def revalidate_canonical(canonical, *, decision="publish", schema=None, props_by_leaf=None, base_url=None,
                          tree_path=None, props_path=None):
     """Validate an edited canonical, recompute publication and choose mode.
@@ -499,7 +375,7 @@ def revalidate_canonical(canonical, *, decision="publish", schema=None, props_by
 
     validate_attributes(canonical, leaf_props)
     validate_skus(canonical)
-    new_risks = recompute_deterministic_risks(canonical, limits)
+    new_risks = recompute_quality_risks(canonical, limits)
 
     validation = validate_publication(canonical, limits, props_by_leaf, leaf_id)
     publication = publication_readiness(
