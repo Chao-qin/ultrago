@@ -50,14 +50,22 @@ test("resolve-category uploads exactly the provided mainImages into slots 0..N-1
   assert.throws(() => run(0), /resolved|slot|minItems|mainImages/i);
 });
 
-test("resolve-category output assembles leafId and path from the latest browser eval", () => {
+const GOAL = "读取抖店自动推荐类目结果";
+
+function assemblyOf() {
   const assemblyIndex = book.steps.findIndex((s) => s.action?.method === "local.eval");
   assert.notEqual(assemblyIndex, -1);
   const assembly = book.steps[assemblyIndex];
   const code = ((assembly.action?.params as { code?: string[] } | undefined)?.code ?? []).join("\n");
-  const goal = "读取抖店自动推荐类目结果：等待 predictCategoryN 返回候选且页面出现已选类目，匹配二者后输出精确 leafId 与完整路径。";
+  return { assemblyIndex, assembly, code };
+}
+
+test("resolve-category output assembles leafId and path from the latest browser eval", () => {
+  const { assemblyIndex, assembly, code } = assemblyOf();
   const payload = {
     ok: true,
+    reason: "category_resolved",
+    message: "抖店自动推荐类目已解析",
     leafId: 1000001522,
     path: ["玩具", "角色扮演玩具", "过家家玩具"],
     pathText: "玩具 > 角色扮演玩具 > 过家家玩具",
@@ -74,13 +82,14 @@ test("resolve-category output assembles leafId and path from the latest browser 
     selectCategoryLimit: "not_support_manual_select",
     recommendRecordId: "rec-1",
     source: "/product/tproduct/predictCategoryN",
+    category: { kind: "fixed", leafId: 1000001522 },
   };
   const output = extractOutputs([
     result(0, "browser.newWindow", "打开页面", { tabId: 1 }),
-    result(1, "browser.eval", goal, { value: payload }),
+    result(1, "browser.eval", GOAL, { value: payload }),
     result(assemblyIndex, "local.eval", assembly.goal, runLocalEval(code, [
       result(0, "browser.newWindow", "打开页面", { tabId: 1 }),
-      result(1, "browser.eval", goal, { value: payload }),
+      result(1, "browser.eval", GOAL, { value: payload }),
     ])),
   ]);
   assert.deepEqual(output, payload);
@@ -88,18 +97,43 @@ test("resolve-category output assembles leafId and path from the latest browser 
   assert.deepEqual(violations, []);
 });
 
+test("resolve-category turns no-return into structured ok=false for flow fallback", () => {
+  const { assemblyIndex, assembly, code } = assemblyOf();
+  const payload = {
+    ok: false,
+    reason: "no_recommendation",
+    message: "抖店 predictCategoryN 返回了空候选（未推荐类目）",
+    leafId: 0,
+    path: [],
+    pathText: "",
+    domPath: "",
+    title: "儿童过家家医生玩具套装",
+    candidates: [],
+    selectCategoryLimit: "not_support_manual_select",
+    recommendRecordId: "",
+    source: "/product/tproduct/predictCategoryN",
+  };
+  const output = extractOutputs([
+    result(1, "browser.eval", GOAL, { value: payload }),
+    result(assemblyIndex, "local.eval", assembly.goal, runLocalEval(code, [
+      result(1, "browser.eval", GOAL, { value: payload }),
+    ])),
+  ]);
+  assert.deepEqual(output, payload);
+  assert.equal("category" in (output as object), false);
+  const { violations } = splitOutputProblems(validateOutput(book.outputSchema, output));
+  assert.deepEqual(violations, []);
+});
+
 test("resolve-category rejects missing or malformed result instead of reusing an older one", () => {
-  const assemblyIndex = book.steps.findIndex((s) => s.action?.method === "local.eval");
-  const assembly = book.steps[assemblyIndex];
-  const code = ((assembly.action?.params as { code?: string[] } | undefined)?.code ?? []).join("\n");
-  const goal = "读取抖店自动推荐类目结果：等待 predictCategoryN 返回候选且页面出现已选类目，匹配二者后输出精确 leafId 与完整路径。";
+  const { code } = assemblyOf();
   assert.throws(() => runLocalEval(code, []), /missing category resolution result/i);
   assert.throws(
-    () => runLocalEval(code, [result(1, "browser.eval", goal, { value: { ok: false } })]),
-    /invalid category resolution result/i
+    () => runLocalEval(code, [result(1, "browser.eval", GOAL, { value: { ok: false } })]),
+    /invalid category failure result|invalid title/i
   );
   assert.throws(
-    () => runLocalEval(code, [result(1, "browser.eval", goal, { value: { ok: true, leafId: 0, path: [] } })]),
+    () => runLocalEval(code, [result(1, "browser.eval", GOAL, { value: { ok: true, leafId: 0, path: [] } })]),
     /invalid category leafId/i
   );
 });
