@@ -13,9 +13,25 @@ function clone(value) {
   return JSON.parse(JSON.stringify(value));
 }
 
+/** Old canvas positions that would collide with the new category-branch nodes;
+ *  migrate only the exact legacy defaults so manual layout changes survive. */
+const LEGACY_POSITIONS = {
+  'script-preprocess': [{ x: 600, y: 0 }, { x: 1600, y: 0 }],
+  'branch-ready': [{ x: 900, y: 0 }, { x: 1900, y: 0 }],
+  'book-publish': [{ x: 1200, y: -100 }, { x: 2200, y: -100 }],
+  'merge-business-outcome': [{ x: 1500, y: 0 }, { x: 2500, y: 0 }],
+  'flow-business-outcome': [{ x: 1800, y: 0 }, { x: 2800, y: 0 }],
+};
+
 function ensureNode(graph, id, type, position) {
   const existing = graph.nodes.find((node) => node.id === id);
-  if (existing) return existing;
+  if (existing) {
+    const legacy = LEGACY_POSITIONS[id];
+    if (legacy && existing.position?.x === legacy[0].x && existing.position?.y === legacy[0].y) {
+      existing.position = clone(legacy[1]);
+    }
+    return existing;
+  }
   const created = { id, type, position, config: {} };
   graph.nodes.push(created);
   return created;
@@ -102,6 +118,9 @@ export function syncProductPreprocessPublishGraph(graph, { capture, publish, res
   ]);
   for (const edge of next.edges) {
     if (retired.has(edge.target) || managedTargets.has(edge.target)) continue;
+    if (retired.has(edge.source)) {
+      throw new Error(`自定义连线 ${edge.id} 来自将被移除的节点 ${edge.source}，请先手动调整连线`);
+    }
     if ((edge.source === branch.id && edge.sourceHandle === 'ready')
       || (edge.source === input.id && ['p-out-file', 'p-persist'].includes(edge.sourceHandle))) {
       throw new Error(`自定义连线 ${edge.id} 使用将被移除的端口 ${edge.sourceHandle}，请先手动调整连线`);
@@ -114,7 +133,7 @@ export function syncProductPreprocessPublishGraph(graph, { capture, publish, res
     'script-outcome-fallback': { source: branch.id, sourceHandle: 'otherwise', srcPath: '$.outcome' },
     'flow-output': { source: preprocess.id, sourceHandle: 'output' },
   };
-  next.edges = next.edges.filter((edge) => !retired.has(edge.target) && !managedTargets.has(edge.target)).map((edge) => {
+  next.edges = next.edges.filter((edge) => !retired.has(edge.source) && !retired.has(edge.target) && !managedTargets.has(edge.target)).map((edge) => {
     const replacement = replacements[edge.source];
     if (!replacement) return edge;
     const srcPath = replacement.srcPath ? `${replacement.srcPath}${(edge.srcPath ?? '$').slice(1)}` : edge.srcPath;

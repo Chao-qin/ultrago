@@ -2803,7 +2803,7 @@ html[data-theme="light"] .status-pill {
 .frd-tl-item + .frd-tl-item { border-top-color: color-mix(in srgb, var(--c-line) 70%, transparent); }
 .frd-tl-rail { padding-top: 11px; width: 28px; }
 .frd-tl-dot { width: 22px; height: 22px; font-size: 11px; }
-.frd-tl-card { margin: -10px -12px; padding: 10px 12px; }
+.frd-tl-card { margin: -10px 0 -10px -12px; padding: 10px 12px; }
 .frd-tl-card-head { gap: 8px; }
 .frd-tl-name { font-size: 14px; }
 .frd-tl-card-meta { gap: 6px; flex-wrap: wrap; justify-content: flex-end; }

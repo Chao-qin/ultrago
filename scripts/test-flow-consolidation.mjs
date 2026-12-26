@@ -43,7 +43,27 @@ test('sync retires the former outcome scripts and stays idempotent', () => {
 });
 
 test('migration refuses custom wires whose old branch or input meaning cannot be preserved', () => {
-  for (const [source, sourceHandle] of [['branch-ready', 'ready'], ['flow-input', 'p-out-file'], ['flow-input', 'p-persist']]) {
+  for (const [source, sourceHandle] of [['branch-ready', 'ready'], ['flow-input', 'p-out-file'], ['flow-input', 'p-persist'], ['transform-fallback-category', 'category']]) {
     assert.throws(() => syncProductPreprocessPublishGraph({ nodes: [], edges: [{ id: 'custom-wire', source, sourceHandle, target: 'custom-node', targetHandle: 'input' }] }, books), /custom-wire/);
   }
+});
+
+test('migration moves legacy default node positions out of the new category-branch columns', () => {
+  const legacy = {
+    nodes: [
+      { id: 'script-preprocess', type: 'script', position: { x: 600, y: 0 }, config: {} },
+      { id: 'branch-ready', type: 'branch', position: { x: 900, y: 0 }, config: {} },
+      { id: 'book-publish', type: 'book', position: { x: 1200, y: -100 }, config: {} },
+      { id: 'custom', type: 'transform', position: { x: 777, y: 777 }, config: {} },
+    ],
+    edges: [],
+  };
+  const graph = syncProductPreprocessPublishGraph(legacy, books);
+  const pos = (id) => graph.nodes.find((node) => node.id === id).position;
+  assert.deepEqual(pos('script-preprocess'), { x: 1600, y: 0 });
+  assert.deepEqual(pos('branch-ready'), { x: 1900, y: 0 });
+  assert.deepEqual(pos('book-publish'), { x: 2200, y: -100 });
+  assert.deepEqual(pos('custom'), { x: 777, y: 777 });
+  const managed = graph.nodes.filter((node) => node.id !== 'custom').map((node) => `${node.position.x},${node.position.y}`);
+  assert.equal(new Set(managed).size, managed.length);
 });
