@@ -17,6 +17,7 @@ test("preview book stays derived from the publish book and never submits", async
   }
   const methods = committed.steps.map((step) => step.action?.method);
   assert.equal(methods.at(-1), "browser.closeTab");
+  assert.deepEqual(committed.steps.at(-1).gate, { all: ["createReady"] }, "preview closes from the form page, not the receipt page");
   assert.equal(methods.at(-2), "local.eval");
   assert.equal(methods.at(-3), "browser.eval");
   const readStep = committed.steps.at(-3);
