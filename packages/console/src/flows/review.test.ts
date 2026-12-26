@@ -187,6 +187,16 @@ test("invalid action, immutable path and schema violations keep the run paused",
   }
 });
 
+test("an explicit undefined document falls back to the original envelope document", async () => {
+  const { service, nodeWrites, document } = fixture();
+  await service.submitReview("run-1", "review", { action: "cancel", document: undefined, note: "取消" });
+  const output = JSON.parse(String(nodeWrites[0].outputJson));
+  assert.equal(output.decision, "cancel");
+  assert.deepEqual(output.document, document);
+  assert.equal(output.edited, false);
+  assert.deepEqual(output.edits, []);
+});
+
 test("duplicate submit is rejected once the run resumed", async () => {
   const { service, nodeWrites } = fixture();
   await service.submitReview("run-1", "review", { action: "publish" });
