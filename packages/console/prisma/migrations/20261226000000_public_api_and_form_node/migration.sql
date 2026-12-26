@@ -10,9 +10,12 @@ CREATE TABLE "PublicApiKey" (
     "keyHash" TEXT NOT NULL,
     "prefix" TEXT NOT NULL,
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" DATETIME NOT NULL,
     "lastUsedAt" DATETIME,
-    "revokedAt" DATETIME
+    "revokedAt" DATETIME,
+    "deletedAt" DATETIME
 );
 
 CREATE UNIQUE INDEX "PublicApiKey_keyHash_key" ON "PublicApiKey"("keyHash");
 CREATE INDEX "PublicApiKey_revokedAt_idx" ON "PublicApiKey"("revokedAt");
+CREATE INDEX "PublicApiKey_deletedAt_idx" ON "PublicApiKey"("deletedAt");

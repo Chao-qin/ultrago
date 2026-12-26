@@ -610,10 +610,14 @@ model PublicApiKey {
   keyHash    String    @unique
   prefix     String
   createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
   lastUsedAt DateTime?
   revokedAt  DateTime?
+  /// 逻辑删除时间，null = 未删除（与其它表同一约定；吊销走 revokedAt）。
+  deletedAt  DateTime?
 
   @@index([revokedAt])
+  @@index([deletedAt])
 }
 
 model Flow {
