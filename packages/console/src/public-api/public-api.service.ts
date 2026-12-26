@@ -420,6 +420,13 @@ export class PublicApiService {
     return parsed;
   }
 
+  /** Express hands repeated query parameters over as arrays; a filter is one value. */
+  private parseQueryString(value: unknown, name: string): string | undefined {
+    if (value === undefined || value === null || value === "") return undefined;
+    if (typeof value !== "string") throw new BadRequestException(`${name} must be a single string`);
+    return value;
+  }
+
   private toPublicRecordSummary(row: {
     id: string;
     contentType: string;
@@ -459,10 +466,13 @@ export class PublicApiService {
   } = {}): Promise<PublicSchemaRecordList> {
     const limit = this.parseOffset(query.limit, "limit", 50, 1, MAX_PAGE_SIZE);
     const offset = this.parseOffset(query.offset, "offset", 0, 0, Number.MAX_SAFE_INTEGER);
+    const schemaName = this.parseQueryString(query.schemaName, "schemaName");
+    const source = this.parseQueryString(query.source, "source");
+    const sourcePrefix = this.parseQueryString(query.sourcePrefix, "sourcePrefix");
     const where: Record<string, unknown> = { deletedAt: null };
-    if (query.schemaName) where.schemaName = query.schemaName;
-    if (query.source) where.source = query.source;
-    else if (query.sourcePrefix) where.source = { startsWith: query.sourcePrefix };
+    if (schemaName) where.schemaName = schemaName;
+    if (source) where.source = source;
+    else if (sourcePrefix) where.source = { startsWith: sourcePrefix };
 
     const [allowed, rows] = await Promise.all([
       this.visibleRecordSources(),
@@ -478,7 +488,7 @@ export class PublicApiService {
     ]);
     const visible = rows.filter((row) =>
       this.sourceIsVisible(row.source, allowed)
-      && (!query.sourcePrefix || (row.source ?? "").startsWith(query.sourcePrefix)),
+      && (!sourcePrefix || (row.source ?? "").startsWith(sourcePrefix)),
     );
     return {
       items: visible.slice(offset, offset + limit).map((row) => this.toPublicRecordSummary(row)),

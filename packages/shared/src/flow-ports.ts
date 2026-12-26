@@ -178,14 +178,6 @@ export function mapPorts(itemsSchema: ParamSchemaFragment | null): FlowPort[] {
 }
 
 /**
- * A collect's ports: one result in, the gathered array out.
- *
- * The mirror of `mapPorts`: this is where the type goes back UP a level, from
- * whatever one iteration produced to an array of it. `required: false` on the
- * input because an empty `items` means the body never runs and nothing ever
- * arrives — a legitimate outcome that produces `[]`, not a validation error.
- */
-/**
  * A manual form's ports: one required input to hold the flow's position, and
  * one output per field for the values the person submits.
  *
@@ -213,6 +205,14 @@ export function formFieldPortId(field: ParamSpec): string {
   return field.portId ?? field.name;
 }
 
+/**
+ * A collect's ports: one result in, the gathered array out.
+ *
+ * The mirror of `mapPorts`: this is where the type goes back UP a level, from
+ * whatever one iteration produced to an array of it. `required: false` on the
+ * input because an empty `items` means the body never runs and nothing ever
+ * arrives — a legitimate outcome that produces `[]`, not a validation error.
+ */
 export function collectPorts(resultSchema: ParamSchemaFragment | null): FlowPort[] {
   return [
     { id: COLLECT_RESULT_PORT, label: "每项结果", direction: "in", required: false, schema: resultSchema },

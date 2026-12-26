@@ -404,10 +404,17 @@ export class FlowRunnerService implements OnModuleInit, OnModuleDestroy {
     }
 
     // 1. Bring book nodes up to date with the Runs they are waiting on.
+    let pausedByChild = false;
     for (const row of run.nodes) {
       if (row.status === "running" && row.nodeType === "book" && row.runId) await this.syncBookNode(row);
-      if (row.status === "running" && row.nodeType === "flow" && row.childFlowRunId) await this.syncSubflowNode(row, run.id);
+      if (row.status === "running" && row.nodeType === "flow" && row.childFlowRunId) {
+        if (await this.syncSubflowNode(row, run.id)) pausedByChild = true;
+      }
     }
+    // A child paused on a form pauses this run too. Stop here: the rest of
+    // this tick drives maps and starts nodes on the assumption the run is
+    // still live, and the DB guard would reject them anyway.
+    if (pausedByChild) return 0;
 
     // 2. Drive any map's loop. It runs BEFORE the generic machinery because it
     //    both creates the rows that machinery will dispatch and settles the
@@ -919,14 +926,14 @@ export class FlowRunnerService implements OnModuleInit, OnModuleDestroy {
    * run's does. That is the closure the design is named for — a flow is an
    * endpoint like any other, so consuming one needs no new machinery.
    */
-  private async syncSubflowNode(row: NodeRunRow, parentFlowRunId: string): Promise<void> {
+  private async syncSubflowNode(row: NodeRunRow, parentFlowRunId: string): Promise<boolean> {
     const child = await this.prisma.flowRun.findUnique({
       where: { id: row.childFlowRunId! },
       select: { status: true, failedNodeId: true },
     });
     if (!child) {
       await this.finishNode(row.id, "failed", { error: "子流程运行记录不见了" });
-      return;
+      return false;
     }
     if (child.status === "paused") {
       // Mirror the child's wait onto the parent run so the dispatcher stops
@@ -940,15 +947,15 @@ export class FlowRunnerService implements OnModuleInit, OnModuleDestroy {
         where: { id: row.id, status: "running" },
         data: { errorMessage: "等待子流程填写表单" },
       });
-      return;
+      return true;
     }
-    if (!["success", "failed", "cancelled"].includes(child.status)) return;
+    if (!["success", "failed", "cancelled"].includes(child.status)) return false;
 
     if (child.status !== "success") {
       await this.finishNode(row.id, "failed", {
         error: `子流程${child.status === "cancelled" ? "被取消" : "失败"}${child.failedNodeId ? `（节点 ${child.failedNodeId}）` : ""}`,
       });
-      return;
+      return false;
     }
 
     const record = await this.prisma.schemaRecord.findFirst({
@@ -962,7 +969,7 @@ export class FlowRunnerService implements OnModuleInit, OnModuleDestroy {
       outputs = this.recordOutputs(record);
     } catch (e) {
       await this.finishNode(row.id, "failed", { error: e instanceof Error ? e.message : String(e) });
-      return;
+      return false;
     }
     // Keyed by the child's OWN output names, not wrapped in an `output` key.
     // `resolveInputs` looks a wire's `sourceHandle` up in this object, and the
@@ -970,6 +977,7 @@ export class FlowRunnerService implements OnModuleInit, OnModuleDestroy {
     // makes wiring just 汇总 downstream work. It is also exactly what the child
     // run produced; wrapping it was the thing that needed explaining.
     await this.finishNode(row.id, "success", { output: outputs });
+    return false;
   }
 
   /** Mirror the enqueued Run's terminal state onto the node. */

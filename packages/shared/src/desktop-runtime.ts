@@ -43,6 +43,19 @@ function sameSecret(actual: string | undefined, expected: string): boolean {
   return difference === 0;
 }
 
+function isPublicApiPath(rawUrl: string | undefined): boolean {
+  if (!rawUrl) return false;
+  try {
+    // Decode first so `%2e%2e` cannot hide a traversal behind the prefix.
+    const path = decodeURIComponent(rawUrl.split('?')[0]).toLowerCase();
+    if (path.includes('\\') || path.includes('//')) return false;
+    if (path.split('/').some((segment) => segment === '.' || segment === '..')) return false;
+    return path === '/api/v1' || path.startsWith('/api/v1/');
+  } catch {
+    return false;
+  }
+}
+
 export function desktopHttpGuard(
   req: { headers: { authorization?: string }; url?: string },
   res: { statusCode: number; end(body: string): unknown },
@@ -52,8 +65,7 @@ export function desktopHttpGuard(
     // The public API carries its own per-key auth in PublicApiGuard, so it must
     // reach the console without the desktop launch token. Only that namespace
     // is exempt; every other route stays behind the desktop credential.
-    const path = (req.url || '').split('?')[0].toLowerCase();
-    const publicApi = path === '/api/v1' || path.startsWith('/api/v1/');
+    const publicApi = isPublicApiPath(req.url);
     if (!publicApi && (
       !process.env.BCP_DESKTOP_TOKEN || !sameSecret(req.headers.authorization, `Bearer ${process.env.BCP_DESKTOP_TOKEN}`)
     )) {

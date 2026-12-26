@@ -208,3 +208,100 @@ test("a paused parent surfaces its child form and submitting through the parent 
   assert.equal(parent.nodes[0].status, "running", "the parent flow node remains running until the child finishes");
   assert.equal(after.pendingForm, null);
 });
+
+test("cancelling a paused child run resumes the paused parent waiting on it", async () => {
+  const parentGraph: FlowGraph = {
+    nodes: [{ id: "sub", type: "flow", position: { x: 0, y: 0 }, label: "子流程", config: { flowId: "flow-child" } }],
+    edges: [],
+  };
+  const childGraph: FlowGraph = {
+    nodes: [{
+      id: "ask",
+      type: "form",
+      position: { x: 0, y: 0 },
+      config: { fields: [{ name: "reason", required: true, schema: { type: "string" } }] },
+    }],
+    edges: [],
+  };
+  const parent: Record<string, any> = {
+    id: "parent", flowId: "flow-parent", flow: { name: "父流程" }, parentFlowRunId: null,
+    graphSnapshot: JSON.stringify(parentGraph), trigger: "manual", mode: "auto", status: "paused",
+    paramsJson: "{}", errorMessage: null, failedNodeId: null,
+    queuedAt: new Date("2026-12-26T00:00:00Z"), startedAt: new Date("2026-12-26T00:00:01Z"),
+    finishedAt: null, durationMs: null, deletedAt: null,
+    nodes: [{
+      id: "parent-node", nodeId: "sub", nodeType: "flow", iteration: null, status: "running",
+      runId: null, childFlowRunId: "child", inputJson: "{}", outputJson: null,
+      errorMessage: "等待子流程填写表单", startedAt: new Date("2026-12-26T00:00:02Z"),
+      finishedAt: null, durationMs: null, deletedAt: null,
+    }],
+  };
+  const child: Record<string, any> = {
+    id: "child", flowId: "flow-child", flow: { name: "子流程" }, parentFlowRunId: "parent",
+    graphSnapshot: JSON.stringify(childGraph), trigger: "flow", mode: "auto", status: "paused",
+    paramsJson: "{}", errorMessage: null, failedNodeId: null,
+    queuedAt: new Date("2026-12-26T00:00:00Z"), startedAt: new Date("2026-12-26T00:00:01Z"),
+    finishedAt: null, durationMs: null, deletedAt: null,
+    nodes: [{
+      id: "child-node", nodeId: "ask", nodeType: "form", iteration: null, status: "running",
+      runId: null, childFlowRunId: null, inputJson: "{}", outputJson: null,
+      errorMessage: "等待人工填写表单", startedAt: new Date("2026-12-26T00:00:02Z"),
+      finishedAt: null, durationMs: null, deletedAt: null,
+    }],
+  };
+  const runs = [parent, child];
+  const prisma: Record<string, any> = {
+    flowRun: {
+      findFirst: async ({ where }: any) => runs.find((run) => run.id === where.id) ?? null,
+      findUnique: async ({ where }: any) => {
+        const found = runs.find((run) => run.id === where.id);
+        return found ? { id: found.id, status: found.status, parentFlowRunId: found.parentFlowRunId } : null;
+      },
+      updateMany: async ({ where, data }: any) => {
+        const target = runs.find((run) => run.id === where.id && run.status === where.status);
+        if (!target) return { count: 0 };
+        Object.assign(target, data);
+        return { count: 1 };
+      },
+    },
+    flowNodeRun: {
+      findFirst: async ({ where }: any) => {
+        const target = runs.find((run) => run.id === where.flowRunId)
+          ?.nodes.find((node: any) => node.nodeType === where.nodeType && node.status === where.status && node.childFlowRunId === where.childFlowRunId);
+        return target ? { id: target.id } : null;
+      },
+    },
+    $transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma),
+  };
+  const service = new FlowsService(prisma as never, null as never);
+  service.registerCancellationHandler(async () => { child.status = "cancelled"; });
+  const cancelled = await service.cancelRun("child");
+  assert.equal(cancelled.status, "cancelled");
+  assert.equal(parent.status, "running", "the parent resumes so its dispatcher can observe the cancelled child");
+});
+
+test("resuming an ancestor never unpauses a parent that is still waiting on its own form", async () => {
+  const parent = { id: "parent", status: "paused", parentFlowRunId: null };
+  const updates: unknown[] = [];
+  const tx = {
+    flowRun: {
+      findUnique: async () => ({ ...parent }),
+      updateMany: async (input: { data: Record<string, unknown> }) => {
+        updates.push(input.data);
+        Object.assign(parent, input.data);
+        return { count: 1 };
+      },
+    },
+    flowNodeRun: {
+      findFirst: async ({ where }: { where: Record<string, unknown> }) => (
+        where.nodeType === "form" ? { id: "own-form" } : { id: "waiting-flow" }
+      ),
+    },
+  };
+  const service = new FlowsService({} as never, null as never);
+  await (service as unknown as {
+    resumePausedAncestors(tx: unknown, childRunId: string, parentRunId: string | null): Promise<void>;
+  }).resumePausedAncestors(tx, "child", "parent");
+  assert.equal(parent.status, "paused");
+  assert.deepEqual(updates, []);
+});

@@ -348,6 +348,11 @@ test("public schema-record endpoints expose only records owned by exposed book/f
     await assert.rejects(() => api.readSchemaRecordContent("rec-hidden-run"), NotFoundException);
     await assert.rejects(() => api.listSchemaRecords({ limit: "0" }), BadRequestException);
     await assert.rejects(() => api.listSchemaRecords({ offset: "-1" }), BadRequestException);
+    await assert.rejects(
+      () => api.listSchemaRecords({ schemaName: ["product", "other"] as unknown as string }),
+      BadRequestException,
+      "repeated query parameters must not reach Prisma as an array",
+    );
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }

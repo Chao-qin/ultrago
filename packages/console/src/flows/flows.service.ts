@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
+import type { Prisma } from "@prisma/client";
 import { EMPTY_GRAPH, FLOW_NODE_TYPE_LABELS, bookOutputPorts, branchPorts, collectPorts, deriveInputSchema, flowInputParams, flowInputPortId, flowOutputKey, formPorts, isParamMap, mapPorts, mergePorts, normalizeParams, paramsToInputPorts, parseFlowGraph, parseParamSpecs, propagateRouterSchemas, resolveEmbeddedSchemaRefs, resolveParamDefaults, resolveParamSchema, scriptInputPorts, subflowPorts, transformOutputKey, type BranchNodeConfig, type FlowGraph, type FlowNode, type FlowPort, type FlowProblem, type FormNodeConfig, type MergeNodeConfig, type ParamMap, type ParamSchemaFragment, type ParamSchemaResolver, type ParamSpec, type PortMap, type SchemaRefResolver, type ScriptNodeConfig, validateGraphShape, validateParams, validatePorts } from "@bcp/shared";
 import type { FlowPendingForm, SubflowNodeConfig } from "@bcp/shared";
 import { getResumeBlockReason } from '@bcp/shared';
@@ -850,31 +851,50 @@ export class FlowsService {
 
         // A paused parent waits on this run through its running `flow` node.
         // Resume that chain so the parent dispatcher sees the child moving again.
-        let childRunId = run.id;
-        let parentRunId = run.parentFlowRunId;
-        while (parentRunId) {
-          const parent = await tx.flowRun.findUnique({
-            where: { id: parentRunId },
-            select: { id: true, status: true, parentFlowRunId: true },
-          });
-          if (!parent) break;
-          const waitingFlow = await tx.flowNodeRun.findFirst({
-            where: { flowRunId: parentRunId, nodeType: "flow", status: "running", childFlowRunId: childRunId },
-            select: { id: true },
-          });
-          if (!waitingFlow) break;
-          if (parent.status === "paused") {
-            const resumedParent = await tx.flowRun.updateMany({
-              where: { id: parentRunId, status: "paused" },
-              data: { status: "running" },
-            });
-            if (resumedParent.count !== 1) break;
-          }
-          childRunId = parentRunId;
-          parentRunId = parent.parentFlowRunId;
-        }
+        await this.resumePausedAncestors(tx, run.id, run.parentFlowRunId);
       });
       return this.getRun(topId);
+    }
+  }
+
+  /** Resume each paused parent that is waiting on `childRunId` through its
+   *  running `flow` node. Used when the child stops waiting — either because a
+   *  form was submitted or because the child run was cancelled — so the parent
+   *  dispatcher can observe the child's new state instead of staying paused. */
+  private async resumePausedAncestors(
+    tx: Pick<Prisma.TransactionClient, "flowRun" | "flowNodeRun">,
+    childRunId: string,
+    parentRunId: string | null,
+  ): Promise<void> {
+    let childId = childRunId;
+    let currentParentId = parentRunId;
+    while (currentParentId) {
+      const parent = await tx.flowRun.findUnique({
+        where: { id: currentParentId },
+        select: { id: true, status: true, parentFlowRunId: true },
+      });
+      if (!parent) break;
+      const waitingFlow = await tx.flowNodeRun.findFirst({
+        where: { flowRunId: currentParentId, nodeType: "flow", status: "running", childFlowRunId: childId },
+        select: { id: true },
+      });
+      if (!waitingFlow) break;
+      if (parent.status === "paused") {
+        // The parent may also be paused on a form of its own in a parallel
+        // branch. Resuming it on the child's behalf would hide that form.
+        const ownWaitingForm = await tx.flowNodeRun.findFirst({
+          where: { flowRunId: currentParentId, nodeType: "form", status: "running" },
+          select: { id: true },
+        });
+        if (ownWaitingForm) break;
+        const resumedParent = await tx.flowRun.updateMany({
+          where: { id: currentParentId, status: "paused" },
+          data: { status: "running" },
+        });
+        if (resumedParent.count !== 1) break;
+      }
+      childId = currentParentId;
+      currentParentId = parent.parentFlowRunId;
     }
   }
 
@@ -883,6 +903,9 @@ export class FlowsService {
     if (['success', 'failed'].includes(run.status)) return run;
     if (!this.cancellationHandler) throw new Error('Flow cancellation handler is unavailable');
     await this.cancellationHandler(id);
+    if (run.parentFlowRunId) {
+      await this.prisma.$transaction((tx) => this.resumePausedAncestors(tx, id, run.parentFlowRunId));
+    }
     return this.getRun(id);
   }
 
