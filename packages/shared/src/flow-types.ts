@@ -9,9 +9,9 @@
  * shape do you take in, what shape do you give back. A flow answers them too,
  * which is what will let a flow become a node inside another flow.
  *
- * Implemented: `flowInput` / `book` / `script` / `transform` / `branch` /
- * `merge` / `map` / `collect` / `flowOutput`. `http`, `delivery` and `flow` (a
- * subflow) are deliberately absent rather than declared and unhandled — an unimplemented
+ * Implemented: `flowInput` / `book` / `script` / `form` / `transform` /
+ * `branch` / `merge` / `map` / `collect` / `flow` / `flowOutput`. `http` and
+ * `delivery` are deliberately absent rather than declared and unhandled — an unimplemented
  * member of this union would make every exhaustive switch lie about its
  * coverage. The same rule governs `FlowNode.onFail`, whose specified third
  * value `route` is left undeclared until the error port it needs exists.
@@ -26,13 +26,14 @@ import type { ScriptLanguage } from "./script-skeleton.js";
 import { jsonSchemaToParamSpecs } from "./param-schema-bridge.js";
 import type { SchemaCitationInput } from "./schema-citation.js";
 
-export const FLOW_NODE_TYPES = ["flowInput", "book", "script", "transform", "branch", "merge", "map", "collect", "flow", "flowOutput"] as const;
+export const FLOW_NODE_TYPES = ["flowInput", "book", "script", "form", "transform", "branch", "merge", "map", "collect", "flow", "flowOutput"] as const;
 export type FlowNodeType = (typeof FLOW_NODE_TYPES)[number];
 
 export const FLOW_NODE_TYPE_LABELS: Record<FlowNodeType, string> = {
   flowInput: "流程入参",
   book: "Book",
   script: "本地脚本",
+  form: "人工表单",
   transform: "数据映射",
   branch: "条件分支",
   merge: "分支汇合",
@@ -66,7 +67,7 @@ export function isInstantNode(type: FlowNodeType): boolean {
  * ("a new type is acting until someone declares it instant, the safe default").
  * For a waiting node, acting is not the safe default — it is the deadlock.
  */
-export const WAITING_NODE_TYPES: readonly FlowNodeType[] = ["flow"];
+export const WAITING_NODE_TYPES: readonly FlowNodeType[] = ["flow", "form"];
 
 export function isWaitingNode(type: FlowNodeType): boolean {
   return WAITING_NODE_TYPES.includes(type);
@@ -175,6 +176,22 @@ export interface TransformOutput {
 
 export interface TransformNodeConfig {
   outputs: TransformOutput[];
+  constants?: Record<string, unknown>;
+}
+
+/**
+ * Pauses the flow and waits for a person to fill in a form.
+ *
+ * The fields are the same ParamSpec dialect every trigger dialog and book uses,
+ * so the console renderer, validation and output contract all come for free.
+ * The submitted values become this node's product, keyed by field name; one
+ * output port per field lets downstream nodes consume them directly.
+ */
+export interface FormNodeConfig {
+  /** Heading shown above the form in the console and returned by the public API. */
+  title?: string;
+  description?: string;
+  fields: ParamSpec[];
   constants?: Record<string, unknown>;
 }
 
@@ -362,6 +379,7 @@ export type FlowNodeConfig =
   | BookNodeConfig
   | ScriptNodeConfig
   | TransformNodeConfig
+  | FormNodeConfig
   | BranchNodeConfig
   | MergeNodeConfig
   | MapNodeConfig
@@ -564,6 +582,21 @@ export function validateGraphShape(graph: FlowGraph): FlowProblem[] {
     }
   }
 
+  for (const node of graph.nodes) {
+    if (node.type !== "form") continue;
+    const seen = new Set<string>();
+    for (const field of (node.config as FormNodeConfig).fields ?? []) {
+      if (!field.name.trim()) {
+        problems.push({ level: "error", at: node.id, message: `${node.label ?? node.id}：表单字段名不能为空` });
+        continue;
+      }
+      if (seen.has(field.name)) {
+        problems.push({ level: "error", at: node.id, message: `${node.label ?? node.id}：表单字段名重复「${field.name}」，提交后只会保留一个` });
+      }
+      seen.add(field.name);
+    }
+  }
+
   if (graph.nodes.length > 0 && !graph.nodes.some((n) => n.type === "flowInput")) {
     problems.push({ level: "warn", message: "没有「流程入参」节点，这条流程无法从外部接收参数" });
   }
@@ -686,8 +719,8 @@ export const FLOW_NODE_GROUPS = [
   {
     id: "control",
     label: "控制流",
-    hint: "决定哪些节点跑、跑几次",
-    types: ["branch", "merge", "map", "collect", "flow"],
+    hint: "决定哪些节点跑、何时暂停与跑几次",
+    types: ["branch", "merge", "map", "collect", "flow", "form"],
   },
   {
     id: "data",
@@ -711,6 +744,7 @@ export const FLOW_NODE_TYPE_HINTS: Record<FlowNodeType, string> = {
   flowOutput: "流程最终交出去的值",
   book: "要操作网页时用：打开、点击、填表、抓数据",
   script: "要算一算或调接口时用，代码就地写，跑在沙箱里",
+  form: "流程走到这里暂停，等用户手填表单后继续",
   transform: "字段改名、取子字段、拼成新形状，不跑进程",
   branch: "同一份数据要分情况走不同的路时用",
   merge: "几条分支各跑各的，之后要合回一条时用",

@@ -62,6 +62,25 @@ test('desktop direct HTTP access requires its current launch credential', () => 
     called = false; res.statusCode = 200;
     desktopHttpGuard({ headers: { authorization: 'Bearer undefined' } }, res, () => { called = true; });
     assert.equal(res.statusCode, 401, '令牌没下发时 "Bearer undefined" 不是正确令牌'); assert.equal(called, false);
+    // The external API namespace carries its own key guard inside the console.
+    for (const url of ['/api/v1/books', '/api/v1/flows/abc/run?x=1', '/API/V1/flow-runs/x']) {
+      called = false; res.statusCode = 200;
+      desktopHttpGuard({ headers: { authorization: 'Bearer bcp_pub_fixture' }, url }, res, () => { called = true; });
+      assert.equal(called, true, `public API path must pass the desktop token gate: ${url}`);
+    }
+    for (const url of ['/api/v1', '/api/flows', '/api/v10/books']) {
+      called = false; res.statusCode = 200;
+      const allow = url === '/api/v1';
+      desktopHttpGuard({ headers: { authorization: 'Bearer bcp_pub_fixture' }, url }, res, () => { called = true; });
+      assert.equal(called, allow, `only /api/v1/* is exempt: ${url}`);
+      if (!allow) assert.equal(res.statusCode, 401);
+    }
+    for (const url of ['/api/v1/../api/flows', '/api/v1/%2e%2e/api/flows', '/api/v1//books', '/api/v1\\books']) {
+      called = false; res.statusCode = 200;
+      desktopHttpGuard({ headers: { authorization: 'Bearer bcp_pub_fixture' }, url }, res, () => { called = true; });
+      assert.equal(called, false, `traversal must not ride the public API exemption: ${url}`);
+      assert.equal(res.statusCode, 401);
+    }
   } finally {
     if (oldMode === undefined) delete process.env.BCP_DESKTOP; else process.env.BCP_DESKTOP = oldMode;
     if (oldToken === undefined) delete process.env.BCP_DESKTOP_TOKEN; else process.env.BCP_DESKTOP_TOKEN = oldToken;

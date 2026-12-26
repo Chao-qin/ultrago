@@ -1,7 +1,7 @@
 // Shared API response types — SSOT is @bcp/shared/src/console-types.ts.
 // This file re-exports them so the rest of the frontend code doesn't need
 // to know where they live.
-import type { Book, LlmAdminView as SharedLlmAdminView } from "@bcp/shared";
+import type { Book, FlowPendingForm, LlmAdminView as SharedLlmAdminView } from "@bcp/shared";
 
 /** 运行时自动接入的本地渠道；管理面展示和测试，但不参与 channels.json 保存。 */
 export interface LlmManagedChannelView {
@@ -45,8 +45,11 @@ export type {
   FlowPort,
   FlowNodeType,
   FlowProblem,
+  FlowPendingForm,
   FlowRunStatus,
   FlowNodeRunStatus,
+  PublicApiKeyView,
+  PublicApiKeyCreated,
   Compat,
   CompatLevel,
   BrowserEventRow,
@@ -83,6 +86,8 @@ export {
   flowInputParams,
   flowInputPortId,
   isAssignable,
+  formPorts,
+  formFieldPortId,
   parseFlowGraph,
   transformOutputKey,
   validateGraphShape,
@@ -99,7 +104,7 @@ export {
   mapPorts,
   collectPorts,
 } from "@bcp/shared";
-export type { ScriptLanguage, ScriptNodeConfig, BranchCase, BranchNodeConfig, BranchOperator, MergeNodeConfig, MapNodeConfig, CollectNodeConfig } from "@bcp/shared";
+export type { ScriptLanguage, ScriptNodeConfig, BranchCase, BranchNodeConfig, BranchOperator, MergeNodeConfig, MapNodeConfig, CollectNodeConfig, FormNodeConfig } from "@bcp/shared";
 
 /** Soft-delete timestamp of a list row, or null if the row is live.
  *
@@ -120,6 +125,7 @@ export interface FlowSummary {
   inputSchema: string;
   outputSchema: string | null;
   enabled: boolean;
+  exposed: boolean;
   tags: string | null;
   updatedAt: string;
   runs?: Array<{ id: string; status: string; queuedAt: string; finishedAt: string | null; durationMs: number | null }>;
@@ -161,6 +167,7 @@ export interface ScriptDryRunResult {
 
 export interface FlowRunRow {
   resumeBlockReason?: string | null;
+  pendingForm?: FlowPendingForm | null;
   id: string;
   flowId: string;
   flow?: { name: string };

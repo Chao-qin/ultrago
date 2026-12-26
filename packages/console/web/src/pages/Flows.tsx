@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
-import { Button, Form, Input, Modal, Space, Tag, Typography, message } from "antd";
+import { Button, Form, Input, Modal, Space, Switch, Tag, Tooltip, Typography, message } from "antd";
 import { PlusOutlined } from "@ant-design/icons";
 import dayjs from "dayjs";
 import { api } from "../lib/api";
@@ -61,6 +61,12 @@ export function Flows() {
 
   const toggle = useMutation({
     mutationFn: (flow: FlowSummary) => api.updateFlow(flow.id, { enabled: !flow.enabled }),
+    onSuccess: invalidate,
+    onError: (e: Error) => message.error(e.message),
+  });
+
+  const setExposed = useMutation({
+    mutationFn: (flow: FlowSummary) => api.updateFlow(flow.id, { exposed: !flow.exposed }),
     onSuccess: invalidate,
     onError: (e: Error) => message.error(e.message),
   });
@@ -129,6 +135,24 @@ export function Flows() {
           </Space>
         );
       },
+    },
+    {
+      title: "对外 API",
+      dataIndex: "exposed",
+      width: 100,
+      render: (exposed: boolean, flow: FlowSummary) =>
+        rowDeletedAt(flow) ? (
+          <Typography.Text type="secondary">—</Typography.Text>
+        ) : (
+          <Tooltip title="开启后可通过 /api/v1/flows 列表查看并用 /api/v1/flows/:id/run 调用">
+            <Switch
+              size="small"
+              checked={exposed}
+              loading={setExposed.isPending && setExposed.variables?.id === flow.id}
+              onChange={() => setExposed.mutate(flow)}
+            />
+          </Tooltip>
+        ),
     },
     { title: "更新时间", dataIndex: "updatedAt", width: 150, render: (t: string) => dayjs(t).format("YYYY-MM-DD HH:mm") },
     {

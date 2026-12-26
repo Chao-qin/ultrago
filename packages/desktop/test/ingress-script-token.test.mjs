@@ -52,3 +52,30 @@ test('the script token opens only schema lookup, image upload and the LLM v1 sur
   const desktop = await fetch(`${ingress.origin}/api/flows`, { headers: { Authorization: 'Bearer desktop-token' } });
   assert.equal(desktop.status, 200, '桌面端主令牌保持完整权限');
 });
+
+test('the public API namespace reaches the console with the caller bearer intact', async (t) => {
+  const { seen, upstream, ingress } = await fixture();
+  t.after(async () => { await ingress.close(); await new Promise((done) => upstream.close(done)); });
+  const listed = await fetch(`${ingress.origin}/api/v1/books`, { headers: { Authorization: 'Bearer bcp_pub_external' } });
+  assert.equal(listed.status, 200);
+  const triggered = await fetch(`${ingress.origin}/api/v1/flows/f1/run`, {
+    method: 'POST', headers: { Authorization: 'Bearer bcp_pub_external', 'content-type': 'application/json' }, body: '{}',
+  });
+  assert.equal(triggered.status, 200);
+  const unauthenticated = await fetch(`${ingress.origin}/api/v1/books`);
+  assert.equal(unauthenticated.status, 200, 'the console answers 401 itself when no key is present');
+  assert.deepEqual(seen.map((entry) => entry.authorization), [
+    'Bearer bcp_pub_external',
+    'Bearer bcp_pub_external',
+    '',
+  ]);
+  assert.deepEqual(seen.map((entry) => entry.url), [
+    '/api/v1/books',
+    '/api/v1/flows/f1/run',
+    '/api/v1/books',
+  ]);
+  // The exemption must not spill over to other console routes.
+  const hidden = await fetch(`${ingress.origin}/api/flows`, { headers: { Authorization: 'Bearer bcp_pub_external' } });
+  assert.equal(hidden.status, 401);
+  assert.equal(seen.length, 3);
+});

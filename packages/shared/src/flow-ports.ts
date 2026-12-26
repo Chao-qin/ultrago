@@ -15,7 +15,7 @@ import { isAssignable } from "./schema-compat.js";
 import { parseConsoleParamSchema } from "./console-types.js";
 import { jsonSchemaToParamSpecs } from "./param-schema-bridge.js";
 import { BRANCH_OPERATOR_LABELS, BRANCH_OTHERWISE_PORT, COLLECT_RESULT_PORT, MAP_ITEM_PORT, isUnaryBranchOperator, topoOrder } from "./flow-types.js";
-import type { BranchCase, BranchNodeConfig, FlowEdge, FlowGraph, FlowNode, FlowNodeType, FlowPort, FlowProblem, MergeNodeConfig } from "./flow-types.js";
+import type { BranchCase, BranchNodeConfig, FlowEdge, FlowGraph, FlowNode, FlowNodeType, FlowPort, FlowProblem, FormNodeConfig, MergeNodeConfig } from "./flow-types.js";
 import { resolveParamSchema, type ParamSchemaFragment, type ParamSchemaResolver, type ParamSpec } from "./param-runtime.js";
 
 /** Every port a node exposes, keyed by node id. Built by the service, which is
@@ -178,6 +178,34 @@ export function mapPorts(itemsSchema: ParamSchemaFragment | null): FlowPort[] {
 }
 
 /**
+ * A manual form's ports: one required input to hold the flow's position, and
+ * one output per field for the values the person submits.
+ *
+ * The input port carries no schema: a form does not transform its upstream,
+ * it just needs to sit after it in the graph (and must be wired, or it would
+ * become a second entry point and pause the run before anything upstream ran).
+ * Outputs mirror `flowInput`: each field's stable `portId` is the handle and
+ * its name is the key in the node's product.
+ */
+export function formPorts(fields: ParamSpec[], resolveCitation?: ParamSchemaResolver): FlowPort[] {
+  return [
+    { id: "input", label: "输入", direction: "in", required: true, schema: null },
+    ...fields.map((field) => ({
+      id: formFieldPortId(field),
+      label: field.name,
+      direction: "out" as const,
+      required: false,
+      schema: resolveParamSchema(field, resolveCitation).schema,
+      ...(field.schemaRef ? { schemaRef: field.schemaRef } : {}),
+    })),
+  ];
+}
+
+export function formFieldPortId(field: ParamSpec): string {
+  return field.portId ?? field.name;
+}
+
+/**
  * A collect's ports: one result in, the gathered array out.
  *
  * The mirror of `mapPorts`: this is where the type goes back UP a level, from
@@ -337,6 +365,10 @@ export function portOutputKey(node: FlowNode | undefined, handle: string): strin
   if (node?.type === "flowInput") {
     const params = (node.config as { params?: ParamSpec[] }).params ?? [];
     return params.find((p) => flowInputPortId(p) === handle)?.name ?? handle;
+  }
+  if (node?.type === "form") {
+    const fields = (node.config as FormNodeConfig).fields ?? [];
+    return fields.find((field) => formFieldPortId(field) === handle)?.name ?? handle;
   }
   if (node?.type === "transform") {
     const outputs = (node.config as { outputs?: Array<{ id: string; label?: string }> }).outputs ?? [];

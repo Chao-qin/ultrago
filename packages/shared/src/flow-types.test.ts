@@ -317,4 +317,21 @@ test("a node type is instant, waiting or acting — exactly one of the three", (
   // waiting for a child that needs it.
   assert.equal(isWaitingNode("flow"), true);
   assert.equal(isInstantNode("flow"), false, "子流程不是瞬时的 —— 它要等子 run 跑完");
+  assert.equal(isWaitingNode("form"), true, "人工表单等待用户，不能占住全局执行槽");
+  assert.equal(isInstantNode("form"), false);
+});
+
+test("duplicate or blank form field names are blocking errors", () => {
+  const form = (fields: unknown[]) => ({
+    nodes: [{
+      id: "f",
+      type: "form" as const,
+      position: { x: 0, y: 0 },
+      config: { fields } as never,
+    }],
+    edges: [],
+  });
+  assert.equal(validateGraphShape(form([{ name: "reason", required: true }, { name: "reason", required: false }])).filter((p) => p.level === "error").length, 1);
+  assert.equal(validateGraphShape(form([{ name: "  ", required: true }])).filter((p) => p.level === "error").length, 1);
+  assert.equal(validateGraphShape(form([{ name: "reason", required: true }, { name: "note", required: false }])).filter((p) => p.level === "error").length, 0);
 });

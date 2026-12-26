@@ -20,7 +20,7 @@
     "prisma:deploy": "prisma migrate deploy --schema=prisma/schema.prisma",
     "prisma:studio": "prisma studio --schema=prisma/schema.prisma",
     "typecheck": "tsc --noEmit",
-    "test": "node --import tsx --test src/runs/*.test.ts src/schedules/*.test.ts src/scheduler/*.test.ts src/prisma/*.test.ts src/uploads/*.test.ts src/image-bed/*.test.ts src/schemas/*.test.ts src/schema-records/*.test.ts src/flows/*.test.ts src/scripts/*.test.ts src/records/*.test.ts src/filesync/*.test.ts src/books/*.test.ts src/settings/*.test.ts src/browser-events/*.test.ts src/llm-calls/*.test.ts src/internal-routes.test.ts web/src/lib/*.test.ts",
+    "test": "node --import tsx --test src/runs/*.test.ts src/schedules/*.test.ts src/scheduler/*.test.ts src/prisma/*.test.ts src/uploads/*.test.ts src/image-bed/*.test.ts src/schemas/*.test.ts src/schema-records/*.test.ts src/flows/*.test.ts src/scripts/*.test.ts src/records/*.test.ts src/filesync/*.test.ts src/books/*.test.ts src/settings/*.test.ts src/browser-events/*.test.ts src/llm-calls/*.test.ts src/public-api/*.test.ts src/internal-routes.test.ts web/src/lib/*.test.ts",
     "test:ui": "node --test ../../scripts/test-flow-diagnostics-ui.mjs"
   },
   "dependencies": {

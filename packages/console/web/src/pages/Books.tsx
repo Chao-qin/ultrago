@@ -56,6 +56,12 @@ export function Books() {
   // refetch it triggered hit `BooksService.list()`, which rescanned as a side
   // effect. That side effect is gone, so this calls the endpoint that was
   // always sitting in api.ts with no caller, then refreshes the list.
+  const setExposed = useMutation({
+    mutationFn: ({ id, exposed }: { id: string; exposed: boolean }) => api.updateBook(id, { exposed }),
+    onSuccess: () => { void qc.invalidateQueries({ queryKey: BOOKS_QUERY_ROOT }); },
+    onError: (e: Error) => message.error(`更新对外暴露失败：${e.message}`),
+  });
+
   const rescan = useMutation({
     mutationFn: () => api.rescan(),
     onSuccess: (result) => {
@@ -122,6 +128,25 @@ export function Books() {
       key: "enabled",
       width: 80,
       render: (enabled: boolean) => <Tag color={enabled ? "success" : "default"}>{enabled ? "ON" : "OFF"}</Tag>,
+    },
+    {
+      title: "对外 API",
+      dataIndex: "exposed",
+      key: "exposed",
+      width: 100,
+      render: (exposed: boolean, record: BookWithSchedules) =>
+        record.deletedAt ? (
+          <Typography.Text type="secondary">—</Typography.Text>
+        ) : (
+          <Tooltip title="开启后可通过 /api/v1/books 列表查看并用 /api/v1/books/:id/run 调用">
+            <Switch
+              size="small"
+              checked={exposed}
+              loading={setExposed.isPending && setExposed.variables?.id === record.id}
+              onChange={(value) => setExposed.mutate({ id: record.id, exposed: value })}
+            />
+          </Tooltip>
+        ),
     },
     {
       title: "定时",

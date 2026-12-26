@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { FlowGraph, FlowNode, FlowPort } from "./flow-types.js";
 import type { ParamSchemaFragment } from "./param-runtime.js";
-import { bookOutputPorts, checkOutputConsumption, collectPorts, subflowPorts, flowOutputKey, flowOutputPortId, mapPorts, paramsToInputPorts, portTypeLabel, projectSchema, propagateRouterSchemas, scriptInputPorts, validatePorts, type PortMap } from "./flow-ports.js";
+import { bookOutputPorts, checkOutputConsumption, collectPorts, subflowPorts, flowOutputKey, flowOutputPortId, formPorts, mapPorts, paramsToInputPorts, portOutputKey, portTypeLabel, projectSchema, propagateRouterSchemas, scriptInputPorts, validatePorts, type PortMap } from "./flow-ports.js";
 
 function ports(...list: FlowPort[]): FlowPort[] {
   return list;
@@ -54,6 +54,22 @@ test("two flow outputs sharing a public name is an error, because one product is
   // The label and the id fallback share ONE namespace: renaming a node onto
   // another node's id collides just as surely as onto its label.
   assert.equal(dupNames([out("o1", "o2"), out("o2")]).length, 1, "a label may collide with an id fallback");
+});
+
+test("a form node has a required input and one output per field keyed by stable portId", () => {
+  const fields = [
+    { name: "reason", portId: "p_reason", required: true, schema: { type: "string" } },
+    { name: "count", required: false, schema: { type: "integer" } },
+  ];
+  const list = formPorts(fields);
+  assert.deepEqual(list.map((port) => [port.id, port.direction, port.required, port.schema]), [
+    ["input", "in", true, null],
+    ["p_reason", "out", false, { type: "string" }],
+    ["count", "out", false, { type: "integer" }],
+  ]);
+  const node = { id: "f", type: "form", position: { x: 0, y: 0 }, config: { fields } } as unknown as FlowNode;
+  assert.equal(portOutputKey(node, "p_reason"), "reason", "handle follows portId, value key follows name");
+  assert.equal(portOutputKey(node, "count"), "count");
 });
 
 test("a required input with neither a wire nor a constant is an error", () => {

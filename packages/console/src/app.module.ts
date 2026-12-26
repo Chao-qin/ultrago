@@ -23,6 +23,7 @@ import { ScriptsModule } from "./scripts/scripts.module.js";
 import { SettingsModule } from "./settings/settings.module.js";
 import { BrowserEventsModule } from "./browser-events/browser-events.module.js";
 import { LlmCallsModule } from "./llm-calls/llm-calls.module.js";
+import { PublicApiModule } from "./public-api/public-api.module.js";
 
 /**
  * Wires up the console. AppModule is responsible only for composition — each
@@ -59,6 +60,7 @@ import { LlmCallsModule } from "./llm-calls/llm-calls.module.js";
     SettingsModule,
     BrowserEventsModule,
     LlmCallsModule,
+    PublicApiModule,
   ],
   controllers: [HealthController],
 })

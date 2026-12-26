@@ -28,6 +28,7 @@
 .flow-library-icon { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 28px; height: 28px; border-radius: 8px; background: color-mix(in srgb, var(--node-color, #6081df) 12%, transparent); color: var(--node-color, #6081df); }
 .flow-type-flowInput, .flow-type-flowOutput { --node-color: #20a888; }
 .flow-type-script, .flow-type-transform { --node-color: #9670de; }
+.flow-type-form { --node-color: #3b8fd9; }
 .flow-type-branch, .flow-type-merge { --node-color: #d79a32; }
 .flow-type-map, .flow-type-collect { --node-color: #d27750; }
 .flow-library-add { color: var(--flow-muted); font-size: 17px; }

@@ -8,7 +8,7 @@
  */
 
 import { normalizeDelivery, type Delivery, type ResolvedDelivery } from "./deliveries.js";
-import { isParamMap, type ParamMap, type ParamSpec } from "./param-runtime.js";
+import { isParamMap, type ParamMap, type ParamSchemaFragment, type ParamSpec } from "./param-runtime.js";
 
 // ── Book ────────────────────────────────────────────────────────────────
 
@@ -26,6 +26,8 @@ export interface Book {
   deliveriesJson: string;
   stepsCount: number;
   enabled: boolean;
+  /** Whether the public `/api/v1` surface lists and runs this book. */
+  exposed: boolean;
   tags: string | null;
   filePath: string;
   fileMtime: string;
@@ -98,7 +100,8 @@ export type RunStatus =
   | "cancelled"
   | "needsConfirm"
   | "needsJudge"
-  | "noAction";
+  | "noAction"
+  | "paused";
 
 export const RUN_STATUS_VALUES = [
   "pending",
@@ -112,6 +115,7 @@ export const RUN_STATUS_VALUES = [
   "needsConfirm",
   "needsJudge",
   "noAction",
+  "paused",
 ] as const satisfies readonly RunStatus[];
 
 export interface RunStatusMeta {
@@ -136,6 +140,7 @@ export const RUN_STATUS_META: Record<RunStatus, RunStatusMeta> = {
   needsConfirm: { label: "待确认", color: "warning", group: "attention" },
   needsJudge: { label: "待判断", color: "warning", group: "attention" },
   noAction: { label: "无动作", color: "default", group: "attention" },
+  paused: { label: "已暂停", color: "warning", group: "attention" },
 };
 
 export const RUN_STATUS_FILTERS = [
@@ -143,7 +148,7 @@ export const RUN_STATUS_FILTERS = [
   { key: "active", label: "运行中", statuses: ["pending", "queued", "starting", "running"] as RunStatus[] },
   { key: "success", label: "成功", statuses: ["success"] as RunStatus[] },
   { key: "failed", label: "失败", statuses: ["failed", "escalated"] as RunStatus[] },
-  { key: "attention", label: "需处理", statuses: ["needsConfirm", "needsJudge", "noAction"] as RunStatus[] },
+  { key: "attention", label: "需处理", statuses: ["needsConfirm", "needsJudge", "noAction", "paused"] as RunStatus[] },
   { key: "cancelled", label: "已取消", statuses: ["cancelled"] as RunStatus[] },
 ] as const;
 
@@ -186,6 +191,21 @@ export function isRunActive(status: string): boolean {
 export function isRunRetryable(status: string): boolean {
   const group = getRunStatusMeta(status).group;
   return group === "failed" || group === "cancelled";
+}
+
+/** A flow node waiting for a person to fill in a form. `fields` have their
+ *  schemaRefs resolved into inline `schema` so both the console and external
+ *  callers can render/validate without another lookup. */
+export interface FlowPendingForm {
+  /** The flow run that owns the waiting form node. For a paused subflow this
+   *  is the descendant run; submissions must be sent to this run id. */
+  runId: string;
+  nodeId: string;
+  label: string;
+  title: string;
+  description: string | null;
+  iteration: number | null;
+  fields: ParamSpec[];
 }
 
 export interface RunSummary {
@@ -1030,4 +1050,115 @@ export interface LlmUpstreamModels {
   models: string[];
   reason?: string;
   error?: string;
+}
+
+/* ------------------------------------------------------------------ *
+ * Public HTTP API (/api/v1)                                            *
+ * ------------------------------------------------------------------ */
+
+export interface PublicBook {
+  id: string;
+  name: string;
+  description: string | null;
+  goal: string;
+  inputSchema: ParamSpec[];
+  outputSchema: Record<string, unknown> | null;
+  tags: string[];
+  updatedAt: string;
+}
+
+export interface PublicFlow {
+  id: string;
+  name: string;
+  description: string | null;
+  inputSchema: ParamSpec[];
+  outputSchema: ParamSchemaFragment | null;
+  tags: string[];
+  updatedAt: string;
+}
+
+export interface PublicBookRun {
+  id: string;
+  bookId: string;
+  status: string;
+  trigger: string;
+  mode: string;
+  queuedAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+  durationMs: number | null;
+  errorMessage: string | null;
+}
+
+export interface PublicFlowRun {
+  id: string;
+  flowId: string;
+  status: string;
+  trigger: string;
+  mode: string;
+  queuedAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+  durationMs: number | null;
+  errorMessage: string | null;
+  failedNodeId: string | null;
+  pendingForm: FlowPendingForm | null;
+}
+
+export interface PublicRunAccepted {
+  id: string;
+  status: string;
+  trigger: string;
+  queued?: boolean;
+  position?: number;
+  deduped?: boolean;
+}
+
+/** A SchemaRecord row as exposed by `/api/v1/schema-records` (list preview). */
+export interface PublicSchemaRecordSummary {
+  id: string;
+  contentType: string;
+  schemaName: string | null;
+  schemaVersion: number | null;
+  schemaErrors: string | null;
+  bytes: number;
+  source: string | null;
+  fileName: string | null;
+  dataPreview: { head: string; truncated: boolean } | null;
+  /** Authenticated download/read URL for the record's bytes. */
+  contentUrl: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Full SchemaRecord as exposed by `/api/v1/schema-records/:id`. */
+export interface PublicSchemaRecordDetail extends Omit<PublicSchemaRecordSummary, "dataPreview"> {
+  data: string | null;
+  dataPreview: { head: string; truncated: boolean } | null;
+}
+
+export interface PublicSchemaRecordList {
+  items: PublicSchemaRecordSummary[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface PublicApiKeyView {
+  id: string;
+  name: string;
+  prefix: string;
+  createdAt: string;
+  lastUsedAt: string | null;
+  revokedAt: string | null;
+}
+
+/** `plaintext` is returned once, on creation, and is never stored. */
+export interface PublicApiKeyCreated extends PublicApiKeyView {
+  plaintext: string;
+}
+
+/** Quick-create input and response helper types for the console UI. */
+export interface CreatePublicApiKeyInput {
+  name: string;
 }

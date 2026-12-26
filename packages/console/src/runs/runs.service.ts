@@ -76,6 +76,16 @@ export class RunsService {
    *  Optional `dedupeKey` lets the caller be idempotent across retries
    *  or double-clicks; the enqueue layer derives one if you don't. */
   async trigger(input: TriggerRunInput) {
+    return this.enqueueFromInput(input, "manual");
+  }
+
+  /** Same door as `trigger`, but tagged so run history tells external API
+   *  callers apart from manual triggers. */
+  async triggerApi(input: TriggerRunInput) {
+    return this.enqueueFromInput(input, "api");
+  }
+
+  private async enqueueFromInput(input: TriggerRunInput, trigger: "manual" | "api") {
     if (!input.bookId) throw new BadRequestException("bookId is required");
     if (!isParamMap(input.params)) throw new BadRequestException("params must be a plain object map");
     if (input.deliveryOverrides !== undefined && !Array.isArray(input.deliveryOverrides)) {
@@ -85,7 +95,7 @@ export class RunsService {
       bookId: input.bookId,
       params: input.params,
       mode: input.mode ?? "auto",
-      trigger: "manual",
+      trigger,
       dedupeKey: input.dedupeKey,
       deliveryOverrides: input.deliveryOverrides,
     });

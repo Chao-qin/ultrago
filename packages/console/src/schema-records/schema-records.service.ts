@@ -30,7 +30,7 @@ const PREVIEW_CHARS = 200;
  *  as `\ud83d` and the browser renders as U+FFFD. A high surrogate in the last
  *  position means the pair straddles the cut, so drop it — one character short
  *  beats one broken one. */
-function previewOf(data: string | null): DataPreview | null {
+export function previewOf(data: string | null): DataPreview | null {
   if (data === null) return null;
   if (data.length <= PREVIEW_CHARS) return { head: data, truncated: false };
   const cut = data.slice(0, PREVIEW_CHARS);
