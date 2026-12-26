@@ -398,7 +398,7 @@ const HAND_POLL_BASELINE = new Map([
   ["doudian-publish-canonical:25:action", 3],
   ["doudian-publish-canonical:26:action", 2],
   ["doudian-publish-canonical:30:action", 1],
-  ["doudian-publish-canonical:35:action", 1],
+  ["doudian-publish-canonical:37:action", 1],
 ]);
 
 // ── 手抄 DOM 原语（§3.5）──────────────────────────────────────────────

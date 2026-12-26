@@ -28,5 +28,5 @@ export async function desktopBookSchemas(directory: string, rawSchema: string) {
     const citation = parseCitation(book.paramSchemaRef);
     return { ...citation, kind: 'book_input', jsonSchema: paramSpecsToJsonSchema(book.params || []), source: 'desktop-bundled' };
   }));
-  return [...inputs, { name: 'raw-1688-offer', version: 3, kind: 'entity', entity: 'product', jsonSchema: JSON.parse(await readFile(rawSchema, 'utf8')), source: 'desktop-bundled' }];
+  return [...inputs, { name: 'raw-1688-offer', version: 4, kind: 'entity', entity: 'product', jsonSchema: JSON.parse(await readFile(rawSchema, 'utf8')), source: 'desktop-bundled' }];
 }

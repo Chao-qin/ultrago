@@ -59,8 +59,8 @@ test("sync exposes only raw, category override, and one persistence union", () =
     name: "raw",
     portId: "p-raw",
     required: true,
-    description: "1688 原始抓取（raw-1688-offer@3 契约：offerId/sourceUrl/title/attributes/skus/captureMeta 必填）",
-    schemaRef: { name: "raw-1688-offer", version: 3 },
+    description: "1688 原始抓取（raw-1688-offer@4 契约：offerId/sourceUrl/title/attributes/skus/captureMeta 必填）",
+    schemaRef: { name: "raw-1688-offer", version: 4 },
   }, {
     name: "mode",
     portId: "p-mode",
@@ -157,10 +157,10 @@ test("sync gives the flow the complete JSON result contract", () => {
   const output = graph.nodes.find((node) => node.id === "flowOutput-result");
   const script = graph.nodes.find((node) => node.id === "script-preprocess");
 
-  assert.deepEqual(script.config.inputSchema.properties.raw, { 'x-bcp-schema-ref': { name: 'raw-1688-offer', version: 3 } });
+  assert.deepEqual(script.config.inputSchema.properties.raw, { 'x-bcp-schema-ref': { name: 'raw-1688-offer', version: 4 } });
   assert.deepEqual(script.config.outputSchema, PRODUCT_PREPROCESS_OUTPUT_SCHEMA);
   assert.deepEqual(output.config.schema, PRODUCT_PREPROCESS_OUTPUT_SCHEMA);
-  assert.deepEqual(PRODUCT_PREPROCESS_OUTPUT_SCHEMA.properties.canonical.anyOf[0], { 'x-bcp-schema-ref': { name: 'canonical-product', version: 8 } });
+  assert.deepEqual(PRODUCT_PREPROCESS_OUTPUT_SCHEMA.properties.canonical.anyOf[0], { 'x-bcp-schema-ref': { name: 'canonical-product', version: 9 } });
   assert.equal('addv2' in PRODUCT_PREPROCESS_OUTPUT_SCHEMA.properties, false);
   assert.deepEqual(graph.edges.find((edge) => edge.id === "edge-result"), {
     ...oldGraph.edges[2],

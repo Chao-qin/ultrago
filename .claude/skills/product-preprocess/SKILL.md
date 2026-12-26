@@ -71,6 +71,12 @@ Schema 真相源是 Console 注册表。运行时通过 GET 获取 canonical 契
 
 - 不猜类目、属性值 ID、商家资质或证书号。LLM 通道失败和无匹配应留下明确原因，不能回退为字符串相似度猜测。
 - 无 options 的必填资质字段交商家提供。带 options 的推断必须有商品信息证据；不能覆盖来源真值。
+- 1688 采集增强字段的消费（raw-1688-offer@4 → canonical-product@9）：
+  - `video` → `canonical.images.video`，只保留来源原始视频 URL 与采集时从页面 `<video>` 读到的 `durationSeconds`，**不下载、不转存图床**；发布 book 直接用该 URL 取源上传到抖店主图视频控件（抖店 addV2 对应字段是素材库 `material_video_id`，发布页只暴露 `.mp4` 文件上传）。**必须先校验抖店主图视频上限 60 秒**：超过 60 秒或缺少时长的视频在预处理阶段会被剔除并记 warning，发布 book 上传前也会再次校验并拒绝超限视频。
+  - `qualifications` → `canonical.qualifications` 留档，并确定性映射到类目属性（如「商品3C认证码」→「CCC证书编号」）；类目要求的证件图/附件仍需人工提供，资质门只在来源确实带匹配证件图时才免除阻断。
+  - `company` → `canonical.source.company` 留档，并确定性映射到类目属性（生产企业名称 / 生产企业地址 / 生产企业统一社会信用代码）。
+  - `packInfo` → 按规格匹配写入 `canonical.skus[].weightGram`、`canonical.shipping.weightGram`（最大含包装重量）与 `canonical.shipping.packageDimensionsCm`（最大长宽高），同时确定性映射到类目的含包装最大重量/尺寸等属性。
+  - 类目确定后的这些字段映射是对结构化采集事实的确定性填充，不交给 LLM 推断；LLM 只负责类目属性名/枚举值的语义匹配与带 options 的必填兜底。
 - 缺失、非正价格以及默认配置中的零库存 SKU 会被剔除；`preprocessConfig.sku.dropZeroStock`
   可关闭零库存剔除；同一商品保留各 SKU 的来源价差异。
 - 图片在内存中下载、裁剪、检测并上传，canonical 的 `url` 为可用地址，`sourceUrl` 保留来源。检测不可用必须阻断，不能当作通过。

@@ -24,7 +24,7 @@ test('shop book output matches the bundled snapshot contract and leaves customiz
   await installShopBook(library, dir);
   const path = join(dir, 'doudian-shopprofile.json');
   const book = JSON.parse(await readFile(path, 'utf8'));
-  for (const ref of [book.paramSchemaRef, book.outputSchemaRef, 'shop-profile@2', 'product-preprocess-config@2', 'canonical-product@8']) {
+  for (const ref of [book.paramSchemaRef, book.outputSchemaRef, 'shop-profile@2', 'product-preprocess-config@2', 'canonical-product@9']) {
     assert.ok(contracts.some(s => s.name + '@' + s.version === ref), ref);
   }
   assert.equal(book.steps.at(-2).action.method, 'local.eval');

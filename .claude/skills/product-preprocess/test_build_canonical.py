@@ -852,5 +852,106 @@ class 文案统一清洗Tests(unittest.TestCase):
         self.assertEqual(result["preprocessConfig"]["configId"], "test-config")
 
 
+class CaptureEnrichmentTests(unittest.TestCase):
+    def _raw(self):
+        return {
+            "offerId": "123456789",
+            "sourceUrl": "https://detail.1688.com/offer/123456789.html",
+            "title": "彩盒装过家家玩具儿童生日礼物",
+            "pageState": "product",
+            "attributes": [{"Label": "材质", "Value": "ABS"}],
+            "skuDimensions": ["颜色"],
+            "skus": [
+                {"Price": 10.5, "Quantity": 8, "SkuSpec": [{"PropertyName": "颜色", "ValueName": "红色"}]},
+                {"Price": 12.0, "Quantity": 6, "SkuSpec": [{"PropertyName": "颜色", "ValueName": "蓝色"}]},
+            ],
+            "skuImages": [],
+            "mainImages": ["https://e.com/m.jpg"],
+            "detailImages": ["https://e.com/d.jpg"],
+            "video": {
+                "url": "https://cloud.video.taobao.com/play/demo.mp4",
+                "coverUrl": "https://e.com/cover.jpg",
+                "videoId": "demo",
+                "title": "主图视频",
+                "durationSeconds": 12.5,
+            },
+            "qualifications": [{
+                "name": "商品3C认证码",
+                "value": "2023152202047713",
+                "content": "中国强制性产品认证编号",
+                "iconUrl": "https://e.com/icon.png",
+                "baikeUrl": "https://baike.example/1",
+                "baikeId": 123,
+                "fid": 456,
+            }],
+            "company": {
+                "memberId": "b2b-1",
+                "name": "测试玩具有限公司",
+                "address": "广东省汕头市测试路 1 号",
+                "socialCreditCode": "91440515MAKKRTTJ8N",
+                "legalRepresentative": "张三",
+                "certifications": [],
+            },
+            "packInfo": {
+                "label": "商品件重尺",
+                "unitWeight": 0,
+                "columns": [
+                    {"name": "sku1", "label": "规格", "precision": 0},
+                    {"name": "length", "label": "长(cm)", "precision": 2},
+                    {"name": "width", "label": "宽(cm)", "precision": 2},
+                    {"name": "height", "label": "高(cm)", "precision": 2},
+                    {"name": "volume", "label": "体积(cm³)", "precision": 3},
+                    {"name": "weight", "label": "重量(g)", "precision": 0},
+                ],
+                "rows": [
+                    {"skuId": 1, "values": {"sku1": "红色", "length": 30.5, "width": 14, "height": 20, "volume": 8540, "weight": 1720}},
+                    {"skuId": 2, "values": {"sku1": "蓝色", "length": 31, "width": 15, "height": 21, "volume": 9765, "weight": 1760}},
+                ],
+            },
+            "captureMeta": {"attributeCount": 1, "skuCount": 2, "videoCount": 1, "qualificationCount": 1, "companyCaptured": True},
+        }
+
+    def test_video_uses_original_url_without_download(self):
+        assets = {}
+        result = build_canonical(self._raw(), PROFILE, LIMITS, image_assets=assets)
+        self.assertEqual(result["images"]["video"]["url"], "https://cloud.video.taobao.com/play/demo.mp4")
+        self.assertEqual(result["images"]["video"]["videoId"], "demo")
+        self.assertEqual(result["images"]["video"]["durationSeconds"], 12.5)
+        self.assertNotIn("/images/video", assets)
+
+    def test_video_over_60_seconds_is_dropped_with_warning(self):
+        data = self._raw()
+        data["video"]["durationSeconds"] = 72.516
+        result = build_canonical(data, PROFILE, LIMITS)
+        self.assertNotIn("video", result["images"])
+        self.assertIn("video_too_long", codes(result, "warnings"))
+        self.assertTrue(any(r["detectedBy"] == "build_canonical" and "72.516" in r["reason"]
+                            for r in result["images"]["removed"]))
+
+    def test_video_without_duration_is_dropped_with_warning(self):
+        data = self._raw()
+        data["video"].pop("durationSeconds")
+        result = build_canonical(data, PROFILE, LIMITS)
+        self.assertNotIn("video", result["images"])
+        self.assertIn("video_duration_unknown", codes(result, "warnings"))
+
+    def test_qualifications_company_and_pack_info_are_consumed(self):
+        result = build_canonical(self._raw(), PROFILE, LIMITS)
+        self.assertEqual(result["qualifications"][0]["name"], "商品3C认证码")
+        self.assertEqual(result["qualifications"][0]["value"], "2023152202047713")
+        self.assertEqual(result["qualifications"][0]["fid"], 456)
+        self.assertEqual(result["source"]["company"]["name"], "测试玩具有限公司")
+        self.assertEqual(result["source"]["company"]["socialCreditCode"], "91440515MAKKRTTJ8N")
+        self.assertEqual([sku.get("weightGram") for sku in result["skus"]], [1720, 1760])
+        self.assertEqual(result["shipping"]["weightGram"], 1760)
+        self.assertEqual(result["shipping"]["packageDimensionsCm"], {"length": 31, "width": 15, "height": 21})
+
+    def test_normalize_preserves_enrichment_fields(self):
+        normalized = _normalize_raw_input(self._raw())
+        for key in ("video", "qualifications", "company", "packInfo"):
+            self.assertIn(key, normalized)
+            self.assertEqual(normalized[key], self._raw()[key])
+
+
 if __name__ == "__main__":
     unittest.main()

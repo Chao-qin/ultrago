@@ -22,6 +22,9 @@ export const BOOK_UPGRADES = {
     // b014ca0: opens the legacy form via category_leaf_id and follows the
     // updated title placeholder.
     '579edd141cbb8e193f7d92bd25e7d4906e6909ce1c02ecbaf74c35a52376414d',
+    // dd73698: consumes 1688 capture enrichment fields (video/weight/qualifications)
+    // and supports multi-input measure attributes from category schema.
+    'f9d4a315f54af5e051a2e2d73a1c06f1cb386321c151a64e09cbb0a64d94a66f',
   ]),
   'doudian-image-text-publish': new Set([
     // 68b3dea
@@ -98,7 +101,7 @@ export async function shopContracts(directory) {
   ]) {
     contracts.push({ name, version, kind, entity, jsonSchema: JSON.parse(await readFile(join(directory, name + '.schema.json'), 'utf8')) });
   }
-  contracts.push({ name: 'canonical-product', version: 8, kind: 'canonical', entity: 'product',
+  contracts.push({ name: 'canonical-product', version: 9, kind: 'canonical', entity: 'product',
     jsonSchema: JSON.parse(await readFile(join(directory, 'canonical.schema.json'), 'utf8')) });
   return contracts;
 }

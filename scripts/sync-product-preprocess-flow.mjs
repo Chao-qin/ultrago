@@ -54,7 +54,7 @@ export const PRODUCT_INPUT_SCHEMA = {
   additionalProperties: false,
   required: ["raw"],
   properties: {
-    raw: { 'x-bcp-schema-ref': { name: 'raw-1688-offer', version: 3 } },
+    raw: { 'x-bcp-schema-ref': { name: 'raw-1688-offer', version: 4 } },
     mode: { type: "string", enum: ["draft", "publish"] },
     category: CATEGORY_OVERRIDE_SCHEMA,
     persist: PERSIST_SCHEMA,
@@ -68,7 +68,7 @@ export const PRODUCT_PREPROCESS_OUTPUT_SCHEMA = {
   required: ['canonical', 'publication', 'outcome'],
   properties: {
     canonical: {
-      anyOf: [{ 'x-bcp-schema-ref': { name: 'canonical-product', version: 8 } }, { type: 'object', maxProperties: 0 }],
+      anyOf: [{ 'x-bcp-schema-ref': { name: 'canonical-product', version: 9 } }, { type: 'object', maxProperties: 0 }],
     },
     publication: {
       type: 'object',
@@ -155,8 +155,8 @@ export function syncProductPreprocessGraph(graph) {
         name: "raw",
         portId: "p-raw",
         required: true,
-        description: "1688 原始抓取（raw-1688-offer@3 契约：offerId/sourceUrl/title/attributes/skus/captureMeta 必填）",
-        schemaRef: { name: "raw-1688-offer", version: 3 },
+        description: "1688 原始抓取（raw-1688-offer@4 契约：offerId/sourceUrl/title/attributes/skus/captureMeta 必填）",
+        schemaRef: { name: "raw-1688-offer", version: 4 },
       },
        {
         name: "mode",

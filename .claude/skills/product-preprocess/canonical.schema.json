@@ -59,6 +59,88 @@
           "type": "string",
           "format": "date-time",
           "description": "采集时刻。用于判断素材是否过期。"
+        },
+        "company": {
+          "type": "object",
+          "description": "供应商主体工商信息（来自 1688 Mtop wp_pc_shop_basic_info，溯源/合规留档；可确定性回填到类目的生产企业字段）。",
+          "additionalProperties": false,
+          "required": [
+            "memberId",
+            "name",
+            "address",
+            "socialCreditCode"
+          ],
+          "properties": {
+            "memberId": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "address": {
+              "type": "string"
+            },
+            "socialCreditCode": {
+              "type": "string"
+            },
+            "legalRepresentative": {
+              "type": "string"
+            },
+            "registeredCapital": {
+              "type": "string"
+            },
+            "registrationNumber": {
+              "type": "string"
+            },
+            "registrationAuthority": {
+              "type": "string"
+            },
+            "establishedDate": {
+              "type": "string"
+            },
+            "enterpriseType": {
+              "type": "string"
+            },
+            "businessScope": {
+              "type": "string"
+            },
+            "businessLine": {
+              "type": "string"
+            },
+            "productionService": {
+              "type": "string"
+            },
+            "yearsOnPlatform": {
+              "type": "string"
+            },
+            "customerStar": {
+              "type": "string"
+            },
+            "province": {
+              "type": "string"
+            },
+            "city": {
+              "type": "string"
+            },
+            "authProviderName": {
+              "type": "string"
+            },
+            "authPassDate": {
+              "type": "string"
+            },
+            "checkYear": {
+              "type": "string"
+            },
+            "summary": {
+              "type": "string"
+            },
+            "certifications": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            }
+          }
         }
       }
     },
@@ -335,8 +417,45 @@
               }
             }
           }
+        },
+        "video": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "url",
+            "durationSeconds"
+          ],
+          "description": "主图视频。url 保留来源平台原始视频链接，预处理不下载、不转存图床；发布 book 直接用该 URL 取源上传到抖店素材库。",
+          "properties": {
+            "url": {
+              "type": "string",
+              "format": "uri",
+              "description": "原始视频直链（1688/淘宝 CDN）。"
+            },
+            "coverUrl": {
+              "type": "string",
+              "format": "uri",
+              "description": "视频封面原始 URL。"
+            },
+            "videoId": {
+              "type": "string",
+              "description": "来源平台视频 ID。"
+            },
+            "title": {
+              "type": "string",
+              "description": "来源视频标题。"
+            },
+            "durationSeconds": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 60,
+              "description": "视频时长（秒）。抖店主图视频硬上限 60 秒；超过上限或时长缺失的视频在预处理阶段会被剔除并记 warning，不进入发布。"
+            }
+          },
+          "x-doudian": "material_video_id（抖店发布页的「主图视频」仅暴露 .mp4 文件上传，暂无 URL 入参；发布 book 会用此 URL 取源后上传）"
         }
-      }
+      },
+      "x-doudian-video-max-duration-seconds": 60
     },
     "specs": {
       "type": "array",
@@ -444,7 +563,7 @@
           "weightGram": {
             "type": "number",
             "exclusiveMinimum": 0,
-            "description": "该 SKU 重量（克）。抖店的 delivery_infos 里按 info_type=weight 传。",
+            "description": "该 SKU 重量（克），来自 1688 packInfo 按规格匹配的件重；抖店的 delivery_infos 里按 info_type=weight 传。",
             "x-doudian": "spec_prices[].delivery_infos[{info_type:weight, info_value, info_unit:g}]"
           }
         }
@@ -480,7 +599,7 @@
     },
     "shipping": {
       "type": "object",
-      "description": "物流与发货。这些字段来自 shop-profile，raw.json 推导不出。",
+      "description": "物流与发货。freight/presell 来自 shop-profile；weightGram 与 packageDimensionsCm 可由 1688 packInfo（含包装件重尺）推导。",
       "additionalProperties": false,
       "properties": {
         "freightTemplateId": {
@@ -491,7 +610,7 @@
         },
         "weightGram": {
           "type": "number",
-          "description": "商品重量（克）",
+          "description": "商品重量（克）。有 packInfo 时取各 SKU 含包装重量的最大值，否则来自 shop-profile。",
           "x-doudian": "weight + weight_unit=1(g)"
         },
         "presellType": {
@@ -509,6 +628,30 @@
           "type": "integer",
           "description": "承诺发货时间（天）。现货和阶梯模式必填。支持 9999(当日发) / 1(次日发) / 2(48小时发)，具体范围查 /product/getProductUpdateRule。不传默认 2 天。",
           "x-doudian": "delivery_delay_day"
+        },
+        "packageDimensionsCm": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "length",
+            "width",
+            "height"
+          ],
+          "description": "含包装最大尺寸（厘米），取各 SKU 件重尺的长/宽/高最大值，供类目「含包装最大尺寸」与运费/物流信息使用。",
+          "properties": {
+            "length": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "width": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "height": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          }
         }
       }
     },
@@ -604,7 +747,7 @@
     },
     "qualifications": {
       "type": "array",
-      "description": "类目资质。【本期未实现】需按类目查 /product/qualificationConfig 才知道要哪些，类目未定时无法确定，空数组不代表不需要。",
+      "description": "商品资质/认证信息（如 1688 商品详情页的 3C 认证码等；类目要求的图片资质仍需人工提供）。按来源留档，并可确定性映射到类目资质属性。",
       "items": {
         "type": "object",
         "required": [
@@ -618,13 +761,31 @@
           "value": {
             "type": "string"
           },
+          "content": {
+            "type": "string"
+          },
+          "iconUrl": {
+            "type": "string"
+          },
+          "baikeUrl": {
+            "type": "string"
+          },
+          "baikeId": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "fid": {
+            "type": "integer",
+            "minimum": 0
+          },
           "imageUrls": {
             "type": "array",
             "items": {
               "type": "string"
             }
           }
-        }
+        },
+        "additionalProperties": false
       },
       "x-doudian": "quality_list"
     },
@@ -660,13 +821,32 @@
     "preprocessConfig": {
       "type": "object",
       "description": "本次商品实际使用的预处理配置摘要。不投影到抖店，用于追溯价格、文本、库存和图片策略。",
-      "required": ["configId", "schemaName", "schemaVersion", "effective"],
+      "required": [
+        "configId",
+        "schemaName",
+        "schemaVersion",
+        "effective"
+      ],
       "additionalProperties": false,
       "properties": {
-        "configId": { "type": "string", "minLength": 1, "description": "配置 SchemaRecord 的业务标识。" },
-        "schemaName": { "const": "product-preprocess-config", "description": "配置契约名称。" },
-        "schemaVersion": { "const": 2, "description": "配置契约版本：product-preprocess-config 的 registry 版本（不是本 canonical 的 schemaVersion）。Python 侧由 preprocess_config.PREPROCESS_CONFIG_SCHEMA_VERSION 写入，两边必须一致。" },
-        "effective": { "type": "object", "additionalProperties": true, "description": "本次运行归一化后的有效策略摘要。" }
+        "configId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "配置 SchemaRecord 的业务标识。"
+        },
+        "schemaName": {
+          "const": "product-preprocess-config",
+          "description": "配置契约名称。"
+        },
+        "schemaVersion": {
+          "const": 2,
+          "description": "配置契约版本：product-preprocess-config 的 registry 版本（不是本 canonical 的 schemaVersion）。Python 侧由 preprocess_config.PREPROCESS_CONFIG_SCHEMA_VERSION 写入，两边必须一致。"
+        },
+        "effective": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "本次运行归一化后的有效策略摘要。"
+        }
       }
     },
     "agentNotes": {

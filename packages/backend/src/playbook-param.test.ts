@@ -235,6 +235,60 @@ test("发布书：一张主图都没有仍然当场炸，不许静默发一个�
 });
 
 
+test("发布书：主图视频是可选步骤，上传前校验 60 秒上限并拒绝超限视频", async () => {
+  const playbook = JSON.parse(await readFile(resolve(dirname(fileURLToPath(import.meta.url)), "../../../resource/playbooks/doudian-publish-canonical.json"), "utf8")) as Playbook;
+  const base = {
+    title: { text: "测试商品" },
+    category: { doudianLeafId: 1, doudianPath: ["测试类目"], categoryProps: [] },
+    images: {
+      main: [{ url: "https://example.test/m0.jpg" }],
+      detail: [{ url: "https://example.test/d0.jpg" }],
+    },
+    skus: [], specs: [], attributes: [],
+  };
+  const paramsFor = (product: unknown) => applyParamDefaults(playbook.params, { product, mode: "draft" }, {
+    bookName: playbook.name, runId: "fixture", planId: "fixture-plan", uuid: "fixture-uuid",
+  });
+  const isVideoUpload = (s: Playbook["steps"][number]) =>
+    s.action?.method === "browser.upload" && String(s.action.params.css ?? "").includes("主图视频");
+  const isVideoGuard = (s: Playbook["steps"][number]) => s.goal.startsWith("上传前校验主图视频时长");
+
+  const noVideoParams = paramsFor(base);
+  const noVideo = instantiateSteps(playbook.steps, noVideoParams);
+  assert.equal(noVideo.some(isVideoUpload), false);
+  assert.equal(noVideo.some(isVideoGuard), false);
+
+  const okProduct = { ...base, images: { ...base.images, video: { url: "https://example.test/v.mp4", durationSeconds: 12.5 } } };
+  const okParams = paramsFor(okProduct);
+  const okSteps = instantiateSteps(playbook.steps, okParams);
+  const guard = okSteps.find(isVideoGuard);
+  const upload = okSteps.find(isVideoUpload);
+  assert.ok(guard && upload, "有视频时应同时产出时长校验和上传两步");
+  assert.equal((upload.action!.params.attachmentFrom as { url: string }).url, "https://example.test/v.mp4");
+  assert.equal(upload.action!.params.filename, "main-video-12.5s.mp4");
+
+  const guardParams = fillSlots(guard.action!.params as Record<string, unknown>, okParams) as { code: string };
+  const guardCode = Array.isArray(guardParams.code) ? guardParams.code.join("\n") : guardParams.code;
+  assert.deepEqual(new Function(`return (${guardCode});`)(), { ok: true, durationSeconds: 12.5, max: 60 });
+
+  const longProduct = { ...base, images: { ...base.images, video: { url: "https://example.test/v.mp4", durationSeconds: 72.516 } } };
+  const longParams = paramsFor(longProduct);
+  const longGuard = instantiateSteps(playbook.steps, longParams).find(isVideoGuard)!;
+  const longGuardParams = fillSlots(longGuard.action!.params as Record<string, unknown>, longParams) as { code: string };
+  const longGuardCode = Array.isArray(longGuardParams.code) ? longGuardParams.code.join("\n") : longGuardParams.code;
+  assert.throws(() => new Function(`return (${longGuardCode});`)(), /72\.516.*60/);
+
+  const missingDuration = { ...base, images: { ...base.images, video: { url: "https://example.test/v.mp4" } } };
+  const missingParams = paramsFor(missingDuration);
+  const missingSteps = instantiateSteps(playbook.steps, missingParams);
+  assert.equal(missingSteps.some(isVideoUpload), false, "缺少时长的视频不应上传");
+  const missingGuard = missingSteps.find(isVideoGuard);
+  assert.ok(missingGuard, "缺少时长时校验步骤仍在，并应明确拒绝");
+  const missingGuardParams = fillSlots(missingGuard.action!.params as Record<string, unknown>, missingParams) as { code: string };
+  const missingGuardCode = Array.isArray(missingGuardParams.code) ? missingGuardParams.code.join("\n") : missingGuardParams.code;
+  assert.throws(() => new Function(`return (${missingGuardCode});`)(), /缺少有效时长/);
+});
+
 test("录制时 verify 里嵌套的本次取值也换成 {{slot}}，回放换数据才验得过", async () => {
   const { extractSlots } = await import("./playbook.js");
   const verify = { elementValue: { name: "标题", equals: "夏季连衣裙" }, networkOk: { urlIncludes: "/item/夏季连衣裙" }, textPresent: "夏季连衣裙" };

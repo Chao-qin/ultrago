@@ -232,8 +232,14 @@
         },
         "title": {
           "type": "string"
+        },
+        "durationSeconds": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "视频时长（秒）。抖店主图视频上限 60 秒；缺失时预处理会跳过该视频，不盲传。"
         }
-      }
+      },
+      "description": "主图视频（来自 1688 详情页 gallery.video + DOM <video> 元数据）。抖店主图视频上限 60 秒；durationSeconds 由采集 book 从页面 video 元素读取。"
     },
     "qualifications": {
       "type": "array",
