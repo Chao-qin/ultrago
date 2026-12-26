@@ -2969,8 +2969,10 @@ html[data-theme="light"] .status-pill {
   .frd-page, .frd-main-grid, .frd-timeline, .frd-timeline-card, .frd-tl-scroll, .frd-tl-item, .frd-tl-card { min-width: 0; }
   .frd-page, .frd-main-grid, .frd-tl-scroll { overflow-x: clip; }
   .frd-main-grid { grid-template-columns: minmax(0, 1.45fr) minmax(380px, 1fr); flex: none; min-height: 0; align-items: start; }
-  .frd-timeline-card { flex: none; min-height: 0; max-height: calc(100vh - 300px); }
-  .frd-tl-scroll { flex: 0 1 auto; max-height: calc(100vh - 420px); overflow-y: auto; }
+  /* 时间线卡片吃满首屏剩余高度：顶部 chrome/页头约 248px + 底部 padding 28px + 4px 余量。
+     内部滚动只在内容真的超过这块高度时发生，不能先按更小的固定上限提前滚动、把下方留空。 */
+  .frd-timeline-card { flex: none; min-height: 0; max-height: calc(100vh - 280px); }
+  .frd-tl-scroll { flex: 0 1 auto; max-height: none; overflow-y: auto; }
   .frd-tl-list { min-height: 0; }
   .frd-tl-item { flex-grow: 0; }
   .frd-detail-shell { align-self: start; min-height: 0; }
