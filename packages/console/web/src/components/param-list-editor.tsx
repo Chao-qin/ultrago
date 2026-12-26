@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Button, Input, InputNumber, Modal, Space, Typography } from 'antd';
+import { Button, Input, InputNumber, Modal, Space, Switch, Typography } from 'antd';
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import type { ParamSchemaFragment, ParamSpec } from '@bcp/shared';
 import type { SchemaRow } from '../lib/types';
@@ -15,6 +15,7 @@ export function ParamListEditor({
   namePlaceholder = '参数名',
   addLabel = '添加参数',
   hint = '每个参数会成为本节点的一个输出端口，触发流程时按名字填值',
+  allowHidden = false,
 }: {
   params: ParamSpec[];
   onChange: (next: ParamSpec[]) => void;
@@ -23,6 +24,7 @@ export function ParamListEditor({
   namePlaceholder?: string;
   addLabel?: string;
   hint?: string;
+  allowHidden?: boolean;
 }): JSX.Element {
   const patch = (index: number, next: Partial<ParamSpec>) =>
     onChange(params.map((param, current) => (current === index ? { ...param, ...next } : param)));
@@ -60,6 +62,12 @@ export function ParamListEditor({
                   onChange={(event) => patch(index, { schema: withSchemaValue(param.schema, 'title', event.target.value || undefined) })}
                 />
                 <Input size='small' value={param.description ?? ''} placeholder='这个参数的用途' onChange={(event) => patch(index, { description: event.target.value || undefined })} />
+                {allowHidden && (
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <Switch size='small' checked={param.schema?.['x-bcp-hidden'] === true} onChange={(checked) => patch(index, { schema: withSchemaValue(param.schema, 'x-bcp-hidden', checked ? true : undefined) })} />
+                    <Typography.Text type='secondary' style={{ fontSize: 12 }}>运行表单中隐藏（端口与默认值仍保留）</Typography.Text>
+                  </span>
+                )}
                 {(param.schema?.type === 'string' || Array.isArray(param.schema?.enum)) && (
                   <>
                     <Space.Compact block>

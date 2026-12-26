@@ -70,19 +70,22 @@ const REVIEW_BUILD_INPUT_SCHEMA = {
 const REVIEW_REVALIDATE_INPUT_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['document'],
+  required: ['document', 'decision'],
   properties: {
     document: { 'x-bcp-schema-ref': { name: 'canonical-product', version: 10 } },
+    decision: { type: 'string', enum: ['publish', 'draft'] },
   },
 };
 
 const REVIEW_REVALIDATE_OUTPUT_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['canonical', 'publication', 'validation'],
+  required: ['canonical', 'publication', 'mode', 'downgraded', 'validation'],
   properties: {
     canonical: { 'x-bcp-schema-ref': { name: 'canonical-product', version: 10 } },
     publication: clone(PRODUCT_PREPROCESS_OUTPUT_SCHEMA.properties.publication),
+    mode: { type: 'string', enum: ['publish', 'draft'] },
+    downgraded: { type: 'boolean' },
     validation: { type: 'object', additionalProperties: true },
   },
 };
@@ -141,7 +144,8 @@ export function syncProductPreprocessPublishGraph(graph, { capture, publish, pre
     params: [
       { name: 'offerUrl', portId: 'p-offer-url', required: true, description: '1688 商品详情页 URL', schema: { type: 'string', minLength: 1 } },
       { name: 'profile', portId: 'p-profile', required: true, schemaRef: { name: 'shop-profile' } },
-      { name: 'category', portId: 'p-category', required: false, schema: clone(PRODUCT_INPUT_SCHEMA.properties.category) },
+      // 分类实际不由人工填写（自动解析/类目解析 book 兜底），只在画布保留端口与连线。
+      { name: 'category', portId: 'p-category', required: false, schema: { ...clone(PRODUCT_INPUT_SCHEMA.properties.category), 'x-bcp-hidden': true } },
       { name: 'preprocessConfig', portId: 'p-preprocess-config', required: false, description: '商品预处理策略配置：从 product-preprocess-config SchemaRecord 选择；省略时使用默认策略。', schemaRef: { name: 'product-preprocess-config', version: 3 } },
       { name: 'model', portId: 'p-model', required: false, description: '可选：本次运行使用的网关模型 id（网关 /v1/models 里的，例如 gpt-5.6-terra）。留空则由脚本按网关模型表自动选择。', schema: { type: 'string', 'x-bcp-options-source': 'llm-models' } },
     ],
@@ -194,9 +198,23 @@ export function syncProductPreprocessPublishGraph(graph, { capture, publish, pre
   reviewNode.label = '人工审阅确认';
   reviewNode.config = {
     title: '商品审阅确认',
-    description: '核对表单预检问题；可直接修改数据，确认后会重新校验并重跑发布 book（不重做采集与预处理）。',
+    description: '核对表单预检问题；可修改标题、SKU 价格/库存和类目属性，图片/类目/质量报告/来源资质/店铺配置不可修改。确认后会重新校验并重跑发布 book（不重做采集与预处理）；不满足发布条件会自动降级为草稿。',
     documentSchemaRef: { name: 'canonical-product', version: 10 },
-    immutablePaths: ['/category'],
+    immutablePaths: [
+      '/category',
+      '/images',
+      '/qualityReport',
+      '/source',
+      '/qualifications',
+      '/preprocessConfig',
+      '/brand',
+      '/listing',
+      '/shipping',
+      '/afterSale',
+      '/pricing',
+      '/specs',
+      '/schemaVersion',
+    ],
   };
   decisionBranch.label = '审阅决定是否取消';
   decisionBranch.config = {
@@ -279,8 +297,9 @@ export function syncProductPreprocessPublishGraph(graph, { capture, publish, pre
     wire('edge-cancel-note', decisionBranch, 'cancel', cancelOutcome, 'note', '$.note'),
     wire('edge-revalidate-canonical', revalidate, 'output', publishNode, 'product', '$.canonical'),
     wire('edge-revalidate-publication', revalidate, 'output', publishNode, 'publication', '$.publication'),
+    wire('edge-revalidate-mode', revalidate, 'output', publishNode, 'mode', '$.mode'),
     wire('edge-review-proceed', decisionBranch, 'otherwise', revalidate, 'document', '$.document'),
-    wire('edge-review-decision-mode', decisionBranch, 'otherwise', publishNode, 'mode', '$.decision'),
+    wire('edge-review-proceed-decision', decisionBranch, 'otherwise', revalidate, 'decision', '$.decision'),
     wire('edge-cancelled', cancelOutcome, 'output', merge, 'cancelled'),
     wire('edge-completed', publishNode, 'outputs', merge, 'completed', '$.outcome'),
     wire('edge-stopped', branch, 'otherwise', merge, 'stopped', '$.outcome'),

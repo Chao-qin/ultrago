@@ -17,7 +17,14 @@ from review_pipeline import (  # noqa: E402
 
 SCHEMA_FIXTURE = json.loads((ROOT / "canonical.schema.json").read_text("utf-8"))
 PROPS = {
-    "1000003442": {"name": "钥匙扣", "path": "服装/服装配饰/钥匙扣", "props": []},
+    "1000003442": {
+        "name": "钥匙扣",
+        "path": "服装/服装配饰/钥匙扣",
+        "props": [
+            {"id": "2108", "name": "玩具类型", "required": False, "hidden": False, "options": [["1", "A"], ["2", "B"]]},
+            {"id": "2685", "name": "生产企业名称", "required": False, "hidden": False, "options": []},
+        ],
+    },
 }
 
 
@@ -37,6 +44,7 @@ def canonical():
         "specs": [{"name": "颜色", "values": [{"value": "红", "imageUrl": "https://e.com/s1.jpg"}]}],
         "skus": [{"specs": [{"name": "颜色", "value": "红"}], "price": 14.5, "stock": 1}],
         "attributes": [],
+        "qualityReport": {"errors": [], "risks": [], "warnings": [], "pending": []},
     }
 
 
@@ -65,6 +73,7 @@ class ReviewBuildTests(unittest.TestCase):
         # preview.missingRequired must not duplicate already captured rows.
         self.assertEqual(messages.count("资质缺失"), 1)
         self.assertEqual(review["meta"]["preview"]["formSnapshot"]["title"], "t")
+        self.assertTrue(any("素材库" in item for item in review["meta"]["sideEffects"]))
 
     def test_parse_check_error_keeps_unknown_shape_as_warning(self):
         parsed = parse_doudian_check_error("随便一段没有分隔符的话")
@@ -76,18 +85,84 @@ class RevalidateTests(unittest.TestCase):
     def test_revalidate_recomputes_publication_for_valid_edit(self):
         doc = canonical()
         doc["title"]["text"] = "人工修改后的合法标题"
-        result = revalidate_canonical(doc, schema=SCHEMA_FIXTURE, props_by_leaf=PROPS)
+        result = revalidate_canonical(doc, decision="publish", schema=SCHEMA_FIXTURE, props_by_leaf=PROPS)
         self.assertEqual(result["canonical"]["title"]["text"], "人工修改后的合法标题")
         self.assertTrue(result["publication"]["canDraft"])
         self.assertIn("validation", result)
         self.assertTrue(result["publication"]["canPublish"])
+        self.assertEqual(result["mode"], "publish")
+        self.assertFalse(result["downgraded"])
+        draft = revalidate_canonical(doc, decision="draft", schema=SCHEMA_FIXTURE, props_by_leaf=PROPS)
+        self.assertEqual(draft["mode"], "draft")
+        self.assertFalse(draft["downgraded"])
 
     def test_revalidate_recomputes_publication_for_invalid_edit(self):
         doc = canonical()
         doc["title"]["text"] = "超长" * 40
-        result = revalidate_canonical(doc, schema=SCHEMA_FIXTURE, props_by_leaf=PROPS)
+        result = revalidate_canonical(doc, decision="publish", schema=SCHEMA_FIXTURE, props_by_leaf=PROPS)
         self.assertFalse(result["publication"]["canPublish"])
         self.assertTrue(result["publication"]["missingRequired"])
+        self.assertEqual(result["mode"], "draft")
+        self.assertTrue(result["downgraded"])
+        self.assertIn("已降级为草稿", result["publication"]["missingRequired"][0])
+
+    def test_revalidate_rejects_invalid_decision(self):
+        with self.assertRaises(ValueError):
+            revalidate_canonical(canonical(), decision="auto", schema=SCHEMA_FIXTURE, props_by_leaf=PROPS)
+
+    def test_new_title_risk_blocks_publish_and_is_recorded(self):
+        doc = canonical()
+        doc["title"]["text"] = "最好的玩具挂件"
+        result = revalidate_canonical(doc, decision="publish", schema=SCHEMA_FIXTURE, props_by_leaf=PROPS)
+        self.assertFalse(result["publication"]["canPublish"])
+        self.assertEqual(result["mode"], "draft")
+        self.assertTrue(result["downgraded"])
+        codes = [r.get("code") for r in result["canonical"]["qualityReport"]["risks"]]
+        self.assertIn("title_superlative", codes)
+        self.assertTrue(any("审阅修改引入新风险" in msg for msg in result["publication"]["missingRequired"]))
+
+    def test_existing_risk_with_same_evidence_is_not_treated_as_new(self):
+        doc = canonical()
+        doc["title"]["text"] = "顶级玩具挂件"
+        doc["qualityReport"] = {
+            "errors": [],
+            "risks": [{
+                "code": "title_superlative",
+                "message": "old",
+                "field": "/title/text",
+                "evidence": "顶级",
+            }],
+            "warnings": [],
+            "pending": [],
+        }
+        result = revalidate_canonical(doc, decision="publish", schema=SCHEMA_FIXTURE, props_by_leaf=PROPS)
+        self.assertTrue(result["publication"]["canPublish"])
+        self.assertEqual(result["mode"], "publish")
+        self.assertFalse(result["downgraded"])
+
+    def test_margin_risk_is_recomputed_after_price_edit(self):
+        doc = canonical()
+        doc["preprocessConfig"] = {"effective": {"pricing": {"minMarginYuan": 5}}}
+        doc["skus"][0]["price"] = 14.5
+        doc["skus"][0]["sourcePrice"] = 14.0
+        result = revalidate_canonical(doc, decision="publish", schema=SCHEMA_FIXTURE, props_by_leaf=PROPS)
+        self.assertFalse(result["publication"]["canPublish"])
+        self.assertEqual(result["mode"], "draft")
+        codes = [r.get("code") for r in result["canonical"]["qualityReport"]["risks"]]
+        self.assertIn("margin_below_floor", codes)
+
+    def test_forced_draft_when_required_attribute_missing(self):
+        doc = canonical()
+        doc["attributes"] = []
+        props = {"1000003442": {
+            "name": "钥匙扣", "path": "x",
+            "props": [{"id": "2108", "name": "玩具类型", "required": True, "hidden": False, "options": [["1", "A"]]}],
+        }}
+        result = revalidate_canonical(doc, decision="publish", schema=SCHEMA_FIXTURE, props_by_leaf=props)
+        self.assertFalse(result["publication"]["canPublish"])
+        self.assertTrue(result["publication"]["canDraft"])
+        self.assertEqual(result["mode"], "draft")
+        self.assertTrue(result["downgraded"])
 
     def test_revalidate_rejects_unsafe_or_empty_edits(self):
         doc = canonical()
@@ -107,10 +182,117 @@ class RevalidateTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             revalidate_canonical(doc, schema=SCHEMA_FIXTURE, props_by_leaf=PROPS)
 
+    def test_attribute_validation_accepts_declared_options_and_free_text(self):
+        doc = canonical()
+        doc["attributes"] = [
+            {
+                "sourceName": "玩具类型", "rawValue": "A", "values": ["A"],
+                "doudianPropertyId": 2108,
+                "doudianValues": [{"valueId": 1, "name": "A", "diyType": 0}],
+            },
+            {
+                "sourceName": "生产企业名称", "rawValue": "某厂", "values": ["某厂"],
+                "doudianPropertyId": 2685,
+                "doudianValues": [{"valueId": None, "name": "某厂", "diyType": 1}],
+            },
+            {"sourceName": "未映射", "rawValue": "x", "values": ["x"], "doudianPropertyId": None},
+        ]
+        result = revalidate_canonical(doc, decision="draft", schema=SCHEMA_FIXTURE, props_by_leaf=PROPS)
+        self.assertEqual(result["mode"], "draft")
+
+    def test_attribute_validation_rejects_unknown_property_bad_option_and_bad_diy(self):
+        bad_cases = [
+            {"sourceName": "x", "rawValue": "1", "values": ["1"], "doudianPropertyId": 9999, "doudianValues": []},
+            {"sourceName": "玩具类型", "rawValue": "Z", "values": ["Z"], "doudianPropertyId": 2108,
+             "doudianValues": [{"valueId": 99, "name": "Z", "diyType": 0}]},
+            {"sourceName": "玩具类型", "rawValue": "A", "values": ["A"], "doudianPropertyId": 2108,
+             "doudianValues": [{"valueId": None, "name": "A", "diyType": 1}]},
+            {"sourceName": "玩具类型", "rawValue": "A", "values": ["A"], "doudianPropertyId": 2108,
+             "doudianValues": [{"valueId": 1, "name": "B", "diyType": 0}]},
+            {"sourceName": "生产企业名称", "rawValue": " ", "values": [""], "doudianPropertyId": 2685,
+             "doudianValues": [{"valueId": None, "name": " ", "diyType": 1}]},
+        ]
+        for attr in bad_cases:
+            doc = canonical()
+            doc["attributes"] = [attr]
+            with self.assertRaises(ValueError, msg=str(attr)):
+                revalidate_canonical(doc, decision="draft", schema=SCHEMA_FIXTURE, props_by_leaf=PROPS)
+
+    def test_sku_spec_validation_rejects_unknown_or_mismatched_specs(self):
+        doc = canonical()
+        doc["skus"][0]["specs"] = [{"name": "颜色", "value": "蓝"}]
+        with self.assertRaises(ValueError):
+            revalidate_canonical(doc, decision="draft", schema=SCHEMA_FIXTURE, props_by_leaf=PROPS)
+        doc = canonical()
+        doc["specs"].append({"name": "尺码", "values": [{"value": "S"}]})
+        with self.assertRaises(ValueError):
+            revalidate_canonical(doc, decision="draft", schema=SCHEMA_FIXTURE, props_by_leaf=PROPS)
+
+    def test_revalidate_does_not_mutate_input_document(self):
+        doc = canonical()
+        doc["title"]["text"] = "最好的玩具挂件"
+        before = copy.deepcopy(doc)
+        result = revalidate_canonical(doc, decision="publish", schema=SCHEMA_FIXTURE, props_by_leaf=PROPS)
+        self.assertEqual(doc, before)
+        self.assertEqual(result["canonical"]["qualityReport"]["risks"][0]["code"], "title_superlative")
+
+    def test_overlong_title_risk_is_recomputed_and_blocks_publish(self):
+        doc = canonical()
+        doc["title"]["text"] = "超长" * 35
+        result = revalidate_canonical(doc, decision="publish", schema=SCHEMA_FIXTURE, props_by_leaf=PROPS)
+        self.assertFalse(result["publication"]["canPublish"])
+        codes = [r.get("code") for r in result["canonical"]["qualityReport"]["risks"]]
+        self.assertIn("title_truncated", codes)
+        self.assertTrue(any("标题" in msg for msg in result["publication"]["missingRequired"]))
+        self.assertEqual(result["mode"], "draft")
+
+    def test_zero_margin_risk_recomputed_and_cleared_after_price_edit(self):
+        doc = canonical()
+        doc["skus"][0]["sourcePrice"] = 14.5
+        result = revalidate_canonical(doc, decision="publish", schema=SCHEMA_FIXTURE, props_by_leaf=PROPS)
+        codes = [r.get("code") for r in result["canonical"]["qualityReport"]["risks"]]
+        self.assertIn("price_not_marked_up", codes)
+        self.assertNotIn("margin_below_floor", codes)
+        self.assertEqual(result["mode"], "draft")
+        doc["skus"][0]["price"] = 19.9
+        fixed = revalidate_canonical(doc, decision="publish", schema=SCHEMA_FIXTURE, props_by_leaf=PROPS)
+        codes = [r.get("code") for r in fixed["canonical"]["qualityReport"]["risks"]]
+        self.assertNotIn("price_not_marked_up", codes)
+
+    def test_margin_risk_with_existing_code_but_more_skus_is_treated_as_new(self):
+        doc = canonical()
+        doc["preprocessConfig"] = {"effective": {"pricing": {"minMarginYuan": 5}}}
+        doc["skus"] = [
+            {"specs": [{"name": "颜色", "value": "红"}], "price": 14.5, "sourcePrice": 14.0, "stock": 1},
+            {"specs": [{"name": "颜色", "value": "蓝"}], "price": 11.0, "sourcePrice": 10.0, "stock": 1},
+        ]
+        doc["specs"] = [{"name": "颜色", "values": [{"value": "红"}, {"value": "蓝"}]}]
+        doc["qualityReport"]["risks"] = [{
+            "code": "margin_below_floor", "message": "old", "field": "/pricing", "evidence": "skus=[0]",
+        }]
+        result = revalidate_canonical(doc, decision="publish", schema=SCHEMA_FIXTURE, props_by_leaf=PROPS)
+        self.assertFalse(result["publication"]["canPublish"])
+        self.assertEqual(result["mode"], "draft")
+        self.assertTrue(any("审阅修改引入新风险" in msg for msg in result["publication"]["missingRequired"]))
+
+    def test_attribute_validation_rejects_duplicate_values(self):
+        doc = canonical()
+        doc["attributes"] = [{
+            "sourceName": "玩具类型", "rawValue": "A、A", "values": ["A", "A"],
+            "doudianPropertyId": 2108,
+            "doudianValues": [
+                {"valueId": 1, "name": "A", "diyType": 0},
+                {"valueId": 1, "name": "A", "diyType": 0},
+            ],
+        }]
+        with self.assertRaises(ValueError):
+            revalidate_canonical(doc, decision="draft", schema=SCHEMA_FIXTURE, props_by_leaf=PROPS)
+
     def test_cancel_outcome(self):
         outcome = cancel_outcome("先核对一下")
         self.assertEqual(outcome["status"], "cancelled")
         self.assertIn("先核对一下", outcome["reason"])
+        self.assertIn("不会自动删除", outcome["reason"])
         self.assertEqual(outcome["missingRequired"], [])
 
 

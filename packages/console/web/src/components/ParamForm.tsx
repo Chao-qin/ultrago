@@ -6,7 +6,7 @@ import type { SchemaCitationInput } from "@bcp/shared";
 import type { DefaultOptionType } from "antd/es/select";
 import type { ParamSchema } from "../lib/types";
 import type { AttachmentParamShape, ParamSchemaFragment } from "@bcp/shared";
-import { attachmentParamShape, resolveParamDefaults, resolveParamSchema, validateParams } from "@bcp/shared";
+import { attachmentParamShape, isHiddenParam, resolveParamDefaults, resolveParamSchema, validateParams } from "@bcp/shared";
 import { AttachmentField } from "./AttachmentField";
 import { BcpSelect } from "./BcpSelect";
 import { EnumValueInput, JsonValueInput } from './typed-value-input';
@@ -457,6 +457,15 @@ export function ParamFields({ schema, namePrefix = [], excludeNames = [], schema
         const resolved = resolveParamSchema(p, schemaResolver).schema;
         const effective = resolved ? { ...p, schema: resolved } : p;
         const s = asJsSchema(effective.schema);
+        if (isHiddenParam(effective.schema)) {
+          // Still register the field so a default value survives submit, but
+          // keep it out of sight and out of validation errors.
+          return (
+            <Form.Item key={p.name} name={[...namePrefix, p.name]} hidden>
+              <Input />
+            </Form.Item>
+          );
+        }
         // An attachment list is an array, but it is edited as files — not as
         // the JSON text the array/object branch below would ask for.
         const attachment = attachmentParamShape(effective);

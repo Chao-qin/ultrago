@@ -58,7 +58,7 @@ export function normalizeReviewEnvelope(input: unknown): ReviewEnvelope {
     ? input.issues.map(sanitizeIssue).filter((issue): issue is ReviewIssue => issue !== null)
     : [];
   const allowedActions = Array.isArray(input.allowedActions)
-    ? input.allowedActions.filter((id): id is string => typeof id === "string" && id.trim() !== "").map((id) => id.trim())
+    ? [...new Set(input.allowedActions.filter((id): id is string => typeof id === "string" && id.trim() !== "").map((id) => id.trim()))]
     : null;
   return {
     ...(typeof input.title === "string" && input.title.trim() ? { title: input.title.trim() } : {}),
@@ -66,7 +66,7 @@ export function normalizeReviewEnvelope(input: unknown): ReviewEnvelope {
     document: Object.prototype.hasOwnProperty.call(input, "document") ? input.document : null,
     issues,
     meta: isPlainObject(input.meta) ? input.meta : null,
-    allowedActions: allowedActions && allowedActions.length > 0 ? [...new Set(allowedActions)] : null,
+    allowedActions,
   };
 }
 
@@ -78,7 +78,9 @@ export function availableReviewActions(config: ReviewNodeConfig | undefined, env
     : DEFAULT_REVIEW_ACTIONS.map((action) => ({ ...action }));
   const allowed = envelope.allowedActions;
   const filtered = allowed ? configured.filter((action) => allowed.includes(action.id)) : configured;
-  return (filtered.length > 0 ? filtered : configured).map((action) => ({ ...action }));
+  // Fail closed: an envelope that restricts actions to ids the node does not
+  // expose yields no actions rather than widening to every configured action.
+  return filtered.map((action) => ({ ...action }));
 }
 
 function escapePointer(part: string): string {

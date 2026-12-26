@@ -137,6 +137,7 @@ export function FlowInputContract({
         <ParamListEditor
           schemas={schemas}
           params={params}
+          allowHidden
           onChange={(next) => onChange(withConfig(config, "params", withPortIds(next)))}
         />
       )}

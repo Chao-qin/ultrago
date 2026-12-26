@@ -405,10 +405,15 @@ SchemaRecord 只返回 `source` 属于已暴露且未删除的 Book 运行（`ru
 「审阅确认」（`review`）节点同属控制流等待节点：连线进入后流程 `paused` 并释放全局执行槽。上游传入审阅信封
 `{ document, issues?, title?, description?, allowedActions?, meta? }`，运行详情页展示字段级问题标记与可编辑 JSON；
 用户选择节点配置的动作（默认 `publish` / `draft` / `cancel`）并可附带 `note` 与编辑后的 `document`。
-提交时服务端校验动作合法性、不可变路径（`immutablePaths`，如 `/category`）与 `documentSchema` 契约，重复提交被拒绝。
+提交时服务端校验动作合法性（`allowedActions` 与节点配置无交集时 fail-closed，不提供任何动作）、不可变路径与 `documentSchema` 契约，重复提交被拒绝。
 节点产出 `{ result, decision, document, edited, edits, note, reviewId, reviewedAt, ...hash }`，其中 `edits` 是 JSON Pointer 级 diff。
-发布流程在填表预检（`doudian-publish-preview`，只填表+填写检查，不保存不发布）后暂停在审阅节点；取消走独立分支，
-继续发布/存草稿会用编辑后的 canonical 重新校验、重算 `publication` 后重跑 `doudian-publish-canonical`。
+发布流程在填表预检（`doudian-publish-preview`，只填表+填写检查，不保存不发布）后暂停在审阅节点；取消走独立分支。
+发布流程锁定 `/category`、`/images`、`/qualityReport`、`/source`、`/qualifications`、`/preprocessConfig`、`/brand`、`/listing`、`/shipping`、`/afterSale`、`/pricing`、`/specs`、`/schemaVersion`，只允许修改标题、SKU 价格/库存与类目属性。
+继续时 `review_pipeline.py revalidate` 按审阅 `decision` 重新校验并唯一决定发布落点：校验属性是否属于该类目及选项值是否合法、SKU 规格组合、重算标题极限词/联系方式/品牌词/长度与毛利确定性风险；仅在修改引入新风险时阻断发布。`publication.canPublish=false` 时选择发布自动降级为 `draft` 并写明原因，`canDraft=false` 则拒绝；发布 book 的 `mode` 只读取 revalidate 输出，不再由审阅分支直连。提交前抖店填写检查仍有错误时，发布 book 会再次退回草稿并保留平台原话。
+预检会向抖店素材库上传主图/详情图/规格图/主视频，但不会保存草稿或发布；取消不会回滚已上传素材，审阅卡片会显式提示。表单回读是 DOM 尽力而为（原生输入/文本域/下拉 + 常见自定义下拉），快照带 `complete` / `truncated` / `limitations`，UI 如实标注“非完整表单”。
+`book-preview` 与 `book-publish` 节点声明 `verify-before-retry`：失败运行若已启动过它们，续跑会被拒绝并要求先核验，避免跨运行重复上传素材或重复提交。
+
+流程入参 schema 支持 `x-bcp-hidden: true`：运行触发表单隐藏该字段（端口、默认值与 API 传参仍保留，编辑画布时可切换）。`商品预处理与发布` 与 `商品预处理` 的 `category` 均按此隐藏。
 
 ---
 

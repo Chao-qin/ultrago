@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { attachmentParamShape, normalizeParams, parseParamValue, renderDefaultTemplate, resolveParamDefaults, validateOutput, validateParams } from "./param-runtime.js";
+import { attachmentParamShape, isHiddenParam, normalizeParams, parseParamValue, renderDefaultTemplate, resolveParamDefaults, validateOutput, validateParams } from "./param-runtime.js";
 import type { ParamSchemaFragment } from "./param-runtime.js";
 import { AJV_CHECKED_KEYWORDS, UNCHECKED_PREFIX, splitOutputProblems, unenforcedSchemaKeywords } from "./schema-keywords.js";
 import { BOOK_PARAM_SCHEMAS } from "./generated/schema.js";
@@ -384,4 +384,11 @@ test("multipleOf: 0.01 判的是价格，不是浮点除法的余数", () => {
   // 移出白名单，光那条 notice 就能把这句顶成假绿。
   const integerStep: ParamSchemaFragment = { type: "number", multipleOf: 2 } as ParamSchemaFragment;
   assert.equal(validateOutput(integerStep, 3).some((p) => !p.startsWith(UNCHECKED_PREFIX)), true);
+});
+
+test("x-bcp-hidden marks a run-form field hidden without changing param validation", () => {
+  const spec = { name: "category", required: false, schema: { type: "object", "x-bcp-hidden": true } };
+  assert.equal(isHiddenParam(spec.schema), true);
+  assert.equal(isHiddenParam({ type: "string" }), false);
+  assert.deepEqual(validateParams([spec], {}), []);
 });

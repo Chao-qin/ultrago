@@ -20,11 +20,14 @@ test("review envelope accepts a bare document and sanitizes issues/actions", () 
   assert.deepEqual(envelope.allowedActions, ["publish"]);
 });
 
-test("available actions intersect config with envelope restriction and never become empty", () => {
+test("available actions intersect config with envelope restriction without widening", () => {
   const envelope = normalizeReviewEnvelope({ document: {}, allowedActions: ["cancel"] });
   assert.deepEqual(availableReviewActions(undefined, envelope).map((a) => a.id), ["cancel"]);
   const unknown = normalizeReviewEnvelope({ document: {}, allowedActions: ["nope"] });
-  assert.deepEqual(availableReviewActions(undefined, unknown).map((a) => a.id), ["publish", "draft", "cancel"]);
+  assert.deepEqual(availableReviewActions(undefined, unknown).map((a) => a.id), []);
+  const none = normalizeReviewEnvelope({ document: {}, allowedActions: [] });
+  assert.deepEqual(none.allowedActions, []);
+  assert.deepEqual(availableReviewActions(undefined, none).map((a) => a.id), []);
 });
 
 test("review edits compute JSON pointer diffs and immutable path violations", () => {
@@ -65,13 +68,13 @@ const graph: FlowGraph = {
   edges: [],
 };
 
-function fixture() {
+function fixture(allowedActions = ["publish", "draft", "cancel"]) {
   const document = { title: { text: "合法标题" }, category: { doudianLeafId: 1000003442 } };
   const inputJson = JSON.stringify({
     input: {
       document,
       issues: [{ path: "/title/text", severity: "warning", message: "请核对标题" }],
-      allowedActions: ["publish", "draft", "cancel"],
+      allowedActions,
     },
   });
   const run: Record<string, any> = {
@@ -203,6 +206,17 @@ test("schema-check notices (unsupported keywords) do not block a valid review su
   await service.submitReview("run-1", "review", { action: "cancel" });
   assert.equal(nodeWrites.length, 1);
   assert.equal(JSON.parse(String(nodeWrites[0].outputJson)).decision, "cancel");
+});
+
+test("an envelope with no matching allowed actions fails closed", async () => {
+  for (const allowedActions of [["nope"], []]) {
+    const { service, nodeWrites, runWrites } = fixture(allowedActions);
+    const pending = await service.getRun("run-1");
+    assert.deepEqual(pending.pendingReview?.actions, []);
+    await assert.rejects(() => service.submitReview("run-1", "review", { action: "publish" }), /没有可用的允许动作/);
+    assert.deepEqual(nodeWrites, []);
+    assert.deepEqual(runWrites, []);
+  }
 });
 
 test("duplicate submit is rejected once the run resumed", async () => {

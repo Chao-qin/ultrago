@@ -170,7 +170,7 @@ export function syncProductPreprocessGraph(graph) {
         portId: "p-category",
         required: false,
         description: "类目决策：留空或 auto 自动分析；fixed + leafId 使用人工确认的抖店叶子类目。",
-        schema: clone(CATEGORY_OVERRIDE_SCHEMA),
+        schema: { ...clone(CATEGORY_OVERRIDE_SCHEMA), "x-bcp-hidden": true },
       },
       {
         name: "persist",
