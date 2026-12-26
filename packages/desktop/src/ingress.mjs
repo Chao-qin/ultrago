@@ -58,6 +58,10 @@ export async function createIngress({ token, nativeToken, scriptToken, resolve, 
     // That key only opens the /v1 surface; every other route (and admin) still requires the desktop token.
     const llmV1 = service === 'llm' && (policyPath === '/__bcp/llm/v1' || policyPath.startsWith('/__bcp/llm/v1/'));
     const bcpKey = llmV1 && /^Bearer\s+bcp-[A-Za-z0-9_-]+$/i.test(bearer);
+    // The externally callable API has its own API-key guard inside the console.
+    // Let it through without the desktop token and forward the caller's bearer
+    // unchanged so the console can validate it.
+    const publicApi = service === 'console' && (policyPath === '/api/v1' || policyPath.startsWith('/api/v1/'));
     // Flow scripts get a separate credential that opens only the console/LLM endpoints preprocessing needs.
     // It is forwarded upstream as the desktop token, so the services themselves stay unchanged.
     const scriptAuthorized = Boolean(scriptToken) && authorized(req.headers.authorization, scriptToken);
@@ -75,7 +79,7 @@ export async function createIngress({ token, nativeToken, scriptToken, resolve, 
       || scriptUpload
       || llmV1
     );
-    if (!desktopAuthorized && !bcpKey && !scriptAllowed) {
+    if (!desktopAuthorized && !bcpKey && !scriptAllowed && !publicApi) {
       if (llmV1) {
         sendError(res, 401,
           bearer ? 'invalid API key — use a bcp-… key issued in UltraGo (访问与限流)' : 'missing API key — send `Authorization: Bearer bcp-…` (issue one in UltraGo 访问与限流)',

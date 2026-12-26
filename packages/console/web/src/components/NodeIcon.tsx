@@ -49,6 +49,16 @@ const GLYPHS: Record<FlowNodeType, JSX.Element> = {
       <path d="M10.5 13h4" />
     </>
   ),
+  // 表单纸 + 勾选 —— 等人填完才能继续
+  form: (
+    <>
+      <rect x="3" y="2.5" width="14" height="15" rx="2" />
+      <path d="M6.5 6.5h7" />
+      <path d="M6.5 10h4" />
+      <path d="M6.5 13.5h3" />
+      <path d="M12.5 13l1.3 1.3 2.2-2.6" />
+    </>
+  ),
   // 左右各三点，中间交叉 —— 字段重映射
   transform: (
     <>

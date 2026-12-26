@@ -1,5 +1,5 @@
-import { bookOutputPorts, branchPorts, checkOutputConsumption, collectPorts, isAssignable, mapPorts, flowInputParams, flowInputPortId, mergePorts, paramsToInputPorts, parseParamSpecs, propagateRouterSchemas, resolveParamSchema, scriptInputPorts, subflowPorts, transformOutputKey } from "@bcp/shared";
-import type { BranchNodeConfig, MergeNodeConfig, ParamSchemaFragment, ParamSpec, ScriptNodeConfig } from "@bcp/shared";
+import { bookOutputPorts, branchPorts, checkOutputConsumption, collectPorts, formPorts, isAssignable, mapPorts, flowInputParams, flowInputPortId, mergePorts, paramsToInputPorts, parseParamSpecs, propagateRouterSchemas, resolveParamSchema, scriptInputPorts, subflowPorts, transformOutputKey } from "@bcp/shared";
+import type { BranchNodeConfig, FormNodeConfig, MergeNodeConfig, ParamSchemaFragment, ParamSpec, ScriptNodeConfig } from "@bcp/shared";
 import type { Connection } from "@xyflow/react";
 import type { FlowGraph, FlowNode, FlowPort, SchemaRow, BookWithSchedules } from "./types";
 
@@ -86,6 +86,7 @@ export function mintPortId(): string {
 export function newNodeConfig(type: FlowNode["type"]): FlowNode["config"] {
   if (type === "transform") return { outputs: [{ id: mintPortId(), label: "out1", expr: "$" }] } as FlowNode["config"];
   if (type === "flowInput") return { params: [{ name: "param1", portId: mintPortId(), required: false, schema: { type: "string" } }] } as FlowNode["config"];
+  if (type === "form") return { title: "人工表单", fields: [{ name: "field1", portId: mintPortId(), required: true, schema: { type: "string" } }] } as FlowNode["config"];
   // A branch with no case has one input and no outputs, which is the "cannot be
   // connected to anything" shape this function exists to avoid.
   if (type === "branch") return { cases: [{ id: mintPortId(), left: "$", op: "isNotEmpty" }], otherwise: true } as FlowNode["config"];
@@ -121,6 +122,14 @@ export function withFrozenPortIds(node: FlowNode): FlowNode {
   if (node.type === "flowOutput") {
     const config = node.config as { portId?: string };
     return config.portId ? node : { ...node, config: { ...config, portId: node.id } as FlowNode["config"] };
+  }
+  if (node.type === "form") {
+    const fields = (node.config as { fields?: ParamSpec[] }).fields ?? [];
+    if (fields.every((field) => field.portId)) return node;
+    return {
+      ...node,
+      config: { ...(node.config as object), fields: fields.map((field) => (field.portId ? field : { ...field, portId: field.name })) } as FlowNode["config"],
+    };
   }
   if (node.type !== "flowInput") return node;
   const params = (node.config as { params?: ParamSpec[] }).params ?? [];
@@ -254,6 +263,10 @@ function portsFor(
     }
     case "merge": {
       return mergePorts(node.config as MergeNodeConfig, null);
+    }
+    case "form": {
+      const fields = (node.config as FormNodeConfig).fields ?? [];
+      return formPorts(fields, schemaFor);
     }
     case "map":
       return mapPorts(null);

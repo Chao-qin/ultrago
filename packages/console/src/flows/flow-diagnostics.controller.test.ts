@@ -21,6 +21,22 @@ test('run diagnostics copy redacts credentials without changing service evidence
   assert.equal(JSON.parse(safe.graphSnapshot).nodes.length, 1);
 });
 
+test('run diagnostics keep pending form field schemas intact', async () => {
+  const raw = {
+    id: 'flow-run',
+    graphSnapshot: '{}',
+    nodes: [],
+    pendingForm: {
+      runId: 'flow-run', nodeId: 'form', label: '表单', title: '填写', description: null, iteration: null,
+      fields: [{ name: 'creds', required: true, schema: { type: 'object', properties: { password: { type: 'string' }, token: { type: 'string' } } } }],
+    },
+  };
+  const controller = new FlowRunsController({ getRun: async () => raw } as unknown as FlowsService);
+  const safe = await controller.find('flow-run') as typeof raw;
+  assert.equal(JSON.stringify(safe).includes('[REDACTED]'), false);
+  assert.deepEqual(safe.pendingForm, raw.pendingForm);
+});
+
 test('controller copies never expose truncated multilayer credential JSON', async () => {
   let encoded = JSON.stringify({ access_token: 'fixture-secret' });
   for (let depth = 1; depth <= 4; depth++) {

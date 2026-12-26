@@ -17,6 +17,7 @@ interface BookListItem {
   deliveriesJson: string;
   stepsCount: number;
   enabled: boolean;
+  exposed: boolean;
   tags: string | null;
   filePath: string;
   fileMtime: Date;
@@ -86,6 +87,7 @@ export class BooksService {
       deliveriesJson: b.deliveriesJson,
       stepsCount: b.stepsCount,
       enabled: b.enabled,
+      exposed: b.exposed,
       tags: normalizeTags(b.tags),
       filePath: b.filePath,
       fileMtime: b.fileMtime,
@@ -145,11 +147,12 @@ export class BooksService {
    *  is not a database decision and should not hold a transaction open. */
   async update(
     id: string,
-    patch: { description?: string | null; enabled?: boolean; tags?: string | null },
+    patch: { description?: string | null; enabled?: boolean; exposed?: boolean; tags?: string | null },
   ) {
     const data: Record<string, unknown> = {};
     if ("description" in patch) data.description = patch.description;
     if ("enabled" in patch) data.enabled = patch.enabled;
+    if ("exposed" in patch) data.exposed = patch.exposed;
     if ("tags" in patch) {
       try { data.tags = normalizeTags(patch.tags); } catch (error) {
         throw new BadRequestException(error instanceof Error ? error.message : String(error));

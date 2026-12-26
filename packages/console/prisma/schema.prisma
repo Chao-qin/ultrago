@@ -71,6 +71,8 @@ model Book {
   /// fire. Per-schedule `enabled` is independent (a paused schedule on an
   /// enabled book just stops firing, the book itself stays runnable).
   enabled Boolean @default(true)
+  /// Whether the public `/api/v1` API lists and runs this book. Off by default.
+  exposed Boolean @default(false)
   /// Comma-separated tag chips, lower-cased.
   tags    String?
 
@@ -600,6 +602,20 @@ model Schema {
 /// 2026-08-26). The trade accepted with it: flow definitions are not in git, so
 /// they cannot be diffed or reviewed, and an accidental delete is a restore
 /// from a DB backup.
+/// An API key for the external `/api/v1` surface. Only the SHA-256 hash and a
+/// display prefix are stored; the plaintext is shown once on creation.
+model PublicApiKey {
+  id         String    @id @default(cuid())
+  name       String
+  keyHash    String    @unique
+  prefix     String
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime?
+  revokedAt  DateTime?
+
+  @@index([revokedAt])
+}
+
 model Flow {
   id           String    @id @default(cuid())
   /// 唯一性由部分唯一索引 `uniq_active_flow_name` 保证（见 migration.sql），约束只
@@ -622,6 +638,8 @@ model Flow {
   /// JSON Schema fragment or null, summarised from the flowOutput nodes.
   outputSchema String?
   enabled      Boolean   @default(true)
+  /// Whether the public `/api/v1` API lists and runs this flow. Off by default.
+  exposed      Boolean   @default(false)
   tags         String?
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt

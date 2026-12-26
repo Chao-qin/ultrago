@@ -18,7 +18,7 @@ export class BooksController {
   @Patch(":id")
   update(
     @Param("id") id: string,
-    @Body() body: { description?: string | null; enabled?: boolean; tags?: string | null },
+    @Body() body: { description?: string | null; enabled?: boolean; exposed?: boolean; tags?: string | null },
   ) {
     return this.books.update(id, body);
   }

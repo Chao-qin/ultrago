@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams, Link, useSearchParams, useLocation } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Drawer, Space, Spin, Tag, Tooltip, Typography, message } from "antd";
+import { Alert, Button, Card, Drawer, Form, Space, Spin, Tag, Tooltip, Typography, message } from "antd";
 import {
   CalendarOutlined,
   ClockCircleOutlined,
@@ -15,7 +15,8 @@ import { api } from "../lib/api";
 import { topoOrder } from "@bcp/shared";
 import { FLOW_NODE_TYPE_LABELS, flowProductSource, parseFlowGraph } from "../lib/types";
 import { ContractTag, PayloadView } from "../components/PayloadView";
-import type { FlowNodeRunRow, FlowNodeType, FlowRunRow } from "../lib/types";
+import type { FlowNodeRunRow, FlowNodeType, FlowPendingForm, FlowRunRow } from "../lib/types";
+import { ParamFields, paramInitialValues } from "../components/ParamForm";
 import { RunStatusTag } from "../components/RunStatusTag";
 import { formatBytes, formatDuration } from "../lib/format";
 import { PageTable } from "../components/PageTable";
@@ -66,6 +67,7 @@ const STATUS_TONE: Record<string, { color: string; label: string }> = {
   ready: { color: "var(--c-info)", label: "就绪" },
   cancelled: { color: "var(--c-ink-3)", label: "已取消" },
   skipped: { color: "var(--c-warn)", label: "已跳过" },
+  paused: { color: "var(--c-warn)", label: "等待填写表单" },
 };
 
 /** 节点状态 → 时间线圆点颜色 */
@@ -171,6 +173,16 @@ export function FlowRunDetail() {
     mutationFn: () => api.cancelFlowRun(id),
     onSuccess: () => {
       message.success("已取消");
+      qc.invalidateQueries({ queryKey: ["flow-run", id] });
+    },
+    onError: (e: Error) => message.error(e.message),
+  });
+
+  const submitForm = useMutation({
+    mutationFn: ({ runId, nodeId, values }: { runId: string; nodeId: string; values: Record<string, unknown> }) =>
+      api.submitFlowForm(runId, nodeId, values),
+    onSuccess: () => {
+      message.success("表单已提交，流程继续执行");
       qc.invalidateQueries({ queryKey: ["flow-run", id] });
     },
     onError: (e: Error) => message.error(e.message),
@@ -346,6 +358,23 @@ export function FlowRunDetail() {
         )}
       />
 
+      {safeRun.pendingForm && (
+        <FlowPendingFormCard
+          key={`${safeRun.pendingForm.runId}:${safeRun.pendingForm.nodeId}:${safeRun.pendingForm.iteration ?? 0}`}
+          form={safeRun.pendingForm}
+          fromSubflow={safeRun.pendingForm.runId !== safeRun.id}
+          pending={submitForm.isPending}
+          error={submitForm.error?.message}
+          onSubmit={(values) => {
+            if (safeRun.pendingForm) submitForm.mutate({
+              runId: safeRun.pendingForm.runId,
+              nodeId: safeRun.pendingForm.nodeId,
+              values,
+            });
+          }}
+        />
+      )}
+
       {records.isError && (
         <Alert
           type="warning"
@@ -417,8 +446,10 @@ export function FlowRunDetail() {
                             </Tag>
                           </span>
                           <span className="frd-tl-card-state">
-                            <Tag color={NODE_STATUS_COLOR[node.status] ?? 'default'} bordered={false}>
-                              {NODE_STATUS_LABEL[node.status] ?? node.status}
+                            <Tag color={node.nodeType === 'form' && node.status === 'running' && safeRun.status === 'paused' ? 'warning' : (NODE_STATUS_COLOR[node.status] ?? 'default')} bordered={false}>
+                              {node.nodeType === 'form' && node.status === 'running' && safeRun.status === 'paused'
+                                ? '待填写'
+                                : (NODE_STATUS_LABEL[node.status] ?? node.status)}
                             </Tag>
                             {node.durationMs != null && (
                               <span className="frd-tl-duration">{formatDuration(node.durationMs)}</span>
@@ -534,6 +565,50 @@ export function FlowRunDetail() {
         )}
       </Drawer>
     </div>
+  );
+}
+
+function FlowPendingFormCard({
+  form,
+  fromSubflow,
+  pending,
+  error,
+  onSubmit,
+}: {
+  form: FlowPendingForm;
+  fromSubflow: boolean;
+  pending: boolean;
+  error?: string;
+  onSubmit: (values: Record<string, unknown>) => void;
+}) {
+  const [antdForm] = Form.useForm();
+  const initialValues = useMemo(() => ({ values: paramInitialValues(form.fields) }), [form.fields]);
+  return (
+    <Card
+      size="small"
+      className="frd-form-card"
+      title={<Space size={8}><Tag color="warning">{fromSubflow ? '子流程待填写' : '待填写'}</Tag><span>{form.title || form.label}</span></Space>}
+      style={{ marginBottom: 12 }}
+    >
+      {form.description && (
+        <Typography.Paragraph type="secondary" style={{ marginBottom: 12 }}>{form.description}</Typography.Paragraph>
+      )}
+      {error && <Alert type="error" showIcon message={error} style={{ marginBottom: 12 }} />}
+      <Form
+        form={antdForm}
+        layout="vertical"
+        initialValues={initialValues}
+        disabled={pending}
+        onFinish={(values) => onSubmit((values.values ?? {}) as Record<string, unknown>)}
+      >
+        {form.fields.length > 0 ? (
+          <ParamFields schema={form.fields} namePrefix={["values"]} />
+        ) : (
+          <Typography.Paragraph type="secondary">无需填写字段，点击下方按钮继续流程。</Typography.Paragraph>
+        )}
+        <Button type="primary" htmlType="submit" loading={pending}>提交并继续</Button>
+      </Form>
+    </Card>
   );
 }
 

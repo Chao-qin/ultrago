@@ -35,7 +35,10 @@ interface PhaseTiming {
 }
 
 export function diagnosticRun(run: FlowRunRow): FlowRunRow {
-  return redactDiagnostic(run) as FlowRunRow;
+  const redacted = redactDiagnostic(run) as FlowRunRow;
+  // pendingForm is the form definition (field schemas), not run output.
+  // Redacting keys like schema.properties.password would break rendering.
+  return run.pendingForm === undefined ? redacted : { ...redacted, pendingForm: run.pendingForm };
 }
 
 export function deriveFlowDiagnostics(raw: FlowRunRow) {

@@ -102,7 +102,14 @@ export class FlowRunsController {
 
   @Get(":id")
   async find(@Param("id") id: string) {
-    return redactDiagnostic(await this.flows.getRun(id));
+    const run = await this.flows.getRun(id) as Record<string, unknown> & { pendingForm?: unknown };
+    const { pendingForm, ...rest } = run;
+    const safe = redactDiagnostic(rest) as Record<string, unknown>;
+    // pendingForm is the form DEFINITION (field names/schema), not run output.
+    // Passing it through generic credential redaction would rewrite schema
+    // properties named password/token/secret into "[REDACTED]" and break the
+    // console renderer. Only the rest of the run is diagnostic evidence.
+    return pendingForm === undefined ? safe : { ...safe, pendingForm };
   }
 
   @Post(":id/cancel")
@@ -117,5 +124,15 @@ export class FlowRunsController {
   @HttpCode(202)
   resume(@Param("id") id: string) {
     return this.flows.resumeRun(id);
+  }
+
+  /** Fill a paused artificial-form node and let the flow continue. */
+  @Post(":id/form")
+  @HttpCode(200)
+  submitForm(
+    @Param("id") id: string,
+    @Body() body: { nodeId?: string; values?: unknown },
+  ) {
+    return this.flows.submitForm(id, body?.nodeId, body?.values ?? {});
   }
 }

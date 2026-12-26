@@ -117,12 +117,13 @@ import {
   schemaForCitation,
   schemaSummary,
 } from "../components/SchemaSelect";
-import type { FlowInputNodeConfig, FlowOutputNodeConfig, ParamMap, ParamSchemaFragment, ParamSpec, SchemaKind, TransformOutput } from "@bcp/shared";
+import type { FlowInputNodeConfig, FlowOutputNodeConfig, FormNodeConfig, ParamMap, ParamSchemaFragment, ParamSpec, SchemaKind, TransformOutput } from "@bcp/shared";
 import { constantProblems, constantsOf, paramsOfSchema, subtitleOf, toReactFlowEdge, withConfig, withConstant } from "../lib/flow-editor-model";
 import { getLevelColor, LegendDash, PortType, edgeTypes, nodeTypes } from '../components/FlowCanvasNodes';
 import type { EdgeData, NodeData } from "../components/FlowCanvasNodes";
 import { FlowInputContract, FlowOutputContract, InheritedContract, ScriptInputContract, ScriptOutputContract } from "../components/FlowContractEditors";
 import { ScriptBody } from "../components/FlowScriptPanel";
+import { ParamListEditor } from "../components/param-list-editor";
 import { BranchCasesEditor, ConstantField, MergeInputsEditor, TransformOutputEditor } from "../components/FlowNodeConfigEditors";
 import { useTheme, getPalette } from "../theme";
 
@@ -131,7 +132,7 @@ import { useTheme, getPalette } from "../theme";
  *  are synchronous computation that cannot fail for external reasons. */
 const FAILABLE_NODE_TYPES: FlowNodeType[] = ["book", "script", "map"];
 
-const PALETTE: FlowNodeType[] = ["flowInput", "book", "script", "transform", "branch", "merge", "map", "collect", "flowOutput"];
+const PALETTE: FlowNodeType[] = ["flowInput", "book", "script", "form", "transform", "branch", "merge", "map", "collect", "flowOutput"];
 
 export function FlowEditor() {
   const { mode } = useTheme();
@@ -457,8 +458,10 @@ export function FlowEditor() {
     const portIds = (c: FlowNode["config"]): string[] =>
       node.type === "flowInput"
         ? ((c as FlowInputNodeConfig).params ?? []).map(flowInputPortId)
-        : ((c as { outputs?: TransformOutput[] }).outputs ?? []).map((o) => o.id);
-    if (node.type === "flowInput" || node.type === "transform") {
+        : node.type === "form"
+          ? ((c as FormNodeConfig).fields ?? []).map((field) => field.portId ?? field.name)
+          : ((c as { outputs?: TransformOutput[] }).outputs ?? []).map((o) => o.id);
+    if (node.type === "flowInput" || node.type === "transform" || node.type === "form") {
       setEdges((cur) => dropEdgesForGonePorts(cur, node.id, portIds(node.config), portIds(config)));
     }
   };
@@ -1073,6 +1076,36 @@ export function FlowEditor() {
               </div>
             )}
 
+            {selectedNode.flowNode.type === "form" && (
+              <>
+                <div>
+                  <Typography.Text type="secondary">表单标题</Typography.Text>
+                  <Input
+                    value={(selectedNode.flowNode.config as FormNodeConfig).title ?? ""}
+                    placeholder={selectedNode.flowNode.label || "人工表单"}
+                    onChange={(e) =>
+                      patchNode(selectedNode.flowNode.id, {
+                        config: withConfig(selectedNode.flowNode.config, "title", e.target.value || undefined),
+                      })
+                    }
+                  />
+                </div>
+                <div>
+                  <Typography.Text type="secondary">填写说明</Typography.Text>
+                  <Input.TextArea
+                    autoSize={{ minRows: 2, maxRows: 6 }}
+                    value={(selectedNode.flowNode.config as FormNodeConfig).description ?? ""}
+                    placeholder="告诉用户这里需要填写什么（选填）"
+                    onChange={(e) =>
+                      patchNode(selectedNode.flowNode.id, {
+                        config: withConfig(selectedNode.flowNode.config, "description", e.target.value || undefined),
+                      })
+                    }
+                  />
+                </div>
+              </>
+            )}
+
             {selectedNode.flowNode.type === "flow" && (
               <div>
                 <Typography.Text type="secondary">运行哪条流程</Typography.Text>
@@ -1209,6 +1242,23 @@ export function FlowEditor() {
               />
             )}
 
+            {selectedNode.flowNode.type === "form" && (
+              <ParamListEditor
+                schemas={schemas.data ?? []}
+                params={(selectedNode.flowNode.config as FormNodeConfig).fields ?? []}
+                title="表单字段"
+                namePlaceholder="字段名"
+                addLabel="添加字段"
+                hint="每个字段长成本节点的一个输出端口；流程暂停时由用户填写后继续"
+                onChange={(fields) =>
+                  patchNodeConfig(selectedNode.flowNode, {
+                    ...(selectedNode.flowNode.config as FormNodeConfig),
+                    fields: fields.map((field) => (field.portId ? field : { ...field, portId: mintPortId() })),
+                  } as FlowNode["config"])
+                }
+              />
+            )}
+
             <Divider style={{ margin: "4px 0" }} plain>
               <Typography.Text type="secondary" style={{ fontSize: 11 }}>
                 以上声明会长出下面这些端口
@@ -1321,11 +1371,12 @@ function fieldSchemaRefProblems(graph: FlowGraph, schemas: SchemaRow[]): FlowPro
     }
   };
   for (const node of graph.nodes) {
-    const config = node.config as { params?: ParamSpec[]; schema?: ParamSchemaFragment | null; schemaRef?: { name: string; version?: number }; inputSchema?: ParamSchemaFragment | null; inputSchemaRef?: { name: string; version?: number }; outputSchema?: ParamSchemaFragment | null; outputSchemaRef?: { name: string; version?: number }; outputs?: Array<{ id: string; schema?: ParamSchemaFragment; schemaRef?: { name: string; version?: number } }> };
+    const config = node.config as { params?: ParamSpec[]; fields?: ParamSpec[]; schema?: ParamSchemaFragment | null; schemaRef?: { name: string; version?: number }; inputSchema?: ParamSchemaFragment | null; inputSchemaRef?: { name: string; version?: number }; outputSchema?: ParamSchemaFragment | null; outputSchemaRef?: { name: string; version?: number }; outputs?: Array<{ id: string; schema?: ParamSchemaFragment; schemaRef?: { name: string; version?: number } }> };
     if (node.type === "flowInput") {
       if ((config.params ?? []).length > 0) checkSpecs(node, "入参", config.params ?? []);
       else checkRef(node, "入参契约", config.schemaRef);
     }
+    if (node.type === "form") checkSpecs(node, "表单字段", config.fields ?? []);
     if (node.type === "flowOutput") checkRef(node, "产出契约", config.schemaRef);
     if (node.type === "flowOutput" && config.schema) checkSpecs(node, "产出", paramsOfSchema(config.schema));
     if (node.type === "script") {

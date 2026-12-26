@@ -22,6 +22,8 @@ import type {
   ScriptDryRunResult,
   Script,
   FlowProblem,
+  PublicApiKeyView,
+  PublicApiKeyCreated,
   SchemaRecordRow,
   SchemaRecordListRow,
   CreateSchemaRecordInput,
@@ -97,7 +99,7 @@ export const api = {
   listBooks: (q: { includeDeleted?: boolean } = {}) =>
     req<BookWithSchedules[]>(`/api/books${q.includeDeleted ? "?includeDeleted=true" : ""}`),
   getBook: (id: string) => req<BookDetail>(`/api/books/${encodeURIComponent(id)}`),
-  updateBook: (id: string, patch: { description?: string | null; enabled?: boolean; tags?: string | null }) =>
+  updateBook: (id: string, patch: { description?: string | null; enabled?: boolean; exposed?: boolean; tags?: string | null }) =>
     req<Book>(`/api/books/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(patch) }),
   /** Re-index `resource/playbooks/` into Book rows.
    *
@@ -229,7 +231,7 @@ export const api = {
   getFlow: (id: string) => req<FlowSummary>(`/api/flows/${encodeURIComponent(id)}`),
   createFlow: (input: { name: string; description?: string | null }) =>
     req<FlowSummary>("/api/flows", { method: "POST", body: JSON.stringify(input) }),
-  updateFlow: (id: string, patch: { name?: string; description?: string | null; graphJson?: string; enabled?: boolean; expectedUpdatedAt?: string }) =>
+  updateFlow: (id: string, patch: { name?: string; description?: string | null; graphJson?: string; enabled?: boolean; exposed?: boolean; expectedUpdatedAt?: string }) =>
     req<FlowSummary>(`/api/flows/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(patch) }),
   deleteFlow: (id: string) => req<{ ok: boolean }>(`/api/flows/${encodeURIComponent(id)}`, { method: "DELETE" }),
   validateFlow: (id: string) =>
@@ -240,12 +242,24 @@ export const api = {
     req<FlowRunRow[]>(`/api/flow-runs${flowId ? `?flowId=${encodeURIComponent(flowId)}` : ""}`),
   getFlowRun: (id: string) => req<FlowRunRow>(`/api/flow-runs/${encodeURIComponent(id)}`),
   cancelFlowRun: (id: string) => req<FlowRunRow>(`/api/flow-runs/${encodeURIComponent(id)}/cancel`, { method: "POST" }),
+  submitFlowForm: (id: string, nodeId: string | undefined, values: ParamMap) =>
+    req<FlowRunRow>(`/api/flow-runs/${encodeURIComponent(id)}/form`, {
+      method: "POST",
+      body: JSON.stringify({ nodeId, values }),
+    }),
   /** Run one script node against sample values, without saving or triggering
    *  anything. Not addressed by flow id on purpose: the node being tried out
    *  may not be saved yet, and making someone save a half-written script to
    *  see what it does is how a "try it" button stops being used. */
   dryRunScript: (config: unknown, params: Record<string, unknown>, signal?: AbortSignal) =>
     req<ScriptDryRunResult>("/api/flows/script/dry-run", { method: "POST", body: JSON.stringify({ config, params }), signal }),
+
+  // ── Public API keys ───────────────────────────────────────────────────
+  listPublicApiKeys: () => req<PublicApiKeyView[]>("/api/public-api/keys"),
+  createPublicApiKey: (name: string) =>
+    req<PublicApiKeyCreated>("/api/public-api/keys", { method: "POST", body: JSON.stringify({ name }) }),
+  revokePublicApiKey: (id: string) =>
+    req<PublicApiKeyView>(`/api/public-api/keys/${encodeURIComponent(id)}`, { method: "DELETE" }),
 
   // ── Scripts (standalone scheduled scripts) ────────────────────────────
   listScripts: (q: { includeDeleted?: boolean } = {}) =>

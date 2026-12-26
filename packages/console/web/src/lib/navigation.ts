@@ -69,6 +69,7 @@ export const NAV_DESTINATIONS: NavDestination[] = [
   { key: '/database', label: '数据库', group: '数据', description: '浏览数据库中的实际记录' },
 
   { key: '/llm', label: 'LLM 网关', group: '系统', description: '监控模型用量与渠道健康' },
+  { key: '/api-access', label: '对外 API', group: '系统', description: '管理 /api/v1 的调用密钥与暴露' },
   { key: '/settings', label: '设置', group: '系统', description: '配置外观与工作空间' },
 ];
 
@@ -106,6 +107,7 @@ const ROUTE_RULES: RouteRule[] = [
   { pattern: '/schema-records', itemPath: '/schema-records' },
   { pattern: '/database', itemPath: '/database' },
   { pattern: '/llm', itemPath: '/llm' },
+  { pattern: '/api-access', itemPath: '/api-access' },
   { pattern: '/settings', itemPath: '/settings' },
 ];
 

@@ -231,7 +231,7 @@ export class FlowRunnerService implements OnModuleInit, OnModuleDestroy {
     const run = await this.prisma.flowRun.findUnique({ where: { id } });
     if (!run || ['success', 'failed'].includes(run.status)) return;
     await this.prisma.flowRun.updateMany({
-      where: { id, status: { in: ['pending', 'running'] } },
+      where: { id, status: { in: ['pending', 'running', 'paused'] } },
       data: { status: 'cancelled', finishedAt: new Date() },
     });
     const rows = await this.prisma.flowNodeRun.findMany({ where: { flowRunId: id } });
@@ -253,6 +253,7 @@ export class FlowRunnerService implements OnModuleInit, OnModuleDestroy {
         finally { proc.removeListener('close', closed!); }
       },
       flow: async (row) => { if (row.childFlowRunId) await this.cancelRun(row.childFlowRunId); },
+      form: passive,
       flowInput: passive,
       flowOutput: passive,
       transform: passive,
@@ -405,7 +406,7 @@ export class FlowRunnerService implements OnModuleInit, OnModuleDestroy {
     // 1. Bring book nodes up to date with the Runs they are waiting on.
     for (const row of run.nodes) {
       if (row.status === "running" && row.nodeType === "book" && row.runId) await this.syncBookNode(row);
-      if (row.status === "running" && row.nodeType === "flow" && row.childFlowRunId) await this.syncSubflowNode(row);
+      if (row.status === "running" && row.nodeType === "flow" && row.childFlowRunId) await this.syncSubflowNode(row, run.id);
     }
 
     // 2. Drive any map's loop. It runs BEFORE the generic machinery because it
@@ -814,6 +815,10 @@ export class FlowRunnerService implements OnModuleInit, OnModuleDestroy {
         await this.startSubflowNode(run, node, row, inputs);
         return;
       }
+      case "form": {
+        await this.pauseForForm(run, row);
+        return;
+      }
       default:
         await this.finishNode(row.id, "failed", { error: `不支持的节点类型：${node.type}` });
     }
@@ -853,6 +858,23 @@ export class FlowRunnerService implements OnModuleInit, OnModuleDestroy {
     } catch (e) {
       await this.finishNode(row.id, "failed", { error: e instanceof Error ? e.message : String(e) });
     }
+  }
+
+  /** A form node pauses the whole run until a person submits values (via the
+   *  console or `POST /api/v1/flow-runs/:id/form`). The node row stays
+   *  `running` so every status query sees a live dependency, while the run's
+   *  `paused` status removes it from the dispatcher's work list and frees the
+   *  global acting slot for other flows. */
+  private async pauseForForm(run: { id: string }, row: NodeRunRow): Promise<void> {
+    const paused = await this.prisma.flowRun.updateMany({
+      where: { id: run.id, status: { in: ['pending', 'running'] } },
+      data: { status: 'paused' },
+    });
+    if (!paused.count) return;
+    await this.prisma.flowNodeRun.updateMany({
+      where: { id: row.id, status: 'running' },
+      data: { errorMessage: '等待人工填写表单' },
+    });
   }
 
   /**
@@ -897,13 +919,27 @@ export class FlowRunnerService implements OnModuleInit, OnModuleDestroy {
    * run's does. That is the closure the design is named for — a flow is an
    * endpoint like any other, so consuming one needs no new machinery.
    */
-  private async syncSubflowNode(row: NodeRunRow): Promise<void> {
+  private async syncSubflowNode(row: NodeRunRow, parentFlowRunId: string): Promise<void> {
     const child = await this.prisma.flowRun.findUnique({
       where: { id: row.childFlowRunId! },
       select: { status: true, failedNodeId: true },
     });
     if (!child) {
       await this.finishNode(row.id, "failed", { error: "子流程运行记录不见了" });
+      return;
+    }
+    if (child.status === "paused") {
+      // Mirror the child's wait onto the parent run so the dispatcher stops
+      // spinning on it and the console/API sees a paused run with the child's
+      // pending form. The parent resumes when submitForm() resumes the chain.
+      await this.prisma.flowRun.updateMany({
+        where: { id: parentFlowRunId, status: { in: ["pending", "running"] } },
+        data: { status: "paused" },
+      });
+      await this.prisma.flowNodeRun.updateMany({
+        where: { id: row.id, status: "running" },
+        data: { errorMessage: "等待子流程填写表单" },
+      });
       return;
     }
     if (!["success", "failed", "cancelled"].includes(child.status)) return;

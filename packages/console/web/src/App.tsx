@@ -15,6 +15,7 @@ import {
   CodeOutlined,
   BellOutlined,
   ApiOutlined,
+  KeyOutlined,
   SunOutlined,
   MoonOutlined,
   MenuFoldOutlined,
@@ -52,6 +53,7 @@ const FlowRunDetail = lazy(() => import('./pages/FlowRunDetail').then((page) => 
 const FlowRuns = lazy(() => import('./pages/FlowRunDetail').then((page) => ({ default: page.FlowRuns })));
 const BrowserEvents = lazy(() => import('./pages/BrowserEvents').then((page) => ({ default: page.BrowserEvents })));
 const Llm = lazy(() => import('./pages/Llm').then((page) => ({ default: page.Llm })));
+const ApiAccess = lazy(() => import('./pages/ApiAccess').then((page) => ({ default: page.ApiAccess })));
 
 /**
  * Icons stay in the view layer: `lib/navigation.ts` owns labels, grouping,
@@ -70,6 +72,7 @@ const NAV_ICONS: Record<string, ReactNode> = {
   '/schema-records': <DatabaseOutlined aria-hidden="true" />,
   '/database': <ConsoleSqlOutlined aria-hidden="true" />,
   '/llm': <ApiOutlined aria-hidden="true" />,
+  '/api-access': <KeyOutlined aria-hidden="true" />,
   '/settings': <SettingOutlined aria-hidden="true" />,
 };
 
@@ -247,6 +250,7 @@ function AppContent() {
             <Route path="/schema-records" element={<SchemaRecords />} />
             <Route path="/browser-events" element={<BrowserEvents />} />
             <Route path="/llm" element={<Llm />} />
+            <Route path="/api-access" element={<ApiAccess />} />
             <Route path="/database" element={<Database />} />
             {/* 未知路由以前渲染一片空白：面包屑写着路径，正文什么都没有。
                 给一个明确的落点，而不是让人怀疑页面没加载完。 */}

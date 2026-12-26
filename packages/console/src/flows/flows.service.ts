@@ -1,10 +1,11 @@
 import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
-import { EMPTY_GRAPH, FLOW_NODE_TYPE_LABELS, bookOutputPorts, branchPorts, collectPorts, deriveInputSchema, flowInputParams, flowInputPortId, flowOutputKey, mapPorts, mergePorts, normalizeParams, paramsToInputPorts, parseFlowGraph, parseParamSpecs, propagateRouterSchemas, resolveEmbeddedSchemaRefs, resolveParamDefaults, resolveParamSchema, scriptInputPorts, subflowPorts, transformOutputKey, type BranchNodeConfig, type FlowGraph, type FlowNode, type FlowPort, type FlowProblem, type MergeNodeConfig, type ParamMap, type ParamSchemaFragment, type ParamSchemaResolver, type ParamSpec, type PortMap, type SchemaRefResolver, type ScriptNodeConfig, validateGraphShape, validateParams, validatePorts } from "@bcp/shared";
-import type { SubflowNodeConfig } from "@bcp/shared";
+import { EMPTY_GRAPH, FLOW_NODE_TYPE_LABELS, bookOutputPorts, branchPorts, collectPorts, deriveInputSchema, flowInputParams, flowInputPortId, flowOutputKey, formPorts, isParamMap, mapPorts, mergePorts, normalizeParams, paramsToInputPorts, parseFlowGraph, parseParamSpecs, propagateRouterSchemas, resolveEmbeddedSchemaRefs, resolveParamDefaults, resolveParamSchema, scriptInputPorts, subflowPorts, transformOutputKey, type BranchNodeConfig, type FlowGraph, type FlowNode, type FlowPort, type FlowProblem, type FormNodeConfig, type MergeNodeConfig, type ParamMap, type ParamSchemaFragment, type ParamSchemaResolver, type ParamSpec, type PortMap, type SchemaRefResolver, type ScriptNodeConfig, validateGraphShape, validateParams, validatePorts } from "@bcp/shared";
+import type { FlowPendingForm, SubflowNodeConfig } from "@bcp/shared";
 import { getResumeBlockReason } from '@bcp/shared';
 import type { ResumeRunRow } from '@bcp/shared';
 import { mapOwners, mapScope } from "./flow-exec.js";
+import { storeNodeOutput } from "./flow-output-storage.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { SchemasService } from "../schemas/schemas.service.js";
 import { isUniqueViolation, scheduleExecutionId } from '../schedules/schedule-execution.js';
@@ -16,6 +17,8 @@ export interface UpsertFlowInput {
   description?: string | null;
   graphJson?: string;
   enabled?: boolean;
+  /** Whether the public `/api/v1` surface lists and runs this flow. */
+  exposed?: boolean;
   tags?: string | null;
   expectedUpdatedAt?: string;
 }
@@ -188,6 +191,7 @@ export class FlowsService {
           description: input.description ?? null,
           graphJson: JSON.stringify(graph),
           tags: input.tags ?? null,
+          exposed: input.exposed === true,
           inputSchema,
           outputSchema: out ? JSON.stringify(out) : null,
         },
@@ -210,6 +214,7 @@ export class FlowsService {
     if (patch.name !== undefined) data.name = normalizeFlowName(patch.name);
     if (patch.description !== undefined) data.description = patch.description;
     if (patch.enabled !== undefined) data.enabled = patch.enabled;
+    if (patch.exposed !== undefined) data.exposed = patch.exposed;
     if (patch.tags !== undefined) data.tags = patch.tags;
     if (patch.graphJson !== undefined) {
       const graph = parseFlowGraph(patch.graphJson);
@@ -322,6 +327,10 @@ export class FlowsService {
       }
       case "merge": {
         return mergePorts(node.config as MergeNodeConfig, null);
+      }
+      case "form": {
+        const fields = (node.config as FormNodeConfig).fields ?? [];
+        return formPorts(fields, await this.paramResolver(fields));
       }
       case "map":
       case "collect": {
@@ -447,6 +456,7 @@ export class FlowsService {
     for (const node of graph.nodes) {
       const config = node.config as {
         params?: ParamSpec[];
+        fields?: ParamSpec[];
         schema?: ParamSchemaFragment | null;
         schemaRef?: { name: string; version?: number };
         inputSchema?: ParamSchemaFragment | null;
@@ -459,6 +469,7 @@ export class FlowsService {
         else await checkRef(node, "入参契约", config.schemaRef);
       }
       if (node.type === "flowOutput") await checkRef(node, "产出契约", config.schemaRef);
+      if (node.type === "form") await check(node, "表单字段", config.fields ?? []);
       if (node.type === "script") {
         if (config.inputSchema) await check(node, "input", parseJsonSchemaParams(config.inputSchema));
         else await checkRef(node, "input 契约", config.inputSchemaRef);
@@ -708,7 +719,163 @@ export class FlowsService {
     // 不能在 orderBy 里表达 NULLS LAST（且 Prisma 把 NULL 默认排在 ASC 的最前，
     // 那样会让所有 pending 节点霸占时间线顶端），所以走应用层稳定排序。
     const nodes = [...run.nodes].sort(compareFlowNodesByExecution);
-    return { ...run, nodes, resumeBlockReason };
+    const pendingForm = await this.pendingFormFor(run, nodes);
+    return { ...run, nodes, resumeBlockReason, pendingForm };
+  }
+
+  /** Resolve a form's field schemas into inline `schema`, so consumers render
+   *  and validate the same shape without needing the registry. */
+  private async resolveFormFields(fields: ParamSpec[]): Promise<ParamSpec[]> {
+    const resolver = await this.paramResolver(fields);
+    return fields.map((field) => {
+      const resolved = resolveParamSchema(field, resolver);
+      const { schemaRef: _schemaRef, ...rest } = field;
+      return resolved.schema ? { ...rest, schema: resolved.schema } : rest;
+    });
+  }
+
+  private async pendingFormFor(
+    run: { id: string; status: string; graphSnapshot: string },
+    nodes: Array<{ nodeId: string; nodeType: string; status: string; iteration: number | null; childFlowRunId?: string | null }>,
+    visited = new Set<string>(),
+  ): Promise<FlowPendingForm | null> {
+    if (visited.has(run.id)) return null;
+    visited.add(run.id);
+    if (run.status !== "paused") return null;
+    const row = nodes.find((node) => node.nodeType === "form" && node.status === "running");
+    if (row) {
+      const graph = parseFlowGraph(run.graphSnapshot);
+      const node = graph.nodes.find((candidate) => candidate.id === row.nodeId);
+      if (!node || node.type !== "form") return null;
+      const config = node.config as FormNodeConfig;
+      return {
+        runId: run.id,
+        nodeId: node.id,
+        label: node.label ?? node.id,
+        title: config.title ?? node.label ?? FLOW_NODE_TYPE_LABELS.form,
+        description: config.description ?? null,
+        iteration: row.iteration,
+        fields: await this.resolveFormFields(config.fields ?? []),
+      };
+    }
+    // A paused run may be waiting on a subflow whose child owns the form.
+    const subflow = nodes.find((node) => node.nodeType === "flow" && node.status === "running" && node.childFlowRunId);
+    if (!subflow?.childFlowRunId) return null;
+    const child = await this.prisma.flowRun.findFirst({
+      where: { id: subflow.childFlowRunId, deletedAt: null },
+      include: { nodes: { where: { deletedAt: null } } },
+    });
+    if (!child) return null;
+    return this.pendingFormFor(
+      { id: child.id, status: child.status, graphSnapshot: child.graphSnapshot },
+      child.nodes,
+      visited,
+    );
+  }
+
+  /**
+   * Feed a paused form node its values and let the flow continue.
+   *
+   * The submitted values become the form node's product (keyed by field name),
+   * mirroring flowInput, and a validation failure leaves the run paused so the
+   * operator can correct the form without losing everything upstream. If the
+   * form belongs to a paused subflow, submitting against the parent run walks
+   * down to the waiting descendant and resumes the paused parent chain.
+   */
+  async submitForm(id: string, nodeId: string | undefined, rawValues: unknown = {}) {
+    if (!isParamMap(rawValues)) throw new BadRequestException("values must be a plain object");
+    const topId = id;
+    const visited = new Set<string>();
+    let currentId = id;
+    for (;;) {
+      if (visited.has(currentId)) throw new BadRequestException(`flow run ${currentId} 的子流程引用成环`);
+      visited.add(currentId);
+      const run = await this.prisma.flowRun.findFirst({
+        where: { id: currentId, deletedAt: null },
+        include: { nodes: { where: { deletedAt: null } } },
+      });
+      if (!run) throw new NotFoundException(`flow run ${currentId} not found`);
+      if (run.status !== "paused") {
+        throw new BadRequestException(`flow run ${currentId} is ${run.status} — 当前没有等待填写的表单`);
+      }
+      const waiting = run.nodes.filter((node) => node.nodeType === "form" && node.status === "running");
+      if (waiting.length === 0) {
+        const subflow = run.nodes.find((node) => node.nodeType === "flow" && node.status === "running" && node.childFlowRunId);
+        if (!subflow?.childFlowRunId) {
+          throw new BadRequestException(nodeId ? `flow node ${nodeId} is not waiting for a form` : "当前没有等待填写的表单");
+        }
+        currentId = subflow.childFlowRunId;
+        continue;
+      }
+      const row = nodeId ? waiting.find((node) => node.nodeId === nodeId) : waiting[0];
+      if (!row) throw new BadRequestException(`flow node ${nodeId} is not waiting for a form`);
+      const graph = parseFlowGraph(run.graphSnapshot);
+      const node = graph.nodes.find((candidate) => candidate.id === row.nodeId);
+      if (!node || node.type !== "form") throw new BadRequestException(`flow node ${row.nodeId} is not a form node`);
+      const fields = (node.config as FormNodeConfig).fields ?? [];
+      const resolver = await this.paramResolver(fields);
+      const withDefaults = resolveParamDefaults(fields, rawValues, {
+        bookName: run.flowId,
+        runId: run.id,
+        planId: `flow_${run.id}`,
+        uuid: randomUUID(),
+      }, resolver);
+      const normalized = normalizeParams(fields, withDefaults, resolver);
+      const problems = validateParams(fields, normalized, resolver);
+      if (problems.length > 0) throw new BadRequestException(problems.join("; "));
+
+      const outputJson = storeNodeOutput(normalized, {
+        flowRunId: run.id,
+        nodeId: row.nodeId,
+        iteration: row.iteration,
+      }, (message) => this.logger.warn(message));
+      const finishedAt = new Date();
+      await this.prisma.$transaction(async (tx) => {
+        const submitted = await tx.flowNodeRun.updateMany({
+          where: { id: row.id, status: "running" },
+          data: {
+            status: "success",
+            finishedAt,
+            durationMs: row.startedAt ? finishedAt.getTime() - row.startedAt.getTime() : null,
+            outputJson,
+            errorMessage: null,
+          },
+        });
+        if (submitted.count !== 1) throw new ConflictException("表单已提交或流程已不再等待");
+        const resumed = await tx.flowRun.updateMany({
+          where: { id: run.id, status: "paused" },
+          data: { status: "running" },
+        });
+        if (resumed.count !== 1) throw new ConflictException("流程已不再等待表单");
+
+        // A paused parent waits on this run through its running `flow` node.
+        // Resume that chain so the parent dispatcher sees the child moving again.
+        let childRunId = run.id;
+        let parentRunId = run.parentFlowRunId;
+        while (parentRunId) {
+          const parent = await tx.flowRun.findUnique({
+            where: { id: parentRunId },
+            select: { id: true, status: true, parentFlowRunId: true },
+          });
+          if (!parent) break;
+          const waitingFlow = await tx.flowNodeRun.findFirst({
+            where: { flowRunId: parentRunId, nodeType: "flow", status: "running", childFlowRunId: childRunId },
+            select: { id: true },
+          });
+          if (!waitingFlow) break;
+          if (parent.status === "paused") {
+            const resumedParent = await tx.flowRun.updateMany({
+              where: { id: parentRunId, status: "paused" },
+              data: { status: "running" },
+            });
+            if (resumedParent.count !== 1) break;
+          }
+          childRunId = parentRunId;
+          parentRunId = parent.parentFlowRunId;
+        }
+      });
+      return this.getRun(topId);
+    }
   }
 
   async cancelRun(id: string) {

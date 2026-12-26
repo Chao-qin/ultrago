@@ -80,6 +80,25 @@ test('diagnostic export omits truncated multilayer credential originals without 
   }
 });
 
+test('pending form definition survives diagnostic redaction so form schemas stay renderable', () => {
+  const schema = { type: 'object', properties: { password: { type: 'string' }, token: { type: 'string' } } };
+  const fixture = run();
+  fixture.status = 'paused';
+  fixture.pendingForm = {
+    runId: 'fixture',
+    nodeId: 'form',
+    label: '表单',
+    title: '填写凭据',
+    description: '请输入',
+    iteration: null,
+    fields: [{ name: 'creds', required: true, schema }],
+  };
+  const model = deriveFlowDiagnostics(fixture);
+  assert.deepEqual(model.run.pendingForm?.fields[0].schema, schema);
+  assert.equal(JSON.stringify(model.run.pendingForm).includes('[REDACTED]'), false);
+  assert.equal(JSON.stringify(model.run.pendingForm?.fields[0].schema).includes('"password":{"type":"string"}'), true);
+});
+
 test('branch diagnostics select wrapped input exactly like execution and retain saved ready port', () => {
   const fixture = run({ input: { projectionVerdict: { publication: { canPublish: true } } } });
   const graph = JSON.parse(fixture.graphSnapshot);
