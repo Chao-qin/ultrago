@@ -60,6 +60,11 @@ export interface DoudianPublishCanonicalParams {
   publication?: { canPublish: boolean; canDraft: boolean; missingRequired: string[] } // 预处理发布条件；auto 模式必须具备可存草稿条件。
 }
 
+export interface DoudianResolveCategoryParams {
+  title: string // 商品标题，用于触发抖店自动类目匹配；可直接传 1688 采集结果的 title。
+  mainImages: string[] // 主图 URL 数组，至少 1 张、最多 5 张；可直接传 1688 采集结果的 mainImages。抖店需要标题 + 主图才会触发自动类目推荐。
+}
+
 export interface DoudianShopprofileParams {
 }
 
@@ -73,6 +78,7 @@ export type BookParams = {
   "doudian-freight-templates": DoudianFreightTemplatesParams;
   "doudian-image-text-publish": DoudianImageTextPublishParams;
   "doudian-publish-canonical": DoudianPublishCanonicalParams;
+  "doudian-resolve-category": DoudianResolveCategoryParams;
   "doudian-shopprofile": DoudianShopprofileParams;
 };
 
@@ -87,6 +93,7 @@ export type DoudianCategorySchemaOutputs = unknown;
 export type DoudianFreightTemplatesOutputs = { source: string; capturedAt: string; stats: { totalCards: number; userTemplates: number; systemTemplates: number }; templates: { templateId: string; name: string; shipFrom: string; freightType: string; boundProductCount: string; lastModified: string; isSystemTemplate: boolean; isReadOnly: boolean }[] };
 export type DoudianImageTextPublishOutputs = { ok: boolean; mode: string; requestedMode?: string; commit: string; published: boolean; publishedAt?: string; publishApiSeen?: boolean; itemId?: string; status?: string; productId?: string; quota?: string; preflight?: string; note?: string; reason?: string; rowPreview?: string };
 export type DoudianPublishCanonicalOutputs = { outcome: { status: string; label?: string; level?: "success" | "warning" | "error" | "info"; reason: string; missingRequired: string[]; resourceId?: string; resourceUrl?: string; receiptUrl?: string }; ok: boolean; productId: string; status: string; createdAt?: string; title?: string; reason?: string; mode?: string; receiptUrl?: string; productUrl?: string; productUrlNote?: string; productUrlSource?: string };
+export type DoudianResolveCategoryOutputs = { ok: boolean; leafId: number; path: string[]; pathText: string; domPath: string; title: string; candidates: { leafId: number; path: string[]; pathText: string; rawPath: string }[]; selectCategoryLimit: string; recommendRecordId: string; source: string };
 export type DoudianShopprofileOutputs = Record<string, unknown>;
 
 export type BookOutputs = {
@@ -99,5 +106,6 @@ export type BookOutputs = {
   "doudian-freight-templates": DoudianFreightTemplatesOutputs;
   "doudian-image-text-publish": DoudianImageTextPublishOutputs;
   "doudian-publish-canonical": DoudianPublishCanonicalOutputs;
+  "doudian-resolve-category": DoudianResolveCategoryOutputs;
   "doudian-shopprofile": DoudianShopprofileOutputs;
 };
