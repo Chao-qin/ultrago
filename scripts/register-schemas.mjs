@@ -64,8 +64,10 @@ const SCHEMAS = [
     // product-preprocess-config 本身升到了 @2（configId/shopProfile 改可选），
     // 但 Python 的 audit_config 还写着 1，两边都不实。注意别和本 schema 顶层的
     // `schemaVersion`（恒为 1，表示结构兼容）搞混：改的是摘要里那一个。
-    // @7 已被 flow 参数引用，不可变，故升版本而非改 @7。
-    version: 8,
+    // @9：消费 1688 采集增强字段 —— source.company、images.video（仅保留原始链接）、
+    // shipping.packageDimensionsCm、skus[].weightGram 与 qualifications 的完整来源字段。
+    // @8 已被 flow 参数引用，不可变，故升版本而非改 @8。
+    version: 9,
     kind: "canonical",
     entity: "product",
     // No upstreamRef on purpose. Aligning our value constraints WITH Doudian's
@@ -161,7 +163,8 @@ const SCHEMAS = [
     file: ".claude/skills/product-preprocess/raw-1688-offer.schema.json",
     name: "raw-1688-offer",
     // @3：采集增强 —— 新增 video / qualifications / packInfo / company 及对应 captureMeta 计数。
-    version: 3,
+    // @4：video 增加 durationSeconds（DOM video 元数据），供抖店 60 秒主图视频上限校验。
+    version: 4,
     kind: "entity",
     entity: "product",
     description: "1688 详情页原始抓取结构；下游 preprocess/build_canonical 把它投成 canonical-product",

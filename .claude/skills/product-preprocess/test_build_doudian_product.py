@@ -79,6 +79,7 @@ MOCK_SCHEMA = {
                 "detail": {"minItems": 1, "maxItems": 45},
             },
             "x-doudian-total-max": 50,
+            "x-doudian-video-max-duration-seconds": 60,
         },
         "brand": {"properties": {"doudianBrandId": {"default": 596120136}}},
         "skus": {"items": {"properties": {"price": {"multipleOf": 0.01}}}},
@@ -2645,3 +2646,96 @@ class 类目顶层带图Tests(unittest.TestCase):
         seen = self._run_with_image(None)
         self.assertGreaterEqual(len(seen), 1)
         self.assertTrue(all(c["images"] is None for c in seen))
+
+
+class 采集增强字段映射Tests(unittest.TestCase):
+    def _structured_raw(self):
+        return {
+            "company": {
+                "memberId": "b2b-1",
+                "name": "测试玩具有限公司",
+                "address": "广东省汕头市测试路 1 号",
+                "socialCreditCode": "91440515MAKKRTTJ8N",
+            },
+            "qualifications": [{
+                "name": "商品3C认证码",
+                "value": "2023152202047713",
+                "content": "中国强制性产品认证（CCC）编号",
+            }],
+            "packInfo": {
+                "columns": [
+                    {"name": "sku1", "label": "规格"},
+                    {"name": "length", "label": "长(cm)"},
+                    {"name": "width", "label": "宽(cm)"},
+                    {"name": "height", "label": "高(cm)"},
+                    {"name": "volume", "label": "体积(cm³)"},
+                    {"name": "weight", "label": "重量(g)"},
+                ],
+                "rows": [{
+                    "values": {"sku1": "红色", "length": 30.5, "width": 14, "height": 20, "volume": 8540, "weight": 1760}
+                }],
+            },
+        }
+
+    def _props(self):
+        return {
+            "1": {"name": "测试类目", "path": "测试类目", "props": [
+                _prop("2685", "生产企业名称", required=1),
+                _prop("2416", "生产企业地址", required=1),
+                _prop("4129", "生产企业统一社会信用代码", required=1),
+                _prop("1481", "CCC证书编号"),
+                {"id": "13179", "name": "含包装最大重量", "required": False, "options": [],
+                 "raw": {"additions": {"measure_templates": [{"value_modules": [{"unit_options": [{"label": "kg"}]}]}]}}},
+                _prop("13176", "含包装最大尺寸"),
+                _prop("989", "尺寸"),
+            ]}
+        }
+
+    def test_类目确定后确定性映射公司_3C_件重尺(self):
+        from build_canonical import _normalize_raw_input
+        from scripts.build_doudian_product import derive_structured_attributes
+        leaf = self._props()["1"]
+        attrs = derive_structured_attributes(self._structured_raw(), leaf)
+        by_name = {a["sourceName"]: a for a in attrs}
+        self.assertEqual(by_name["生产企业名称"]["rawValue"], "测试玩具有限公司")
+        self.assertEqual(by_name["生产企业地址"]["rawValue"], "广东省汕头市测试路 1 号")
+        self.assertEqual(by_name["生产企业统一社会信用代码"]["rawValue"], "91440515MAKKRTTJ8N")
+        self.assertEqual(by_name["CCC证书编号"]["rawValue"], "2023152202047713")
+        self.assertEqual(by_name["含包装最大重量"]["rawValue"], "1.76")
+        self.assertEqual(by_name["含包装最大尺寸"]["rawValue"], "30.5x14x20")
+        self.assertNotIn("尺寸", by_name)
+        self.assertTrue(all(a["doudianValues"][0]["diyType"] == 1 for a in attrs))
+
+        canonical = {
+            "category": {"doudianLeafId": 1, "categoryProps": []},
+            "brand": {"doudianBrandId": 596120136},
+            "attributes": attrs,
+        }
+        from projection.project import missing_required_attributes
+        gaps = missing_required_attributes(canonical, leaf)
+        self.assertEqual(gaps, [], f"确定性映射后必填属性不应再缺失: {gaps}")
+
+    def test_资质门仍拦无证件图的必填类目(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            qualification_path = Path(tmp) / "qualifications.json"
+            qualification_path.write_text(json.dumps({
+                "1": {"collection": {"ok": True},
+                      "qualification": {"items": [{"label": "包装标签图", "required": True}]}},
+            }), encoding="utf-8")
+            raw = _raw(("材质", "涤纶"))
+            raw.update(self._structured_raw())
+            with patch("scripts.build_doudian_product.DEFAULT_QUALIFICATION", qualification_path):
+                result = build_doudian_product(
+                    raw,
+                    tree_path=None, props_path=None,
+                    category_leaf_id=1,
+                    leaves={"测试类目": [(1, 3, 0)]},
+                    props_by_leaf=self._props(),
+                    profile=MOCK_PROFILE,
+                    no_llm=True, schema=MOCK_SCHEMA, no_project=True, download_images=False,
+                )
+        errors = result["canonical"]["qualityReport"]["errors"]
+        gate = [e for e in errors if e.get("code") == "qualification_required"]
+        self.assertEqual(len(gate), 1)
+        self.assertIn("包装标签图", gate[0]["message"])
+        self.assertIn("来源已采集 1 项资质文本", gate[0]["message"])

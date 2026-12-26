@@ -120,6 +120,7 @@ def load_constraints(schema):
             "main_max": images["main"]["maxItems"],
             "detail_max": images["detail"]["maxItems"],
             "total_max": props["images"]["x-doudian-total-max"],
+            "video_max_duration_seconds": props["images"]["x-doudian-video-max-duration-seconds"],
             "no_brand_id": props["brand"]["properties"]["doudianBrandId"]["default"],
         }
     except (KeyError, TypeError) as e:
@@ -218,6 +219,283 @@ class Report:
             "pending": self.pending,
         }
 
+
+
+# --------------------------------------------------------------------------
+# 1688 采集增强字段（raw-1688-offer@4）：视频 / 资质 / 公司 / 件重尺
+# --------------------------------------------------------------------------
+
+_COMPANY_STRING_FIELDS = (
+    "memberId", "name", "address", "socialCreditCode", "legalRepresentative",
+    "registeredCapital", "registrationNumber", "registrationAuthority",
+    "establishedDate", "enterpriseType", "businessScope", "businessLine",
+    "productionService", "yearsOnPlatform", "customerStar", "province", "city",
+    "authProviderName", "authPassDate", "checkYear", "summary",
+)
+
+_PACK_METRIC_KEYS = {
+    "length": "length_cm",
+    "width": "width_cm",
+    "height": "height_cm",
+    "weight": "weight_g",
+    "volume": None,
+}
+
+
+def _is_http_url(value) -> bool:
+    return bool(re.match(r"^https?://", str(value or "").strip(), re.I))
+
+
+def extract_video(raw: dict):
+    """保留来源视频原始链接；不下载、不转存图床。"""
+    video = raw.get("video")
+    if not isinstance(video, dict):
+        return None
+    url = str(video.get("url") or video.get("videoUrl") or "").strip()
+    if not _is_http_url(url):
+        return None
+    out = {"url": url}
+    cover = str(video.get("coverUrl") or "").strip()
+    if _is_http_url(cover):
+        out["coverUrl"] = cover
+    for key in ("videoId", "title"):
+        val = str(video.get(key) or "").strip()
+        if val:
+            out[key] = val
+    try:
+        duration = float(video.get("durationSeconds"))
+    except (TypeError, ValueError):
+        duration = None
+    if duration is not None and duration > 0:
+        out["durationSeconds"] = round(duration, 3)
+    return out
+
+
+def extract_qualifications(raw: dict) -> list[dict]:
+    """把采集到的官方资质/证书文本原样写入 canonical.qualifications。"""
+    docs = raw.get("qualifications")
+    if not isinstance(docs, list):
+        return []
+    out: list[dict] = []
+    for doc in docs:
+        if not isinstance(doc, dict):
+            continue
+        name = str(doc.get("name") or doc.get("title") or "").strip()
+        value = str(doc.get("value") or doc.get("content") or "").strip()
+        if not name or not value:
+            continue
+        item: dict = {"name": name, "value": value}
+        for key in ("content", "iconUrl", "baikeUrl"):
+            val = str(doc.get(key) or "").strip()
+            if val:
+                item[key] = val
+        for key in ("baikeId", "fid"):
+            try:
+                num = int(doc.get(key))
+            except (TypeError, ValueError):
+                continue
+            if num >= 0:
+                item[key] = num
+        image_urls = doc.get("imageUrls")
+        if isinstance(image_urls, list):
+            urls = [str(u).strip() for u in image_urls if _is_http_url(u)]
+            if urls:
+                item["imageUrls"] = urls
+        out.append(item)
+    return out
+
+
+def extract_company(raw: dict):
+    """供应商工商信息留档（canonical.source.company）。"""
+    company = raw.get("company")
+    if not isinstance(company, dict) or not company:
+        return None
+    out = {}
+    for key in _COMPANY_STRING_FIELDS:
+        if key in company and company[key] is not None:
+            out[key] = str(company[key])
+    certs = company.get("certifications")
+    if isinstance(certs, list):
+        out["certifications"] = [dict(item) for item in certs if isinstance(item, dict)]
+    elif "certifications" in out:
+        out.pop("certifications", None)
+    if not out:
+        return None
+    for key in ("memberId", "name", "address", "socialCreditCode"):
+        out.setdefault(key, "")
+    return out
+
+
+def _unit_from_label(label: str, default: str) -> str:
+    text = str(label or "").lower()
+    m = re.search(r"[\(（]([^\)）]+)[\)）]", text)
+    if m:
+        token = m.group(1).strip()
+        if token:
+            return token
+    for unit in ("kg", "千克", "公斤", "g", "克", "cm", "厘米", "mm", "毫米", "m"):
+        if unit in text:
+            return unit
+    return default
+
+
+def _pack_metric_for_column(name: str, label: str):
+    n = str(name or "").strip().lower()
+    lab = str(label or "")
+    if n == "weight" or "重量" in lab:
+        return "weight_g", _unit_from_label(lab, "g")
+    if n == "length" or "长" in lab:
+        return "length_cm", _unit_from_label(lab, "cm")
+    if n == "width" or "宽" in lab:
+        return "width_cm", _unit_from_label(lab, "cm")
+    if n == "height" or "高" in lab:
+        return "height_cm", _unit_from_label(lab, "cm")
+    if n in _PACK_METRIC_KEYS and _PACK_METRIC_KEYS[n] is None:
+        return "ignore"
+    if "体积" in lab:
+        return "ignore"
+    return None
+
+
+def _convert_metric(value, metric: str, unit: str):
+    try:
+        num = float(value)
+    except (TypeError, ValueError):
+        return None
+    if num <= 0:
+        return None
+    u = str(unit or "").strip().lower()
+    if metric == "weight_g":
+        if u in ("kg", "千克", "公斤"):
+            return num * 1000.0
+        if u in ("斤",):
+            return num * 500.0
+        return num
+    if metric in ("length_cm", "width_cm", "height_cm"):
+        if u in ("mm", "毫米"):
+            return num / 10.0
+        if u == "m":
+            return num * 100.0
+        return num
+    return num
+
+
+def _round_metric(value):
+    rounded = round(float(value), 4)
+    return int(rounded) if rounded.is_integer() else rounded
+
+
+def extract_pack_metrics(pack_info) -> dict:
+    """把 raw.packInfo 解析成 [{specs, metrics}] 与最大值汇总。
+
+    metrics 键统一为 length_cm / width_cm / height_cm / weight_g；specs 是用于
+    与 SKU 规格值匹配的文本列表。
+    """
+    if not isinstance(pack_info, dict):
+        return {"rows": [], "max": {}}
+    columns = {}
+    for col in pack_info.get("columns") or []:
+        if isinstance(col, dict):
+            columns[str(col.get("name") or "")] = col
+    rows = []
+    for raw_row in pack_info.get("rows") or []:
+        if not isinstance(raw_row, dict):
+            continue
+        values = raw_row.get("values") if isinstance(raw_row.get("values"), dict) else {}
+        specs = []
+        metrics = {}
+        for key, value in values.items():
+            col = columns.get(str(key), {})
+            metric = _pack_metric_for_column(str(key), str(col.get("label") or ""))
+            if metric == "ignore":
+                continue
+            if metric is None:
+                text = str(value).strip()
+                if text:
+                    specs.append(text)
+                continue
+            metric_name, unit = metric
+            converted = _convert_metric(value, metric_name, unit)
+            if converted is not None:
+                metrics[metric_name] = _round_metric(converted)
+        if metrics or specs:
+            rows.append({"specs": specs, "metrics": metrics})
+    summary = {}
+    for row in rows:
+        for key, value in row["metrics"].items():
+            if key not in summary or value > summary[key]:
+                summary[key] = value
+    return {"rows": rows, "max": summary}
+
+
+def _match_pack_row_to_sku(row: dict, skus: list[dict]):
+    row_specs = [sanitize_text(v).strip() for v in (row.get("specs") or []) if str(v).strip()]
+    if not row_specs:
+        return skus[0] if len(skus) == 1 else None
+    row_set = set(row_specs)
+    exact = []
+    subset = []
+    for sku in skus:
+        vals = [sanitize_text(sp.get("value")).strip() for sp in (sku.get("specs") or []) if sp.get("value")]
+        if not vals:
+            continue
+        if set(vals) == row_set:
+            exact.append(sku)
+        elif all(v in vals for v in row_specs):
+            subset.append(sku)
+    if len(exact) == 1:
+        return exact[0]
+    if not exact and len(subset) == 1:
+        return subset[0]
+    return None
+
+
+def apply_pack_info(canonical: dict, raw: dict, report: Report):
+    """packInfo → 每个 SKU 的 weightGram + shipping 重量/含包装最大尺寸。"""
+    pack_info = raw.get("packInfo")
+    if not isinstance(pack_info, dict):
+        return
+    parsed = extract_pack_metrics(pack_info)
+    rows = parsed["rows"]
+    if not rows:
+        return
+    skus = canonical.get("skus") or []
+    matched = 0
+    for row in rows:
+        sku = _match_pack_row_to_sku(row, skus)
+        if sku is None:
+            continue
+        weight = (row.get("metrics") or {}).get("weight_g")
+        if weight:
+            sku["weightGram"] = _round_metric(weight)
+            matched += 1
+    if matched == 0 and any((row.get("metrics") or {}).get("weight_g") for row in rows):
+        report.warnings.append(finding(
+            "pack_info_unmatched",
+            f"packInfo 有 {len(rows)} 行件重尺，但没有任何规格值能与 SKU 匹配，未写入 SKU 重量",
+            "/skus",
+        ))
+    elif matched < len(rows):
+        report.warnings.append(finding(
+            "pack_info_partial_match",
+            f"packInfo {len(rows)} 行中有 {matched} 行匹配到 SKU 重量，其余未匹配",
+            "/skus",
+        ))
+    summary = parsed["max"]
+    shipping = canonical.setdefault("shipping", {})
+    if not isinstance(shipping, dict):
+        shipping = {}
+        canonical["shipping"] = shipping
+    weight = summary.get("weight_g")
+    if weight:
+        shipping["weightGram"] = _round_metric(weight)
+    dims = [summary.get(k) for k in ("length_cm", "width_cm", "height_cm")]
+    if all(isinstance(v, (int, float)) and v > 0 for v in dims):
+        shipping["packageDimensionsCm"] = {
+            "length": _round_metric(dims[0]),
+            "width": _round_metric(dims[1]),
+            "height": _round_metric(dims[2]),
+        }
 
 # --------------------------------------------------------------------------
 # Field extraction
@@ -708,6 +986,9 @@ def build_images(
     }
     if removed:
         images["removed"] = removed
+    video = extract_video(raw)
+    if video:
+        images["video"] = video
     return images
 
 
@@ -1075,6 +1356,7 @@ def _normalize_raw_input(raw: dict) -> dict:
             "captureMethod": (raw.get("captureMeta") or {}).get("captureMethod") or "1688-offer-snatch",
             "warnings": (raw.get("captureMeta") or {}).get("warnings") or [],
         },
+        **{key: raw[key] for key in ("video", "qualifications", "company", "packInfo") if key in raw},
     }
 
 
@@ -1133,14 +1415,44 @@ def build_canonical(
     )
     if image_assets is not None:
         materialize_spec_images_memory(specs, image_assets, report, crop=crop_main_images)
+    images = build_images(
+        raw, limits, report, image_assets, crop_main_images=crop_main_images,
+        spec_image_count=spec_image_count,
+        preprocess_config=preprocess_config,
+    )
+    video = images.get("video")
+    if isinstance(video, dict):
+        max_duration = limits["video_max_duration_seconds"]
+        duration = video.get("durationSeconds")
+        drop_reason = None
+        if not isinstance(duration, (int, float)) or duration <= 0:
+            drop_reason = "主图视频缺少时长（durationSeconds），无法校验抖店 60 秒上限，已跳过视频"
+            report.warnings.append(finding(
+                "video_duration_unknown", drop_reason, "/images/video", str(video.get("url") or "")))
+        elif duration > max_duration:
+            drop_reason = (f"主图视频时长 {duration:g} 秒超过抖店上限 {max_duration} 秒，"
+                           f"已跳过视频（不下载、不转存、不发布）")
+            report.warnings.append(finding(
+                "video_too_long", drop_reason, "/images/video", f"{duration:g}s > {max_duration}s"))
+        if drop_reason:
+            images.pop("video", None)
+            images.setdefault("removed", []).append({
+                "url": video.get("url") or "",
+                "reason": drop_reason,
+                "detectedBy": "build_canonical",
+            })
+    source = {
+        "platform": "1688",
+        "sourceId": source_id,
+        "sourceUrl": raw.get("sourceUrl") or "",
+        "captureMethod": meta.get("captureMethod") or "unknown",
+    }
+    company = extract_company(raw)
+    if company:
+        source["company"] = company
     canonical = {
         "schemaVersion": 1,
-        "source": {
-            "platform": "1688",
-            "sourceId": source_id,
-            "sourceUrl": raw.get("sourceUrl") or "",
-            "captureMethod": meta.get("captureMethod") or "unknown",
-        },
+        "source": source,
             "title": build_title(raw, limits, report, preprocess_config),
         "category": {
             "sourceName": ((raw.get("BaseInfo") or {}).get("CategoryName") or ""),
@@ -1149,12 +1461,9 @@ def build_canonical(
         },
         "brand": build_brand(raw, limits, report, profile),
         "attributes": build_attributes(raw, report),
-        "images": build_images(
-            raw, limits, report, image_assets, crop_main_images=crop_main_images,
-            spec_image_count=spec_image_count,
-            preprocess_config=preprocess_config,
-        ),
+        "images": images,
         "skus": skus,
+        "qualifications": extract_qualifications(raw),
         "listing": {},
         "qualityReport": {},
     }
@@ -1166,11 +1475,13 @@ def build_canonical(
     # 不写 `category_leaf_id_unmapped` pending —— 上层
     # `build_doudian_product.resolve_category` 用 LLM 决策填 doudianLeafId,
     # 在这里写就是 stale:实测 leaf_id=1000009593 已映射成功但仍然报。
-    # qualifications_unchecked 保留:它代表真没查,需要外部 book 接入
-    # /product/qualificationConfig,留 pending 是诚实标注而非噪音。
+    # qualifications_unchecked 代表「类目资质要求还没校验」—— 它依赖已选类目，由
+    # build_doudian_product 在类目确定后按抖店类目资质快照核对并移除本 pending。
+    # canonical.qualifications 里的来源资质（如 1688 的 3C 认证码）不自动等于满足
+    # 类目的图片资质要求，不能据此提前放行。
     report.pending.append(finding(
         "qualifications_unchecked",
-        "类目资质未查（依赖类目，需查 /product/qualificationConfig）；空的资质列表不代表不需要资质",
+        "类目资质要求未校验（依赖已选类目，由预处理在类目确定后按抖店类目资质快照核对）；来源资质不代表类目要求的证件图已齐备",
         "/qualifications",
     ))
 
@@ -1178,6 +1489,7 @@ def build_canonical(
         report.warnings.append(finding("capture_warning", str(w), "/source"))
 
     apply_profile(canonical, profile, report)
+    apply_pack_info(canonical, raw, report)
     canonical["qualityReport"] = report.as_dict()
     return canonical
 

@@ -41,7 +41,8 @@ from category_capture import (
     load_qualification_capture,
 )
 from build_canonical import (build_canonical, fetch_schema, load_constraints, finding,
-                             extract_images, _download_image_bytes, doudian_char_len)
+                             extract_images, extract_pack_metrics, extract_qualifications,
+                             _download_image_bytes, doudian_char_len)
 from preprocess_config import normalize_config
 from canonical_overlay import apply_attribute_overlay, deep_merge
 from validate_doudian_rules import load_rule_limits, validate as validate_publication
@@ -1750,6 +1751,211 @@ def fill_required_attributes(raw, leaf_data, covered_ids: set, no_llm: bool):
     return extra_overlay, extra_records, notes
 
 
+
+# --------------------------------------------------------------------------
+# 1688 采集增强字段 → 类目属性/资质门（类目确定后确定性映射，不经 LLM）
+# --------------------------------------------------------------------------
+
+def _norm_name(value) -> str:
+    return re.sub(r"[\s\u3000]+", "", str(value or "")).strip().lower()
+
+
+def _find_prop(props: list[dict], aliases: list[str], *, allow_options: bool = False):
+    norm_aliases = [_norm_name(a) for a in aliases]
+    for alias in norm_aliases:
+        for prop in props:
+            if prop.get("hidden"):
+                continue
+            raw = prop.get("raw") or {}
+            if raw.get("available") is False or raw.get("disabled") is True:
+                continue
+            if _norm_name(prop.get("name")) != alias:
+                continue
+            if prop.get("options") and not allow_options:
+                continue
+            return prop
+    return None
+
+
+def _make_derived_attr(prop: dict, value: str):
+    value = str(value or "").strip()
+    if not value:
+        return None
+    options = prop.get("options") or []
+    if options:
+        hit = next((o for o in options if len(o) > 1 and str(o[1]).strip() == value), None)
+        if hit is None:
+            return None
+        try:
+            value_id = int(hit[0])
+        except (TypeError, ValueError):
+            value_id = hit[0]
+        doudian_value = {
+            "valueId": value_id,
+            "name": str(hit[1]),
+            "diyType": 0,
+            "sourceValue": value,
+        }
+    else:
+        doudian_value = {
+            "valueId": None,
+            "name": value,
+            "diyType": 1,
+            "sourceValue": value,
+        }
+    try:
+        prop_id = int(prop["id"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    return {
+        "sourceName": str(prop.get("name") or ""),
+        "rawValue": value,
+        "values": [value],
+        "doudianPropertyId": prop_id,
+        "doudianValues": [doudian_value],
+    }
+
+
+def _format_metric(value) -> str:
+    num = float(value)
+    rounded = round(num, 2)
+    if rounded.is_integer():
+        return str(int(rounded))
+    return f"{rounded:.2f}".rstrip("0").rstrip(".")
+
+
+def _weight_unit_for_prop(prop: dict) -> str:
+    raw = prop.get("raw") or {}
+    additions = raw.get("additions") or {}
+    templates = additions.get("measure_templates") or []
+    if templates:
+        modules = templates[0].get("value_modules") or []
+        if modules:
+            options = modules[0].get("unit_options") or []
+            if options:
+                label = str(options[0].get("label") or "").strip().lower()
+                if "kg" in label or "千克" in label or "公斤" in label:
+                    return "kg"
+                if label in ("g", "克"):
+                    return "g"
+    label = str(prop.get("name") or "")
+    low = label.lower()
+    if "kg" in low or "千克" in label or "公斤" in label:
+        return "kg"
+    if "(g)" in low or "（g）" in label or "克" in label:
+        return "g"
+    return "g"
+
+
+def derive_structured_attributes(raw: dict, leaf_data: dict) -> list[dict]:
+    """把 company / qualifications / packInfo 映射到当前类目的对应属性。
+
+    只做确定性别名匹配，不交给 LLM 生成：类目选定后，这些值是来源采集里的
+    结构化事实，模型不该再猜。返回的项与 resolve_attributes 的 overlay 形状一致，
+    由调用方按 property_id 覆盖合并。
+    """
+    props = (leaf_data or {}).get("props") or []
+    if not props:
+        return []
+    out: list[dict] = []
+
+    def add_value(aliases: list[str], value: str, *, allow_options: bool = False):
+        if not str(value or "").strip():
+            return
+        prop = _find_prop(props, aliases, allow_options=allow_options)
+        if prop is None:
+            return
+        attr = _make_derived_attr(prop, value)
+        if attr is not None:
+            out.append(attr)
+
+    # 1) 供应商工商信息 → 生产企业名称 / 地址 / 统一社会信用代码
+    company = raw.get("company") if isinstance(raw.get("company"), dict) else {}
+    if company:
+        add_value(["生产企业名称", "生产企业", "企业名称", "生产厂家", "公司名称"], company.get("name"))
+        add_value(["生产企业地址", "生产企业住所", "生产地址", "企业地址", "公司地址"], company.get("address"))
+        credit = company.get("socialCreditCode") or company.get("registrationNumber")
+        add_value(
+            ["生产企业统一社会信用代码", "生产企业社会信用代码", "统一社会信用代码", "企业统一社会信用代码"],
+            credit,
+        )
+
+    # 2) 1688 商品资质 → CCC 证书编号等；有同名类目属性时也直接映射
+    for doc in extract_qualifications(raw):
+        name = str(doc.get("name") or "")
+        content = str(doc.get("content") or "")
+        value = str(doc.get("value") or "")
+        if re.search(r"3c|ccc|强制性产品", name + content, re.I):
+            add_value(["CCC证书编号", "3C证书编号", "CCC认证编号", "3C认证编号",
+                       "CCC认证码", "3C认证码", "CCC证书编码", "3C编码"], value)
+        if name and value:
+            # 精确同名的自由文本类目属性（如来源资质名称恰好对上类目属性名）
+            prop = _find_prop(props, [name])
+            if prop is not None:
+                attr = _make_derived_attr(prop, value)
+                if attr is not None:
+                    out.append(attr)
+
+    # 3) 件重尺 → 含包装最大重量 / 含包装最大尺寸 等运输相关属性
+    pack = raw.get("packInfo") if isinstance(raw.get("packInfo"), dict) else None
+    if pack:
+        summary = extract_pack_metrics(pack).get("max") or {}
+        weight_g = summary.get("weight_g")
+        if weight_g:
+            for prop in props:
+                if prop.get("hidden"):
+                    continue
+                raw_prop = prop.get("raw") or {}
+                if raw_prop.get("available") is False or raw_prop.get("disabled") is True:
+                    continue
+                name = str(prop.get("name") or "")
+                if name not in ("含包装最大重量", "包装重量", "商品最大重量", "商品重量",
+                                "重量", "毛重", "整机重量", "整体重量", "重量(g)", "重量(kg)"):
+                    continue
+                unit = _weight_unit_for_prop(prop)
+                value = weight_g / 1000.0 if unit == "kg" else weight_g
+                attr = _make_derived_attr(prop, _format_metric(value))
+                if attr is not None:
+                    out.append(attr)
+        dims = [summary.get(k) for k in ("length_cm", "width_cm", "height_cm")]
+        if all(isinstance(v, (int, float)) and v > 0 for v in dims):
+            dim_text = "x".join(_format_metric(v) for v in dims)
+            for prop in props:
+                if prop.get("hidden"):
+                    continue
+                raw_prop = prop.get("raw") or {}
+                if raw_prop.get("available") is False or raw_prop.get("disabled") is True:
+                    continue
+                if str(prop.get("name") or "") not in ("含包装最大尺寸", "包装尺寸", "商品最大尺寸"):
+                    continue
+                attr = _make_derived_attr(prop, dim_text)
+                if attr is not None:
+                    out.append(attr)
+
+    # 按 property_id 去重（后写的覆盖先写的）
+    dedup: dict[str, dict] = {}
+    order: list[str] = []
+    for attr in out:
+        key = str(attr.get("doudianPropertyId"))
+        if key not in dedup:
+            order.append(key)
+        dedup[key] = attr
+    return [dedup[key] for key in order]
+
+
+def _qualification_matches(required_item: dict, captured: list[dict]) -> bool:
+    """只有来源采集里确实带证件图/附件的匹配项才视为满足类目图片资质。"""
+    label = _norm_name(required_item.get("label") or required_item.get("name") or "")
+    if not label:
+        return False
+    for doc in captured:
+        if not doc.get("imageUrls"):
+            continue
+        name = _norm_name(doc.get("name"))
+        if name and (name in label or label in name):
+            return True
+    return False
+
 # --------------------------------------------------------------------------
 # 核心 API(纯函数,不写文件)
 # --------------------------------------------------------------------------
@@ -1963,8 +2169,17 @@ def build_doudian_product(
         cat = resolve_category(raw, leaves, no_llm=no_llm, leaf_paths=leaf_paths,
                                tree_roots=tree_roots, leaf_names=leaf_names)
     leaf_id = cat["doudianLeafId"] if cat else None
+    leaf_data = props_by_leaf.get(str(leaf_id)) if leaf_id is not None else None
     overlay_attrs, _value_records, unresolved_attrs = resolve_attributes(
         raw, leaf_id, props_by_leaf, no_llm=no_llm)
+    if leaf_data:
+        derived_attrs = derive_structured_attributes(raw, leaf_data)
+        if derived_attrs:
+            derived_ids = {str(a["doudianPropertyId"]) for a in derived_attrs}
+            overlay_attrs = [
+                a for a in overlay_attrs
+                if str(a.get("doudianPropertyId")) not in derived_ids
+            ] + derived_attrs
 
     # 来源侧没有对应项的类目必填属性 → 按商品信息推断(只填有 options 的)
     inferred_notes: list[dict] = []
@@ -1975,7 +2190,7 @@ def build_doudian_product(
     # 与 blocking_errors 的分界是「这条能不能替平台判死」——判不死的只报风险，
     # 让发布流程在运行时给最终答案（见标品门的注释）。
     risk_notes: list[dict] = []
-    if leaf_id is not None and (leaf_data := props_by_leaf.get(str(leaf_id))):
+    if leaf_id is not None and leaf_data:
         covered = {str(a["doudianPropertyId"]) for a in overlay_attrs
                    if a.get("doudianPropertyId") is not None}
         # 品牌由 shop-profile 决定(brand.defaultDoudianBrandId),不经 overlay_attrs,
@@ -2181,15 +2396,23 @@ def build_doudian_product(
             ))
         else:
             qualification_checked = True
-            _blocking = blocking_qualifications(_qentry)
+            captured_quals = extract_qualifications(raw)
+            _blocking = [
+                q for q in blocking_qualifications(_qentry)
+                if not _qualification_matches(q, captured_quals)
+            ]
             if _blocking:
                 _names = "、".join(
                     str(q.get("label") or q.get("name") or q.get("id")) for q in _blocking[:5]
                 )
+                _captured_note = (
+                    f"来源已采集 {len(captured_quals)} 项资质文本，但缺少类目要求的证件图/附件。"
+                    if captured_quals else ""
+                )
                 blocking_errors.append(finding(
                     "qualification_required",
                     f"类目「{leaf_data.get('path') or leaf_id}」有 {len(_blocking)} 项必填资质"
-                    f"（{_names}）。本流水线出不了证件图，发布必被退回 —— "
+                    f"（{_names}）。{_captured_note}本流水线出不了证件图，发布必被退回 —— "
                     f"需要人工补资质或改用无资质要求的类目。",
                     "/qualifications",
                 ))
