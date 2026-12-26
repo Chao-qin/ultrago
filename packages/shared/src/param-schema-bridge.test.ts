@@ -52,7 +52,10 @@ test("每本书的 ParamSpec[] 往返后深度相等", () => {
   // path fragment could no longer address it; and its row keeps the same button after
   // submit, so "already configured" there must read the status column instead. Both
   // new specs round-trip via the deepEqual above.
-  assert.equal(total, 32, `期望 32 个 ParamSpec，实际 ${total}`);
+  //
+  // 2026-12-26: 32 → 34 for doudian-resolve-category's `title` and `mainImages`.
+  // Both specs round-trip via the deepEqual above.
+  assert.equal(total, 34, `期望 34 个 ParamSpec，实际 ${total}`);
 });
 
 test("defaultTemplate 被保留（实测 2/32 在用）", () => {
