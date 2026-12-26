@@ -71,12 +71,14 @@ function compareContract(expected, actual, nodeId, path, differences) {
 function sourceGraphFor(graph) {
   const node = (id) => graph.nodes.find((candidate) => candidate?.id === id);
   const captureId = node('book-capture')?.config?.bookId ?? '__missing_capture_book__';
+  const resolveCategoryId = node('resolve-category')?.config?.bookId ?? '__missing_resolve_category_book__';
   const publishId = node('book-publish')?.config?.bookId
     ?? node('book-publish-draft')?.config?.bookId
     ?? '__missing_publish_book__';
   return syncProductPreprocessPublishGraph({ nodes: [], edges: [] }, {
     capture: { id: captureId },
     publish: { id: publishId },
+    resolveCategory: { id: resolveCategoryId },
   });
 }
 

@@ -2557,7 +2557,8 @@ html[data-theme="light"] .status-pill {
 .frd-tl-item.is-skipped .frd-tl-dot { color: var(--c-warn); }
 .frd-tl-card {
   padding: 10px 12px;
-  margin: -10px -12px;
+  /* 只向左吃掉导轨间隙，不能向右溢出：父级是 overflow-x: clip，右边 12px 会被裁掉。 */
+  margin: -10px 0 -10px -12px;
   border: 1px solid transparent;
   border-radius: 12px;
   background: transparent;
@@ -2848,7 +2849,8 @@ html[data-theme="light"] .status-pill {
   min-width: 0;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  /* 标题和状态/耗时靠左成组，别把状态推到 actions 前制造大段空白。 */
+  justify-content: flex-start;
   gap: 10px;
   border: 0;
   padding: 0;

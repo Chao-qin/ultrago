@@ -3,16 +3,16 @@ import test from 'node:test';
 import { syncProductPreprocessPublishGraph } from './sync-product-preprocess-publish-flow.mjs';
 import { PRODUCT_PREPROCESS_OUTPUT_SCHEMA } from './sync-product-preprocess-flow.mjs';
 
-const books = { capture: { id: 'capture' }, publish: { id: 'publish' } };
+const books = { capture: { id: 'capture' }, resolveCategory: { id: 'resolve-category' }, publish: { id: 'publish' } };
 
 test('listing graph has one publishing book and no intermediate artifact output', () => {
   const graph = syncProductPreprocessPublishGraph({ nodes: [], edges: [] }, books);
-  assert.equal(graph.nodes.length, 7);
+  assert.equal(graph.nodes.length, 11);
   assert.equal(graph.nodes.filter((node) => node.type === 'script').length, 1);
   assert.equal(graph.nodes.filter((node) => node.type === 'flowOutput').length, 1);
-  assert.deepEqual(graph.nodes.filter((node) => node.type === 'book').map((node) => node.config.bookId), ['capture', 'publish']);
+  assert.deepEqual(graph.nodes.filter((node) => node.type === 'book').map((node) => node.config.bookId), ['capture', 'resolve-category', 'publish']);
   const input = graph.nodes.find((node) => node.type === 'flowInput');
-  assert.deepEqual(input.config.params.map((param) => param.name), ['offerUrl', 'profile', 'category', 'preprocessConfig']);
+  assert.deepEqual(input.config.params.map((param) => param.name), ['offerUrl', 'profile', 'category', 'preprocessConfig', 'model']);
   const publish = graph.nodes.find((node) => node.config.bookId === 'publish');
   assert.equal(publish.config.constants.mode, 'auto');
   assert.equal(publish.config.resumePolicy, 'verify-before-retry');
@@ -37,7 +37,7 @@ test('sync retires the former outcome scripts and stays idempotent', () => {
       { id: 'custom', type: 'transform', config: { expression: '$' } },
     ], edges: [],
   }, books);
-  assert.equal(graph.nodes.length, 8);
+  assert.equal(graph.nodes.length, 12);
   assert.deepEqual(graph.nodes.find((node) => node.id === 'custom').config, { expression: '$' });
   assert.deepEqual(syncProductPreprocessPublishGraph(graph, books), graph);
 });
