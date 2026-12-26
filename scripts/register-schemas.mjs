@@ -117,7 +117,7 @@ const SCHEMAS = [
     // stats,legend,failures,kind,data} 的整份采集外壳。同 name@v1 在 console 已注册
     // 且已被 SchemaRecord 引用，不可改；升版本且无任何代码 pin @v1（仅有一个测试
     // fixture 和一段注释），安全。
-    version: 2,
+    version: 3,
     kind: "entity",
     entity: "product",
     description: "抖店商品类目树（整份采集）；从商家后台逐级下钻抓取，tree+flat 双视图",
@@ -126,7 +126,7 @@ const SCHEMAS = [
     file: ".claude/skills/product-preprocess/doudian-category-properties.schema.json",
     name: "doudian-category-properties",
     // @2：同上，dd48965 推倒重写为原样保留的形状。升版本。
-    version: 2,
+    version: 3,
     kind: "entity",
     entity: "product",
     description: "抖店类目属性（整份采集）；按类目抓发布表单 schema，2026-09-03 起原样保留",
@@ -160,9 +160,8 @@ const SCHEMAS = [
   {
     file: ".claude/skills/product-preprocess/raw-1688-offer.schema.json",
     name: "raw-1688-offer",
-    // @2：仅 description 修正 —— 根描述里的版本引用已过期（canonical-product@1
-    // → @3、doudian-addv2@4 → @6），required/properties 契约结构一字未动。
-    version: 2,
+    // @3：采集增强 —— 新增 video / qualifications / packInfo / company 及对应 captureMeta 计数。
+    version: 3,
     kind: "entity",
     entity: "product",
     description: "1688 详情页原始抓取结构；下游 preprocess/build_canonical 把它投成 canonical-product",
