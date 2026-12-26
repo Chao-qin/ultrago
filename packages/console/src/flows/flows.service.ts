@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { createHash, randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
-import { EMPTY_GRAPH, FLOW_NODE_TYPE_LABELS, bookOutputPorts, branchPorts, collectPorts, deriveInputSchema, flowInputParams, flowInputPortId, flowOutputKey, formPorts, reviewPorts, isParamMap, mapPorts, mergePorts, normalizeParams, paramsToInputPorts, parseFlowGraph, parseParamSpecs, propagateRouterSchemas, resolveEmbeddedSchemaRefs, resolveParamDefaults, resolveParamSchema, scriptInputPorts, subflowPorts, transformOutputKey, type BranchNodeConfig, type FlowGraph, type FlowNode, type FlowPort, type FlowProblem, type FormNodeConfig, type MergeNodeConfig, type ParamMap, type ParamSchemaFragment, type ParamSchemaResolver, type ParamSpec, type PortMap, type SchemaRefResolver, type ReviewNodeConfig, type ScriptNodeConfig, validateGraphShape, validateParams, validateOutput, validatePorts } from "@bcp/shared";
+import { EMPTY_GRAPH, FLOW_NODE_TYPE_LABELS, bookOutputPorts, branchPorts, collectPorts, deriveInputSchema, flowInputParams, flowInputPortId, flowOutputKey, formPorts, reviewPorts, isParamMap, mapPorts, mergePorts, normalizeParams, paramsToInputPorts, parseFlowGraph, parseParamSpecs, propagateRouterSchemas, resolveEmbeddedSchemaRefs, resolveParamDefaults, resolveParamSchema, scriptInputPorts, subflowPorts, transformOutputKey, type BranchNodeConfig, type FlowGraph, type FlowNode, type FlowPort, type FlowProblem, type FormNodeConfig, type MergeNodeConfig, type ParamMap, type ParamSchemaFragment, type ParamSchemaResolver, type ParamSpec, type PortMap, type SchemaRefResolver, type ReviewNodeConfig, type ScriptNodeConfig, validateGraphShape, validateParams, validateOutput, validatePorts, splitOutputProblems } from "@bcp/shared";
 import type { FlowPendingForm, FlowPendingReview, SubflowNodeConfig } from "@bcp/shared";
 import { availableReviewActions, computeReviewEdits, firstImmutableViolation, normalizeReviewEnvelope } from "./flow-review.js";
 import { getResumeBlockReason } from '@bcp/shared';
@@ -901,7 +901,7 @@ export class FlowsService {
       const schema = config.documentSchema ?? (config.documentSchemaRef ? await this.schemaFor(config.documentSchemaRef) : null);
       if (schema) {
         const resolved = await resolveEmbeddedSchemaRefs(schema, (ref) => this.schemaFor(ref));
-        const violations = validateOutput(resolved, document);
+        const { violations } = splitOutputProblems(validateOutput(resolved, document));
         if (violations.length > 0) {
           throw new BadRequestException(`编辑后的数据不符合声明契约：${violations.slice(0, 5).join("; ")}`);
         }
