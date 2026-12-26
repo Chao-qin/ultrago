@@ -165,7 +165,12 @@ export function buildPreviewBook(canonicalBook) {
     (step) => step.goal && step.goal.startsWith("关闭本次发布用的 tab"),
   );
   if (!closeStep) throw new Error("doudian-publish-canonical 里找不到关闭 tab 步骤");
-  steps.push(JSON.parse(JSON.stringify(closeStep)));
+  const previewClose = JSON.parse(JSON.stringify(closeStep));
+  // The canonical book closes AFTER navigating to the receipt list, so its
+  // close gate is receiptReady. Preview never submits, so it stays on the form
+  // page and createReady is the honest readiness signal there.
+  previewClose.gate = { all: ["createReady"] };
+  steps.push(previewClose);
 
   // The last gate step in the preview flow is check (createReady). The
   // canonical book's receipt/spec gates are not referenced by kept steps; a
