@@ -55,8 +55,8 @@
   },
   "images": {
     "main": {
-      "start": 2,
-      "end": 4,
+      "start": 1,
+      "end": 5,
       "shuffle": false
     },
     "detail": {
