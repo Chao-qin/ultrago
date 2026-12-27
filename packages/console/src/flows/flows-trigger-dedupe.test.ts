@@ -137,6 +137,23 @@ test("a racing retry that loses the unique-index insert returns the winner", asy
   assert.equal(rows.size, 1);
 });
 
+test("a pre-existing API run migrated to the public: namespace still answers retries", async () => {
+  const { svc, rows } = harness();
+  rows.set("legacy-1", {
+    id: "legacy-1",
+    flowId: "flow-1",
+    trigger: "api",
+    dedupeKey: "public:order-42",
+    status: "success",
+    queuedAt: new Date(),
+    nodes: [],
+  });
+  const retry = await svc.triggerApi("flow-1", {}, "auto", "order-42");
+  assert.equal(retry.deduped, true);
+  assert.equal(retry.run.id, "legacy-1");
+  assert.equal(rows.size, 1);
+});
+
 test("a blank dedupeKey is rejected rather than occupying an empty global key", async () => {
   const { svc, rows } = harness();
   await assert.rejects(() => svc.triggerApi("flow-1", {}, "auto", "   "), /dedupeKey must be a non-empty string/);

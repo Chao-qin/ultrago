@@ -134,6 +134,26 @@ export function summarizeFlowRun(run: OutcomeRun): BusinessOutcome | null {
   ) && (row.status === 'success' || row.status === 'running' || !!row.startedAt || !!row.runId));
   if (!outputs.length && !protectedRows.length) return null;
 
+  const edgeValueIsDefined = (edge: Record<string, unknown>): boolean => {
+    const source = nodes.find((candidate) => candidate.id === edge.source);
+    if (!source || typeof edge.sourceHandle !== 'string') return false;
+    for (const row of rows.filter((candidate) => candidate.nodeId === edge.source && candidate.status === 'success')) {
+      let parsed: unknown = row.outputJson;
+      if (typeof parsed === 'string') {
+        if (parsed.length > 1_000_000) continue;
+        try { parsed = JSON.parse(parsed); } catch { continue; }
+      }
+      const output = object(parsed);
+      if (!output) continue;
+      // Offloaded output proves a value existed even though this summary cannot read it.
+      if ('$ref' in output) return true;
+      const raw = output[portOutputKey(source as unknown as FlowNode, edge.sourceHandle)];
+      const value = typeof edge.srcPath === 'string' ? readPath(raw, edge.srcPath) : raw;
+      if (value !== undefined) return true;
+    }
+    return false;
+  };
+
   const found: Array<{ outcome: BusinessOutcome; row: NodeRow }> = [];
   const visit = (nodeId: unknown, handle: unknown, path: unknown, seen: Set<unknown>): boolean => {
     if (typeof nodeId !== 'string' || typeof handle !== 'string' || seen.has(nodeId)) return false;
@@ -142,11 +162,46 @@ export function summarizeFlowRun(run: OutcomeRun): BusinessOutcome | null {
     const next = new Set(seen).add(nodeId);
     let hasEvidence = false;
     // 汇合和出参只转交数据；沿连线保留原始生产者，才能关联正确的运行回执。
-    if (node.type === 'flowOutput' || node.type === 'merge') {
+    if (node.type === 'flowOutput') {
       for (const edge of edges.filter((candidate) => candidate.target === nodeId && candidate.kind !== 'order')) {
         const upstream = typeof edge.srcPath === 'string' ? edge.srcPath : '$';
         const downstream = typeof path === 'string' ? path : '$';
         hasEvidence = visit(edge.source, edge.sourceHandle, `${upstream}${downstream.slice(1)}`, next) || hasEvidence;
+      }
+    } else if (node.type === 'merge') {
+      // mergeValue picks the first declared input whose resolved value is not
+      // undefined; follow only that producer so inactive ports cannot leak a
+      // second business outcome into the summary.
+      const config = object(node.config);
+      const declared = Array.isArray(config?.inputs) && config.inputs.length > 0 ? config.inputs : null;
+      const ports = declared
+        ? declared.map((input) => object(input)?.id).filter((id): id is string => typeof id === 'string')
+        : ['a', 'b'];
+      const byPort = new Map(ports.flatMap((portId) => {
+        const edge = edges.find((candidate) =>
+          candidate.target === nodeId && candidate.targetHandle === portId && candidate.kind !== 'order');
+        return edge ? [[portId, edge] as const] : [];
+      }));
+      const constants = object(config?.constants);
+      const traverse = (edge: Record<string, unknown>) => {
+        const upstream = typeof edge.srcPath === 'string' ? edge.srcPath : '$';
+        const downstream = typeof path === 'string' ? path : '$';
+        hasEvidence = visit(edge.source, edge.sourceHandle, `${upstream}${downstream.slice(1)}`, next) || hasEvidence;
+      };
+      if (declared || byPort.size > 0) {
+        for (const portId of ports) {
+          if (constants && constants[portId] !== undefined) break;
+          const edge = byPort.get(portId);
+          if (!edge || !edgeValueIsDefined(edge)) continue;
+          traverse(edge);
+          break;
+        }
+      } else {
+        // Older graphs/contract fixtures may use arbitrary merge port names
+        // without a declared inputs list; preserve wire-order relay there.
+        for (const edge of edges.filter((candidate) => candidate.target === nodeId && candidate.kind !== 'order')) {
+          traverse(edge);
+        }
       }
     }
     if (hasEvidence) return true;

@@ -247,7 +247,16 @@ export class FlowRunnerService implements OnModuleInit, OnModuleDestroy {
       },
       script: async (row) => {
         const proc = this.scriptProcs.get(row.id);
-        if (!proc?.pid || proc.exitCode !== null || proc.signalCode !== null) return;
+        if (!proc?.pid) {
+          // Another Console process may own the child, or the handle was lost
+          // across a restart. A running script cannot be declared terminated
+          // without a live handle; leave it running and report cleanup pending.
+          if (row.status === "running") {
+            throw new Error("脚本进程句柄不在本进程，无法确认已终止，请核验残留进程后重试取消");
+          }
+          return;
+        }
+        if (proc.exitCode !== null || proc.signalCode !== null) return;
         let closed: () => void;
         const stopped = new Promise<void>((done) => { closed = done; proc.once('close', closed); });
         try { terminateScriptTree(proc); await stopped; }

@@ -102,6 +102,38 @@ test('multiple output ports referring to the same outcome do not duplicate it', 
   assert.equal(summarizeFlowRun({ status: 'success', graphSnapshot: snapshot, nodes: [row(), ...outputRows] })?.status, 'sent');
 });
 
+test('merge follows the first declared input that actually carries a value', () => {
+  const first = { ...outcome, status: 'sent', reason: 'first' };
+  const second = { ...outcome, status: 'draft_saved', reason: 'second' };
+  const snapshot = {
+    nodes: [
+      { id: 'a', type: 'transform', config: { outputs: [{ id: 'out', label: 'A' }] } },
+      { id: 'b', type: 'transform', config: { outputs: [{ id: 'out', label: 'B' }] } },
+      { id: 'join', type: 'merge', config: { inputs: [{ id: 'b' }, { id: 'a' }] } },
+      { id: 'o', type: 'flowOutput', config: { schema: BUSINESS_OUTCOME_SCHEMA } },
+    ],
+    edges: [
+      { source: 'a', sourceHandle: 'out', target: 'join', targetHandle: 'a' },
+      { source: 'b', sourceHandle: 'out', target: 'join', targetHandle: 'b' },
+      { source: 'join', sourceHandle: 'output', target: 'o', targetHandle: 'value' },
+    ],
+  };
+  const rows: Array<{ nodeId: string; status: string; outputJson: string | null }> = [
+    { nodeId: 'a', status: 'success', outputJson: JSON.stringify({ A: first }) },
+    { nodeId: 'b', status: 'success', outputJson: JSON.stringify({ B: second }) },
+    { nodeId: 'join', status: 'success', outputJson: JSON.stringify({ output: second }) },
+    { nodeId: 'o', status: 'success', outputJson: JSON.stringify({ value: second }) },
+  ];
+  assert.equal(summarizeFlowRun({ status: 'success', graphSnapshot: snapshot, nodes: rows })?.status, 'draft_saved');
+  assert.equal(summarizeFlowRun({ status: 'success', graphSnapshot: snapshot, nodes: rows })?.nodeId, 'b');
+
+  // The first declared port has no value (source failed): the executor falls through to a.
+  const withFailedFirst = rows.filter((row) => row.nodeId !== 'b');
+  withFailedFirst.push({ nodeId: 'b', status: 'failed', outputJson: null });
+  assert.equal(summarizeFlowRun({ status: 'success', graphSnapshot: snapshot, nodes: withFailedFirst })?.status, 'sent');
+  assert.equal(summarizeFlowRun({ status: 'success', graphSnapshot: snapshot, nodes: withFailedFirst })?.nodeId, 'a');
+});
+
 test('transform output labels and frozen flowOutput port ids still resolve the real runner format', () => {
   const snapshot = {
     nodes: [
