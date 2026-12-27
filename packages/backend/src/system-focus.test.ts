@@ -10,13 +10,14 @@ import {
   type SystemFocusController,
 } from "./system-focus.js";
 
-test("wantsSystemFocusRestore：默认跟随 restoreFocus，显式开关与 focused 优先", () => {
-  assert.equal(wantsSystemFocusRestore({}), true);
+test("wantsSystemFocusRestore：默认关闭，显式开关与 focused 优先", () => {
+  assert.equal(wantsSystemFocusRestore({}), false, "未传任何 focus 参数不能偷偷启用原生进程");
   assert.equal(wantsSystemFocusRestore({ restoreFocus: true }), true);
   assert.equal(wantsSystemFocusRestore({ restoreFocus: false }), false);
   assert.equal(wantsSystemFocusRestore({ focused: true, restoreFocus: true }), false);
   assert.equal(wantsSystemFocusRestore({ restoreFocus: true, restoreSystemFocus: false }), false);
   assert.equal(wantsSystemFocusRestore({ restoreFocus: false, restoreSystemFocus: true }), true);
+  assert.equal(wantsSystemFocusRestore({ restoreSystemFocus: true }), true);
   assert.equal(wantsSystemFocusRestore({ focused: true, restoreSystemFocus: true }), false);
 });
 
@@ -37,7 +38,7 @@ test("createSystemFocus：macOS 用固定 JXA 读取并恢复 frontmost App", as
   assert.equal(await focus.restore(token), true);
   assert.equal(calls[1]!.file, "/usr/bin/osascript");
   assert.match(calls[1]!.args[3]!, /runningApplicationWithProcessIdentifier\(4242\)/);
-  assert.match(calls[1]!.args[3]!, /activateWithOptions/);
+  assert.match(calls[1]!.args[3]!, /if \(!app\.activateWithOptions\(/);
   assert.equal(await focus.restore({ platform: "darwin", id: "1; rm -rf /" }), false, "非数字 id 不得拼进脚本");
   assert.equal(calls.length, 2, "非法 token 不应执行命令");
 });
@@ -70,6 +71,8 @@ test("createSystemFocus：Windows 通过 PowerShell 捕获 HWND 并尽力恢复"
   assert.equal(await focus.restore(token), true);
   assert.equal(calls[1]!.file, "powershell.exe");
   assert.match(calls[1]!.args.at(-1)!, /SetForegroundWindow/);
+  assert.match(calls[1]!.args.at(-1)!, /AttachThreadInput/);
+  assert.match(calls[1]!.args.at(-1)!, /ShowWindowAsync/);
   assert.match(calls[1]!.args.at(-1)!, /\[IntPtr\]123456/);
 });
 
@@ -188,7 +191,7 @@ test("BrowserDispatcher：原生恢复异常或浏览器失败都不得吞掉/�
       throw new Error("restore exploded");
     },
   }, { fail: boom, log });
-  await assert.rejects(() => traced.dispatch(target, RpcMethod.NewWindow, { url: "https://x" }), (e) => e === boom);
+  await assert.rejects(() => traced.dispatch(target, RpcMethod.NewWindow, { url: "https://x", restoreFocus: true }), (e) => e === boom);
   assert.deepEqual(log, ["capture", "call", "restore"]);
 });
 
@@ -208,7 +211,8 @@ test("BrowserDispatcher：focused:true/restoreSystemFocus:false 不碰系统前�
   await d.dispatch(target, RpcMethod.NewWindow, { url: "https://x", focused: true });
   await d.dispatch(target, RpcMethod.NewWindow, { url: "https://x", restoreFocus: true, restoreSystemFocus: false });
   await d.dispatch(target, RpcMethod.NewWindow, { url: "https://x", restoreFocus: false });
+  await d.dispatch(target, RpcMethod.NewWindow, { url: "https://x" });
   await d.dispatch(target, RpcMethod.PageState, { tabId: 2 });
   assert.equal(log.includes("capture"), false);
-  assert.equal(log.filter((entry) => entry === "call").length, 4);
+  assert.equal(log.filter((entry) => entry === "call").length, 5);
 });

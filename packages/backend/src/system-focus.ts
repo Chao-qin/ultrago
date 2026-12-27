@@ -51,9 +51,10 @@ const defaultRun: RunSystemCommand = async (file, args, options) => {
 };
 
 /** Whether a NewWindow call should attempt to restore the previous OS app.
- * Explicit `restoreSystemFocus` wins; otherwise follow `restoreFocus`
- * (enabled by default unless the caller explicitly turns it off). A window
- * explicitly requested in front (`focused:true`) is never pushed back. */
+ * Explicit `restoreSystemFocus` wins; otherwise follow `restoreFocus` only
+ * when it is explicitly enabled. Omitting both keeps the existing `new_window`
+ * behavior (no native process is spawned). A window explicitly requested in
+ * front (`focused:true`) is never pushed back. */
 export function wantsSystemFocusRestore(params: {
   focused?: unknown;
   restoreFocus?: unknown;
@@ -62,7 +63,7 @@ export function wantsSystemFocusRestore(params: {
   if (params.focused === true) return false;
   if (params.restoreSystemFocus === false) return false;
   if (params.restoreSystemFocus === true) return true;
-  return params.restoreFocus !== false;
+  return params.restoreFocus === true;
 }
 
 const MAC_CAPTURE_SCRIPT = [
@@ -99,12 +100,36 @@ function winRestoreScript(hwnd: string): string {
     "using System.Runtime.InteropServices;",
     "public static class BcpWin32Focus {",
     '  [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr hWnd);',
+    '  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd);',
+    '  [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr hWnd, int nCmdShow);',
+    '  [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr hWnd);',
     '  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);',
+    '  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();',
+    '  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);',
+    '  [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);',
+    '  [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();',
+    "  public static bool Restore(IntPtr hwnd) {",
+    "    if (!IsWindow(hwnd)) return false;",
+    "    if (IsIconic(hwnd)) ShowWindowAsync(hwnd, 9);",
+    "    IntPtr foreground = GetForegroundWindow();",
+    "    uint foregroundThread = 0;",
+    "    uint foregroundPid = 0;",
+    "    if (foreground != IntPtr.Zero) foregroundThread = GetWindowThreadProcessId(foreground, out foregroundPid);",
+    "    uint currentThread = GetCurrentThreadId();",
+    "    bool attached = foregroundThread != 0 && foregroundThread != currentThread && AttachThreadInput(currentThread, foregroundThread, true);",
+    "    try {",
+    "      BringWindowToTop(hwnd);",
+    "      ShowWindowAsync(hwnd, 5);",
+    "      return SetForegroundWindow(hwnd);",
+    "    } finally {",
+    "      if (attached) AttachThreadInput(currentThread, foregroundThread, false);",
+    "    }",
+    "  }",
     "}",
     "'@;",
     `$h = [IntPtr]${hwnd};`,
     "if (-not [BcpWin32Focus]::IsWindow($h)) { exit 3 };",
-    "if (-not [BcpWin32Focus]::SetForegroundWindow($h)) { exit 4 };",
+    "if (-not [BcpWin32Focus]::Restore($h)) { exit 4 };",
   ].join("\n");
 }
 
@@ -162,7 +187,9 @@ export function createSystemFocus(deps: SystemFocusDeps = {}): SystemFocusContro
             'ObjC.import("AppKit");',
             `const app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(${app.id});`,
             'if (!app) throw new Error("previous application is no longer running");',
-            "app.activateWithOptions($.NSApplicationActivateIgnoringOtherApps);",
+            "if (!app.activateWithOptions($.NSApplicationActivateIgnoringOtherApps)) {",
+            '  throw new Error("failed to activate previous application");',
+            "}",
           ].join(" ");
           await run("/usr/bin/osascript", ["-l", "JavaScript", "-e", script], options);
           return true;

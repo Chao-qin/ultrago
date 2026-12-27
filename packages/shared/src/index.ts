@@ -258,9 +258,10 @@ export interface RpcContracts {
      * from front-and-center stealing the OS foreground on this platform).
      * restoreSystemFocus additionally restores the previously frontmost OS
      * application (not just a Chrome window) after creation on platforms where
-     * the backend supports it. Defaults to following restoreFocus (enabled
-     * unless restoreFocus is false); unsupported platforms and failed native
-     * calls are silent no-ops and never fail the window creation. */
+     * the backend supports it. Explicit restoreSystemFocus wins; otherwise it
+     * is enabled only when restoreFocus is explicitly true. Unsupported
+     * platforms and failed native calls are silent no-ops and never fail the
+     * window creation. */
     params: {
       url?: string;
       focused?: boolean;
