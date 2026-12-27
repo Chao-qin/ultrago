@@ -29,7 +29,6 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export const SEEDED_FLOWS = [
   { name: "商品抓取", script: "scripts/sync-snatch-flow.mjs" },
   { name: "商品预处理", script: "scripts/sync-product-preprocess-flow.mjs" },
-  { name: "商品审阅补填", script: "scripts/sync-product-review-flow.mjs" },
   { name: "商品预处理与发布", script: "scripts/sync-product-preprocess-publish-flow.mjs" },
 ];
 

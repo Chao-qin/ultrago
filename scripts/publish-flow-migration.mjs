@@ -16,21 +16,6 @@ export const RETIRED_NODE_IDS = new Set([
   'script-outcome-fallback',
   'flow-output',
   'transform-fallback-category',
-  // First/second review chains now live once in the「商品审阅补填」subflow.
-  'script-build-review',
-  'script-review-gate',
-  'branch-review-pause',
-  'review-confirm',
-  'branch-review-decision',
-  'script-cancel-outcome',
-  'merge-auto-decision',
-  'merge-review-decision',
-  'script-revalidate',
-  'script-build-platform-review',
-  'review-platform-check',
-  'branch-platform-decision',
-  'script-cancel-platform-review',
-  'script-revalidate-platform-review',
 ]);
 
 /** Old canvas positions that would collide with the new category-branch nodes;

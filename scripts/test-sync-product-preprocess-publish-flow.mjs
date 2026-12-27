@@ -6,14 +6,12 @@ import { BUSINESS_OUTCOME_SCHEMA } from '../packages/shared/dist/flow-business-o
 import { getResumeBlockReason } from '../packages/shared/dist/flow-resume-protection.js';
 import { syncProductPreprocessPublishGraph } from "./sync-product-preprocess-publish-flow.mjs";
 import { PRODUCT_INPUT_SCHEMA } from "./sync-product-preprocess-flow.mjs";
-import { REVIEW_RESULT_PORT, buildProductReviewGraph } from "./publish-review-flow-topology.mjs";
 
 const books = {
   capture: { id: "book-capture", name: "1688-offer-snatch" },
   resolveCategory: { id: "book-resolve-category", name: "doudian-resolve-category" },
   publish: { id: "book-publish", name: "doudian-publish-canonical" },
   preview: { id: "book-preview", name: "doudian-publish-preview" },
-  reviewFlow: { id: "review-flow" },
 };
 
 test('sync selects profile and routes through preview + review before publish', () => {
@@ -30,31 +28,18 @@ test('sync selects profile and routes through preview + review before publish', 
   assert.equal(graph.nodes.some((node) => node.id === 'book-publish-draft'), false);
   assert.deepEqual(
     graph.edges.filter((edge) => edge.target === publish.id).map((edge) => [edge.targetHandle, edge.source, edge.srcPath]),
-    [['product', 'branch-review-outcome', '$.canonical'], ['publication', 'branch-review-outcome', '$.publication'], ['mode', 'branch-review-outcome', '$.mode'], ['checkErrorPolicy', 'branch-review-outcome', '$.checkErrorPolicy']],
+    [['product', 'script-revalidate', '$.canonical'], ['publication', 'script-revalidate', '$.publication'], ['mode', 'script-revalidate', '$.mode'], ['checkErrorPolicy', 'script-revalidate', '$.checkErrorPolicy']],
   );
   const preview = graph.nodes.find((node) => node.id === 'book-preview');
   assert.deepEqual(preview.config, { bookId: books.preview.id, mode: 'auto', constants: { mode: 'draft' }, resumePolicy: 'verify-before-retry' });
-  const reviewSubflow = graph.nodes.find((node) => node.id === 'review-subflow');
-  assert.equal(reviewSubflow.type, 'flow');
-  assert.equal(reviewSubflow.config.flowId, books.reviewFlow.id);
-  assert.equal(reviewSubflow.config.constants.title, '商品审阅确认');
-  const lateReviewSubflow = graph.nodes.find((node) => node.id === 'late-review-subflow');
-  assert.equal(lateReviewSubflow.type, 'flow');
-  assert.equal(lateReviewSubflow.config.flowId, books.reviewFlow.id);
-  assert.equal(lateReviewSubflow.config.constants.title, '抖店检查补填');
-  assert.equal(lateReviewSubflow.config.constants.reviewMode, 'always');
-  assert.ok(graph.edges.some((edge) => edge.source === 'review-subflow' && edge.sourceHandle === REVIEW_RESULT_PORT && edge.target === 'branch-review-outcome'));
-  assert.ok(graph.edges.some((edge) => edge.source === 'late-review-subflow' && edge.sourceHandle === REVIEW_RESULT_PORT && edge.target === 'branch-late-review-outcome'));
-
-  const reviewGraph = buildProductReviewGraph();
-  const review = reviewGraph.nodes.find((node) => node.id === 'review-confirm');
+  const review = graph.nodes.find((node) => node.id === 'review-confirm');
   assert.equal(review.type, 'review');
   assert.deepEqual(review.config.documentSchemaRef, { name: 'canonical-product', version: 10 });
   assert.equal(review.config.validatorNodeId, 'script-revalidate');
   for (const path of ['/category', '/images', '/qualityReport', '/source', '/qualifications', '/preprocessConfig', '/brand', '/listing', '/shipping', '/afterSale', '/pricing', '/specs', '/schemaVersion']) {
     assert.ok(review.config.immutablePaths.includes(path), `immutablePaths 缺少 ${path}`);
   }
-  const revalidate = reviewGraph.nodes.find((node) => node.id === 'script-revalidate');
+  const revalidate = graph.nodes.find((node) => node.id === 'script-revalidate');
   assert.deepEqual(revalidate.config.inputSchema.required, ['document', 'decision']);
   assert.deepEqual(revalidate.config.outputSchema.required, ['canonical', 'publication', 'mode', 'downgraded', 'validation']);
 });
@@ -148,51 +133,7 @@ function executeAfterPreprocessing(preprocess, bookReceipt, {
   const calledBooks = [];
   const previewReceipt = { ok: true, requestedMode: 'draft', mode: 'draft', checkErrors: [], missingRequired: [], formSnapshot: { url: 'https://fxg.jinritemai.com/ffa/g/create', title: '商品', fields: [], capturedAt: '2026-01-01T00:00:00.000Z' } };
   const reviewDocument = editedDocument ?? preprocess.canonical;
-  const reviewRuns = [];
-
-  const runReviewSubflow = (inputs, isLate) => {
-    const childGraph = buildProductReviewGraph();
-    const childOutputs = new Map([['flow-input', inputs]]);
-    const childStatuses = new Map(childGraph.nodes.map((node) => [node.id, node.id === 'flow-input' ? 'success' : 'pending']));
-    for (let tick = 0; tick < childGraph.nodes.length + 4; tick += 1) {
-      for (const id of engine.skippedNodeIds(childGraph, childStatuses, engine.branchChoicesOf(childGraph, childOutputs))) childStatuses.set(id, 'skipped');
-      const ready = engine.readyNodeIds(childGraph, childStatuses);
-      if (!ready.length) break;
-      for (const id of ready) {
-        const node = childGraph.nodes.find((candidate) => candidate.id === id);
-        const nodeInput = engine.resolveInputs(node, childGraph, childOutputs);
-        if (node.type === 'branch') childOutputs.set(id, { [engine.selectBranch(node.config, nodeInput.input)]: nodeInput.input });
-        else if (node.type === 'review') {
-          const document = isLate ? lateEditedDocument ?? nodeInput.input.document : reviewDocument;
-          const result = { decision: isLate ? lateDecision : decision, document, edits: [], note: '' };
-          childOutputs.set(id, { result, ...result });
-        } else if (node.type === 'script') {
-          if (id === 'script-build-review') {
-            childOutputs.set(id, { output: { title: nodeInput.title || '商品审阅确认', description: nodeInput.description, document: nodeInput.canonical, issues: isLate ? nodeInput.preview?.checkErrors ?? [] : issues, allowedActions: ['publish', 'draft', 'cancel'] } });
-          } else if (id === 'script-review-gate') {
-            const envelope = nodeInput.envelope;
-            const mode = nodeInput.reviewMode || 'always';
-            const pause = mode === 'always' || (mode === 'onIssues' && envelope.issues.length > 0);
-            childOutputs.set(id, { output: { ...envelope, reviewMode: mode, pause, decision: nodeInput.publication?.canPublish === true ? 'publish' : 'draft' } });
-          } else if (id === 'script-revalidate') {
-            const canPublish = preprocess.publication.canPublish === true;
-            const chosen = nodeInput.decision;
-            const mode = chosen === 'publish' && canPublish ? 'publish' : 'draft';
-            childOutputs.set(id, { output: { canonical: nodeInput.document, publication: preprocess.publication, mode, checkErrorPolicy: nodeInput.reviewMode === 'off' ? 'draft' : 'review', downgraded: chosen === 'publish' && !canPublish, validation: {} } });
-          } else if (id === 'script-cancel-outcome') {
-            childOutputs.set(id, { output: { status: 'cancelled', label: '已取消', level: 'info', reason: '人工审阅取消发布', missingRequired: [] } });
-          } else assert.fail(`unexpected child script node: ${id}`);
-        } else if (node.type === 'merge') childOutputs.set(id, { output: engine.mergeValue(node.config, nodeInput) });
-        else if (node.type === 'flowOutput') childOutputs.set(id, { value: nodeInput.value });
-        else assert.fail(`unexpected child runnable node: ${node.type}`);
-        childStatuses.set(id, 'success');
-      }
-    }
-    reviewRuns.push({ isLate, title: inputs.title ?? null, reviewStatus: childStatuses.get('review-confirm'), outputs: childOutputs });
-    return childOutputs.get('flow-output')?.value;
-  };
-
-  for (let tick = 0; tick < graph.nodes.length + 4; tick += 1) {
+  for (let tick = 0; tick < graph.nodes.length; tick += 1) {
     for (const id of engine.skippedNodeIds(graph, statuses, engine.branchChoicesOf(graph, outputs))) statuses.set(id, 'skipped');
     const ready = engine.readyNodeIds(graph, statuses);
     if (!ready.length) break;
@@ -204,16 +145,31 @@ function executeAfterPreprocessing(preprocess, bookReceipt, {
         calledBooks.push({ id, input });
         if (id === 'book-preview') outputs.set(id, { outputs: previewReceipt, status: 'success' });
         else outputs.set(id, { outputs: id === 'book-publish' ? bookReceipt : lateReceipt, status: 'success' });
-      } else if (node.type === 'flow') {
-        const isLate = node.id === 'late-review-subflow';
-        const result = runReviewSubflow(input, isLate);
-        outputs.set(id, { [REVIEW_RESULT_PORT]: result });
+      } else if (node.type === 'review') {
+        const late = id === 'review-platform-check';
+        const document = late ? lateEditedDocument ?? input.input.document : reviewDocument;
+        const result = { decision: late ? lateDecision : decision, document, edits: [], note: '' };
+        outputs.set(id, { result, ...result });
       } else if (node.type === 'script') {
         if (id === 'script-review-policy') {
           const mode = input.reviewMode || 'always';
           outputs.set(id, { output: { reviewMode: mode, document: preprocess.canonical, publication: preprocess.publication, outcome: preprocess.outcome, decision: preprocess.publication.canPublish === true ? 'publish' : 'draft' } });
+        } else if (id === 'script-build-review' || id === 'script-build-platform-review') {
+          outputs.set(id, { output: { title: '商品审阅确认', document: input.canonical, issues: id === 'script-build-review' ? issues : input.preview.checkErrors, allowedActions: ['publish', 'draft', 'cancel'] } });
+        } else if (id === 'script-review-gate') {
+          const envelope = input.envelope;
+          const mode = input.reviewMode || 'always';
+          const pause = mode === 'always' || (mode === 'onIssues' && envelope.issues.length > 0);
+          outputs.set(id, { output: { ...envelope, reviewMode: mode, pause, decision: input.publication?.canPublish === true ? 'publish' : 'draft' } });
+        } else if (id === 'script-revalidate' || id === 'script-revalidate-platform-review') {
+          const canPublish = preprocess.publication.canPublish === true;
+          const chosen = input.decision;
+          const mode = chosen === 'publish' && canPublish ? 'publish' : 'draft';
+          outputs.set(id, { output: { canonical: input.document, publication: preprocess.publication, mode, checkErrorPolicy: input.reviewMode === 'off' ? 'draft' : 'review', downgraded: chosen === 'publish' && !canPublish, validation: {} } });
         } else if (id === 'script-route-platform-result') {
           outputs.set(id, { output: { ...input, needsReview: input.receipt.needsReview === true } });
+        } else if (id === 'script-cancel-outcome' || id === 'script-cancel-platform-review') {
+          outputs.set(id, { output: { status: 'cancelled', label: '已取消', level: 'info', reason: '人工审阅取消发布', missingRequired: [] } });
         } else assert.fail(`unexpected script node: ${id}`);
       } else if (node.type === 'merge') outputs.set(id, { output: engine.mergeValue(node.config, input) });
       else if (node.type === 'flowOutput') outputs.set(id, { value: input.value });
@@ -221,7 +177,7 @@ function executeAfterPreprocessing(preprocess, bookReceipt, {
       statuses.set(id, 'success');
     }
   }
-  return { graph, outputs, statuses, calledBooks, reviewRuns };
+  return { graph, outputs, statuses, calledBooks };
 }
 
 for (const [name, publication, options, expectedBooks, expectedStatus] of [
@@ -267,7 +223,7 @@ test('review publish decision is downgraded to draft when publication is not pub
   const result = executeAfterPreprocessing(preprocess, { outcome: { status: 'draft_saved', reason: 'ok', missingRequired: [] } }, { decision: 'publish' });
   const publishCall = result.calledBooks.find((call) => call.id === 'book-publish');
   assert.equal(publishCall.input.mode, 'draft');
-  const revalidate = result.reviewRuns[0].outputs.get('script-revalidate');
+  const revalidate = result.outputs.get('script-revalidate');
   assert.equal(revalidate.output.mode, 'draft');
   assert.equal(revalidate.output.downgraded, true);
 });
@@ -279,7 +235,7 @@ test('reviewMode off skips preview and review and uses publication auto decision
     const result = executeAfterPreprocessing(preprocess, { outcome: { status: canPublish ? 'published' : 'draft_saved', reason: 'ok', missingRequired: [] } }, { reviewMode: 'off', decision: 'publish' });
     assert.deepEqual(result.calledBooks.map((call) => call.id), ['book-publish']);
     assert.equal(result.calledBooks[0].input.mode, canPublish ? 'publish' : 'draft');
-    assert.equal(result.reviewRuns[0].reviewStatus, 'skipped');
+    assert.equal(result.statuses.get('review-confirm'), 'skipped');
   }
 });
 
@@ -288,11 +244,11 @@ test('reviewMode onIssues only pauses when issues exist', () => {
   const preprocess = { canonical: { title: { text: '商品' } }, publication, outcome: { status: 'ready', reason: 'ok', missingRequired: [] } };
   const clean = executeAfterPreprocessing(preprocess, { outcome: { status: 'published', reason: 'ok', missingRequired: [] } }, { reviewMode: 'onIssues', issues: [], decision: 'cancel' });
   assert.deepEqual(clean.calledBooks.map((call) => call.id), ['book-preview', 'book-publish']);
-  assert.equal(clean.reviewRuns[0].reviewStatus, 'skipped');
+  assert.equal(clean.statuses.get('review-confirm'), 'skipped');
   assert.equal(clean.outputs.get('flow-business-outcome')?.value.status, 'published');
 
   const flagged = executeAfterPreprocessing(preprocess, { outcome: { status: 'published', reason: 'ok', missingRequired: [] } }, { reviewMode: 'onIssues', issues: [{ severity: 'warning', message: '需确认' }], decision: 'cancel' });
-  assert.equal(flagged.reviewRuns[0].reviewStatus, 'success');
+  assert.equal(flagged.statuses.get('review-confirm'), 'success');
   assert.deepEqual(flagged.calledBooks.map((call) => call.id), ['book-preview']);
   assert.equal(flagged.outputs.get('flow-business-outcome')?.value.status, 'cancelled');
 });
@@ -301,7 +257,7 @@ test('reviewMode always pauses even without issues', () => {
   const publication = { canPublish: true, canDraft: true, missingRequired: [] };
   const preprocess = { canonical: { title: { text: '商品' } }, publication, outcome: { status: 'ready', reason: 'ok', missingRequired: [] } };
   const result = executeAfterPreprocessing(preprocess, { outcome: { status: 'published', reason: 'ok', missingRequired: [] } }, { reviewMode: 'always', issues: [], decision: 'draft' });
-  assert.equal(result.reviewRuns[0].reviewStatus, 'success');
+  assert.equal(result.statuses.get('review-confirm'), 'success');
   assert.equal(result.outputs.get('book-publish').outputs.outcome.status, 'published');
 });
 
@@ -312,8 +268,8 @@ test('a late platform issue goes through the second canvas review and publishes 
   const edited = { title: { text: '补填后的商品' } };
   const published = { status: 'published', reason: 'ok', missingRequired: [] };
   const result = executeAfterPreprocessing(preprocess, lateIssue, { reviewMode: 'onIssues', lateEditedDocument: edited, lateReceipt: { outcome: published } });
-  assert.deepEqual(result.reviewRuns.map((run) => [run.title, run.reviewStatus]), [['商品审阅确认', 'skipped'], ['抖店检查补填', 'success']]);
-  assert.equal(result.statuses.get('late-review-subflow'), 'success');
+  assert.equal(result.statuses.get('review-confirm'), 'skipped');
+  assert.equal(result.statuses.get('review-platform-check'), 'success');
   assert.deepEqual(result.calledBooks.map((book) => book.id), ['book-preview', 'book-publish', 'book-publish-after-platform-review']);
   assert.deepEqual(result.calledBooks.at(-1).input, { product: edited, publication, mode: 'publish', checkErrorPolicy: 'review' });
   assert.deepEqual(result.outputs.get('flow-business-outcome').value, published);
