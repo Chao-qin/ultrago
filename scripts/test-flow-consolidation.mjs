@@ -66,7 +66,7 @@ test('migration refuses custom wires whose old branch or input meaning cannot be
   }
 });
 
-test('migration moves legacy default node positions out of the new category-branch columns', () => {
+test('managed nodes are laid out in columns without collisions while custom nodes keep their position', () => {
   const legacy = {
     nodes: [
       { id: 'script-preprocess', type: 'script', position: { x: 600, y: 0 }, config: {} },
@@ -78,10 +78,28 @@ test('migration moves legacy default node positions out of the new category-bran
   };
   const graph = syncProductPreprocessPublishGraph(legacy, books);
   const pos = (id) => graph.nodes.find((node) => node.id === id).position;
-  assert.deepEqual(pos('script-preprocess'), { x: 1600, y: 0 });
-  assert.deepEqual(pos('branch-ready'), { x: 1900, y: 0 });
-  assert.deepEqual(pos('book-publish'), { x: 2200, y: -100 });
   assert.deepEqual(pos('custom'), { x: 777, y: 777 });
-  const managed = graph.nodes.filter((node) => node.id !== 'custom').map((node) => `${node.position.x},${node.position.y}`);
-  assert.equal(new Set(managed).size, managed.length);
+  assert.ok(pos('script-preprocess').x < pos('branch-ready').x);
+  assert.ok(pos('branch-ready').x < pos('book-publish').x);
+  const managed = graph.nodes.filter((node) => node.id !== 'custom');
+  for (const node of managed) {
+    assert.ok(Number.isFinite(node.position.x) && Number.isFinite(node.position.y));
+  }
+  // Same column (same x) nodes must be vertically separated; different columns
+  // are 360px apart, wider than the 300px card limit.
+  const columns = new Map();
+  for (const node of managed) {
+    const key = node.position.x;
+    if (!columns.has(key)) columns.set(key, []);
+    columns.get(key).push(node);
+  }
+  for (const column of columns.values()) {
+    column.sort((a, b) => a.position.y - b.position.y);
+    for (let index = 1; index < column.length; index += 1) {
+      const previous = column[index - 1];
+      const current = column[index];
+      assert.ok(current.position.y - previous.position.y >= 120,
+        `${previous.id} and ${current.id} collide in column x=${current.position.x}`);
+    }
+  }
 });

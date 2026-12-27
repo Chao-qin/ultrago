@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { applyTopology, appendTopologyEdges } from './publish-flow-topology.mjs';
+import { layoutFlowGraph } from './publish-flow-layout.mjs';
 import { migrateLegacyEdges, migrateLegacyPositions, removeRetiredNodes } from './publish-flow-migration.mjs';
 
 const FLOW_NAME = '商品预处理与发布';
@@ -27,6 +28,7 @@ export function syncProductPreprocessPublishGraph(graph, { capture, publish, pre
   const { nodes, managedTargets } = applyTopology(next, { capture, publish, preview, resolveCategory });
   migrateLegacyEdges(next, nodes, managedTargets);
   appendTopologyEdges(next, nodes);
+  layoutFlowGraph(next, new Set([...managedTargets, nodes.input.id]));
   return next;
 }
 
