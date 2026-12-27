@@ -123,13 +123,8 @@ def review_fields(canonical):
     return fields
 
 
-def build_review(canonical, publication=None, preview=None, title=None, description=None):
-    """Build the review envelope consumed by the `review` flow node.
-
-    `title` / `description` let one shared review subflow present the first
-    review and the late platform-check review with their own copy without
-    duplicating nodes.
-    """
+def build_review(canonical, publication=None, preview=None):
+    """Build the review envelope consumed by the `review` flow node."""
     if not isinstance(canonical, dict):
         raise ValueError("canonical 必须是 JSON object")
     issues = []
@@ -178,7 +173,7 @@ def build_review(canonical, publication=None, preview=None, title=None, descript
             seen_messages.add(message.strip())
     can_publish = pub.get("canPublish")
     can_draft = pub.get("canDraft")
-    generated_description = (
+    description = (
         f"预处理发布条件：可发布={bool(can_publish)}，可存草稿={bool(can_draft)}，"
         f"阻断、风险和提示共 {len(issues)} 条。可以修改下方列出的字段。"
         "继续发布前会校验当前内容。仅保存草稿时请选择「保存草稿」。"
@@ -194,11 +189,9 @@ def build_review(canonical, publication=None, preview=None, title=None, descript
         snapshot = preview.get("formSnapshot")
         if isinstance(snapshot, dict) and isinstance(snapshot.get("limitations"), list):
             meta["formSnapshotLimitations"] = [str(item) for item in snapshot["limitations"] if isinstance(item, str)]
-    envelope_title = title.strip() if isinstance(title, str) and title.strip() else "商品审阅确认"
-    envelope_description = description.strip() if isinstance(description, str) and description.strip() else generated_description
     return {
-        "title": envelope_title,
-        "description": envelope_description,
+        "title": "商品审阅确认",
+        "description": description,
         "document": copy.deepcopy(canonical),
         "fields": review_fields(canonical),
         "issues": issues,
@@ -554,13 +547,7 @@ def cancel_outcome(note=None):
 
 def _dispatch(action, request):
     if action == "build":
-        return build_review(
-            request.get("canonical"),
-            request.get("publication"),
-            request.get("preview"),
-            title=request.get("title"),
-            description=request.get("description"),
-        )
+        return build_review(request.get("canonical"), request.get("publication"), request.get("preview"))
     if action == "revalidate":
         document = request.get("document")
         result = revalidate_canonical(document, decision=request.get("decision", "publish"))
