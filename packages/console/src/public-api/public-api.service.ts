@@ -358,6 +358,7 @@ export class PublicApiService {
     nodes?: ReadonlyArray<{
       nodeId: string;
       status: string;
+      inputJson?: unknown;
       outputJson?: unknown;
       runId?: string | null;
       startedAt?: Date | string | null;

@@ -118,20 +118,61 @@ test('merge follows the first declared input that actually carries a value', () 
       { source: 'join', sourceHandle: 'output', target: 'o', targetHandle: 'value' },
     ],
   };
-  const rows: Array<{ nodeId: string; status: string; outputJson: string | null }> = [
+  const rows: Array<Record<string, unknown>> = [
     { nodeId: 'a', status: 'success', outputJson: JSON.stringify({ A: first }) },
     { nodeId: 'b', status: 'success', outputJson: JSON.stringify({ B: second }) },
-    { nodeId: 'join', status: 'success', outputJson: JSON.stringify({ output: second }) },
+    { nodeId: 'join', status: 'success', inputJson: JSON.stringify({ b: second, a: first }), outputJson: JSON.stringify({ output: second }) },
     { nodeId: 'o', status: 'success', outputJson: JSON.stringify({ value: second }) },
   ];
-  assert.equal(summarizeFlowRun({ status: 'success', graphSnapshot: snapshot, nodes: rows })?.status, 'draft_saved');
-  assert.equal(summarizeFlowRun({ status: 'success', graphSnapshot: snapshot, nodes: rows })?.nodeId, 'b');
+  assert.equal(summarizeFlowRun({ status: 'success', graphSnapshot: snapshot, nodes: rows as never })?.status, 'draft_saved');
+  assert.equal(summarizeFlowRun({ status: 'success', graphSnapshot: snapshot, nodes: rows as never })?.nodeId, 'b');
 
   // The first declared port has no value (source failed): the executor falls through to a.
-  const withFailedFirst = rows.filter((row) => row.nodeId !== 'b');
+  const withFailedFirst: Array<Record<string, unknown>> = rows.filter((row) => row.nodeId !== 'b' && row.nodeId !== 'join');
   withFailedFirst.push({ nodeId: 'b', status: 'failed', outputJson: null });
-  assert.equal(summarizeFlowRun({ status: 'success', graphSnapshot: snapshot, nodes: withFailedFirst })?.status, 'sent');
-  assert.equal(summarizeFlowRun({ status: 'success', graphSnapshot: snapshot, nodes: withFailedFirst })?.nodeId, 'a');
+  withFailedFirst.push({ nodeId: 'join', status: 'success', inputJson: JSON.stringify({ a: first }), outputJson: JSON.stringify({ output: first }) });
+  assert.equal(summarizeFlowRun({ status: 'success', graphSnapshot: snapshot, nodes: withFailedFirst as never })?.status, 'sent');
+  assert.equal(summarizeFlowRun({ status: 'success', graphSnapshot: snapshot, nodes: withFailedFirst as never })?.nodeId, 'a');
+});
+
+test('merge uses persisted resolved inputs to honor wires over constants and offloaded projections', () => {
+  const wireOutcome = { ...outcome, status: 'sent', reason: 'from wire' };
+  const secondOutcome = { ...outcome, status: 'draft_saved', reason: 'second port' };
+  const constantOutcome = { ...outcome, status: 'needs_input', reason: 'from constant' };
+  const base = {
+    nodes: [
+      { id: 'a', type: 'transform', config: { outputs: [{ id: 'out', label: 'A' }] } },
+      { id: 'b', type: 'transform', config: { outputs: [{ id: 'out', label: 'B' }] } },
+      { id: 'join', type: 'merge', config: { inputs: [{ id: 'a' }, { id: 'b' }], constants: { a: constantOutcome } } },
+      { id: 'o', type: 'flowOutput', config: { schema: BUSINESS_OUTCOME_SCHEMA } },
+    ],
+    edges: [
+      { source: 'a', sourceHandle: 'out', target: 'join', targetHandle: 'a' },
+      { source: 'b', sourceHandle: 'out', target: 'join', targetHandle: 'b' },
+      { source: 'join', sourceHandle: 'output', target: 'o', targetHandle: 'value' },
+    ],
+  };
+  const rows = [
+    { nodeId: 'a', status: 'success', outputJson: JSON.stringify({ A: wireOutcome }) },
+    { nodeId: 'b', status: 'success', outputJson: JSON.stringify({ B: secondOutcome }) },
+    { nodeId: 'join', status: 'success', inputJson: JSON.stringify({ a: wireOutcome, b: secondOutcome }), outputJson: JSON.stringify({ output: wireOutcome }) },
+    { nodeId: 'o', status: 'success', outputJson: JSON.stringify({ value: wireOutcome }) },
+  ];
+  const wired = summarizeFlowRun({ status: 'success', graphSnapshot: base, nodes: rows as never });
+  assert.equal(wired?.status, 'sent');
+  assert.equal(wired?.nodeId, 'a', 'the edge overwrote the constant and produced the outcome');
+
+  // First input was offloaded and its projection missed: executor persisted
+  // only b in resolved inputs, so the summary must follow b's producer.
+  const offloadedRows = [
+    { nodeId: 'a', status: 'success', outputJson: JSON.stringify({ $ref: 'resource/flow-runs/big.json', bytes: 999 }) },
+    { nodeId: 'b', status: 'success', outputJson: JSON.stringify({ B: secondOutcome }) },
+    { nodeId: 'join', status: 'success', inputJson: JSON.stringify({ b: secondOutcome }), outputJson: JSON.stringify({ output: secondOutcome }) },
+    { nodeId: 'o', status: 'success', outputJson: JSON.stringify({ value: secondOutcome }) },
+  ];
+  const second = summarizeFlowRun({ status: 'success', graphSnapshot: base, nodes: offloadedRows as never });
+  assert.equal(second?.status, 'draft_saved');
+  assert.equal(second?.nodeId, 'b');
 });
 
 test('transform output labels and frozen flowOutput port ids still resolve the real runner format', () => {

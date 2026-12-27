@@ -275,7 +275,12 @@ export class FlowRunnerService implements OnModuleInit, OnModuleDestroy {
     };
     await Promise.all(rows.map(async (row) => {
       const activeMap = row.nodeType === 'map' && row.status === 'success' && !mapIsDone(readMapState(safeJson(row.outputJson)) ?? initialMapState([]));
-      if (!['pending', 'running'].includes(row.status) && !activeMap) return;
+      if (!['pending', 'running'].includes(row.status) && !activeMap) {
+        const unconfirmed = row.status === 'cancelled' && typeof row.errorMessage === 'string'
+          && (row.errorMessage.startsWith('取消未完成') || row.errorMessage.startsWith('取消未确认'));
+        if (unconfirmed) failures.push(`${row.id}: ${row.errorMessage}`);
+        return;
+      }
       try {
         if (this.starting.has(row.id) && ((row.nodeType === 'book' && !row.runId) || (row.nodeType === 'flow' && !row.childFlowRunId))) {
           throw new Error('startup cleanup pending; cancellation will retry after attachment');
@@ -389,7 +394,7 @@ export class FlowRunnerService implements OnModuleInit, OnModuleDestroy {
         data: {
           status: 'cancelled',
           finishedAt: new Date(),
-          errorMessage: 'console 重启后脚本进程句柄丢失，无法确认终止结果，请检查残留进程',
+          errorMessage: '取消未确认：console 重启后脚本进程句柄丢失，无法确认终止结果，请检查残留进程',
         },
       });
       if (cancelled.count) continue;

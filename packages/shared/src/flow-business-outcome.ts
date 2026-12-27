@@ -37,6 +37,7 @@ export const BUSINESS_OUTCOME_SCHEMA: ParamSchemaFragment = {
 interface NodeRow {
   nodeId: string;
   status: string;
+  inputJson?: unknown;
   outputJson?: unknown;
   runId?: string | null;
   startedAt?: string | Date | null;
@@ -134,24 +135,27 @@ export function summarizeFlowRun(run: OutcomeRun): BusinessOutcome | null {
   ) && (row.status === 'success' || row.status === 'running' || !!row.startedAt || !!row.runId));
   if (!outputs.length && !protectedRows.length) return null;
 
-  const edgeValueIsDefined = (edge: Record<string, unknown>): boolean => {
+  type EdgeValueState = 'defined' | 'undefined' | 'no-output' | 'unknown';
+  const edgeValueState = (edge: Record<string, unknown>): EdgeValueState => {
     const source = nodes.find((candidate) => candidate.id === edge.source);
-    if (!source || typeof edge.sourceHandle !== 'string') return false;
-    for (const row of rows.filter((candidate) => candidate.nodeId === edge.source && candidate.status === 'success')) {
-      let parsed: unknown = row.outputJson;
+    if (!source || typeof edge.sourceHandle !== 'string') return 'no-output';
+    const sourceRows = rows.filter((candidate) => candidate.nodeId === edge.source && candidate.status === 'success');
+    if (sourceRows.length === 0) return 'no-output';
+    let sawUnknown = false;
+    for (const row of sourceRows) {
+      let parsed: unknown = row.outputJson ?? '{}';
       if (typeof parsed === 'string') {
-        if (parsed.length > 1_000_000) continue;
-        try { parsed = JSON.parse(parsed); } catch { continue; }
+        if (parsed.length > 1_000_000) { sawUnknown = true; continue; }
+        try { parsed = JSON.parse(parsed); } catch { sawUnknown = true; continue; }
       }
       const output = object(parsed);
-      if (!output) continue;
-      // Offloaded output proves a value existed even though this summary cannot read it.
-      if ('$ref' in output) return true;
+      if (!output) { sawUnknown = true; continue; }
+      if ('$ref' in output) { sawUnknown = true; continue; }
       const raw = output[portOutputKey(source as unknown as FlowNode, edge.sourceHandle)];
       const value = typeof edge.srcPath === 'string' ? readPath(raw, edge.srcPath) : raw;
-      if (value !== undefined) return true;
+      if (value !== undefined) return 'defined';
     }
-    return false;
+    return sawUnknown ? 'unknown' : 'undefined';
   };
 
   const found: Array<{ outcome: BusinessOutcome; row: NodeRow }> = [];
@@ -188,13 +192,42 @@ export function summarizeFlowRun(run: OutcomeRun): BusinessOutcome | null {
         const downstream = typeof path === 'string' ? path : '$';
         hasEvidence = visit(edge.source, edge.sourceHandle, `${upstream}${downstream.slice(1)}`, next) || hasEvidence;
       };
-      if (declared || byPort.size > 0) {
+      let selectedPort: string | null | undefined;
+      for (const row of rows.filter((candidate) => candidate.nodeId === nodeId && candidate.status === 'success')) {
+        if (row.inputJson === undefined || row.inputJson === null) continue;
+        let inputs: unknown = row.inputJson;
+        if (typeof inputs === 'string') {
+          if (inputs.length > 1_000_000) continue;
+          try { inputs = JSON.parse(inputs); } catch { continue; }
+        }
+        const parsedInputs = object(inputs);
+        if (!parsedInputs) continue;
+        // The runner persisted the exact resolved inputs; replay mergeValue's
+        // first-defined-port rule instead of guessing from upstream rows.
+        selectedPort = ports.find((portId) => parsedInputs[portId] !== undefined) ?? null;
+        break;
+      }
+      if (selectedPort !== undefined) {
+        const edge = selectedPort === null ? undefined : byPort.get(selectedPort);
+        if (edge) traverse(edge);
+      } else if (declared || byPort.size > 0) {
         for (const portId of ports) {
-          if (constants && constants[portId] !== undefined) break;
           const edge = byPort.get(portId);
-          if (!edge || !edgeValueIsDefined(edge)) continue;
-          traverse(edge);
-          break;
+          const constant = constants?.[portId];
+          if (edge) {
+            const state = edgeValueState(edge);
+            if (state === 'defined') {
+              traverse(edge);
+              break;
+            }
+            // A successful upstream (even with an undefined projection) still
+            // overwrites a same-port constant in resolveInputs; only a skipped/
+            // failed upstream lets the constant stand.
+            if (state === 'unknown') break;
+            if (state === 'no-output' && constant !== undefined) break;
+            continue;
+          }
+          if (constant !== undefined) break;
         }
       } else {
         // Older graphs/contract fixtures may use arbitrary merge port names

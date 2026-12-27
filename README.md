@@ -392,7 +392,7 @@ Schema Records（按契约落地的数据）· Database（内嵌 Prisma Studio�
 密钥管理接口 `/api/public-api/keys` 受 `LoopbackGuard` 保护（只在 Console 本机可管理）；
 SchemaRecord 只返回 `source` 属于已暴露且未删除的 Book 运行（`run:<id>` 及其 `:artifact:` 产物）或流程运行
 （`flow:<id>`）的记录，手工记录、`file:` 记录和未暴露资源的记录不可见。
-流程运行的 `dedupeKey` 占用是永久的（唯一索引覆盖终态运行），因此重复按同一键触发只会取回原运行；公共 API 传入的键在服务端加 `public:` 前缀存储，与内部 `schedule:`/`resume:` 键隔离。失败后需要重跑时走 `resume` 生成新的子运行（稳定 `resume:<父运行 id>` 键，跨进程也只创建一个恢复子运行）；公共 cancel/resume 仅允许操作公共 API 触发（`trigger=api`）的运行及其恢复链。
+流程运行的 `dedupeKey` 占用是永久的（唯一索引覆盖终态运行），因此重复按同一键触发只会取回原运行；公共 API 传入的键在服务端加 `public:` 前缀存储，与内部 `schedule:`/`resume:` 键隔离（迁移会给存量 `trigger=api` 运行统一补一次 `public:` 前缀）。失败后需要重跑时走 `resume` 生成新的子运行（稳定 `resume:<父运行 id>` 键，跨进程也只创建一个恢复子运行）；公共 cancel/resume 仅允许操作公共 API 触发（`trigger=api`）的运行及其恢复链。
 
 桌面客户端的内置入口也会放行 `/api/v1/*` 并保留调用方自己的 Bearer 头，由 Console 的 API Key 校验；
 其它 Console 路由仍要求桌面端令牌。

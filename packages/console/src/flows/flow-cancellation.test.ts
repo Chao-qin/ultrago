@@ -84,6 +84,22 @@ test('a running script owned by another process is not reported as cleanly cance
   assert.match(script.errorMessage, /脚本进程句柄/);
 });
 
+test('an unconfirmed script cancellation stays incomplete across a restart', async () => {
+  const { runner, parents, nodes } = harness();
+  (runner as any).scriptProcs.delete('script');
+  await assert.rejects(runner.cancelRun('child'), /Flow cancellation incomplete/);
+  assert.equal(parents.get('child')?.status, 'cancelled');
+
+  // Next Console boot reclaims the orphaned script row; it cannot claim the
+  // process terminated, so a cancel retry must keep reporting incomplete.
+  await (runner as any).reconcile();
+  const script = nodes.find((row) => row.id === 'script')!;
+  assert.equal(script.status, 'cancelled');
+  assert.match(script.errorMessage, /取消未确认/);
+  await assert.rejects(runner.cancelRun('child'), /Flow cancellation incomplete/);
+  assert.match((parents.get('child') as { errorMessage?: string } | undefined)?.errorMessage ?? '', /取消未确认/);
+});
+
 test('cancellation recursively settles map instances and passive nodes, preserving completed work', async () => {
   const { runner, parents, nodes, cancelled } = harness();
   await runner.cancelRun('parent');
