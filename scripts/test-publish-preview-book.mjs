@@ -123,3 +123,22 @@ for (const name of ["doudian-resolve-category", "doudian-publish-canonical"]) {
     }
   });
 }
+
+test("main image progress prevents premature re-upload without bypassing HTTP verification", async () => {
+  for (const name of ["doudian-publish-canonical", "doudian-resolve-category"]) {
+    const book = JSON.parse(await readFile(new URL("../resource/playbooks/" + name + ".json", import.meta.url), "utf8"));
+    const steps = book.steps.filter(s => s.after?.all.includes("mainUploadFinished"));
+    assert.equal(steps.length, 5);
+    for (const s of steps) {
+      assert.equal(s.action.method, "browser.upload");
+      assert.deepEqual(s.verify.networkOk, { urlIncludes: "/product/img/batchupload", status: 200 });
+      assert.equal(s.verify.settled, true);
+    }
+    const signal = book.pages.doudian.signals.mainUploadFinished;
+    const idle = new Function("document", "return " + signal.condition.script.code.join("\n"));
+    for (const progress of ["上传中40%", "上传中 96%", "上传中100%"]) {
+      assert.equal(idle({ body: { innerText: progress } }), false);
+    }
+    assert.equal(idle({ body: { innerText: "上传辅助图" } }), true);
+  }
+});

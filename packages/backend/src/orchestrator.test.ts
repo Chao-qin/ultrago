@@ -294,3 +294,18 @@ test("verify.textAbsent：期望只有空白/零宽时判失败，不再无条�
   const { planId } = await runner.create("g", [{ goal: "x", verify: { textAbsent: "​" } }]);
   assert.notEqual((await runner.advance(planId)).kind, "complete");
 });
+
+test("networkOk sees uploads behind background traffic, never a previous step's receipt", async () => {
+  const url = "https://x/product/img/batchupload";
+  for (const fresh of [true, false]) {
+    const requests = [{ url, status: 200, ts: 1, method: "POST", type: "xmlhttprequest", ok: true }];
+    const runner = new PlanRunner({
+      ...evidence,
+      readNetwork: async (_id, _page, limit = 20) => ({ requests: requests.slice(-limit) }),
+    });
+    const { planId } = await runner.create("g", [{ goal: "upload", verify: { networkOk: { urlIncludes: "/product/img/batchupload", status: 200 } } }]);
+    if (fresh) requests.push({ ...requests[0]!, ts: 2 });
+    for (let i = 0; i < 35; i++) requests.push({ ...requests[0]!, url: "https://x/log", ts: i + 3 });
+    assert.equal((await runner.advance(planId)).kind === "complete", fresh);
+  }
+});

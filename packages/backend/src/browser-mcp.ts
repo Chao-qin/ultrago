@@ -481,8 +481,8 @@ export function createBrowserMcpServer(
   const runner = new PlanRunner({
     pageState: (planId, page) => call(RpcMethod.PageState, routePlaybackEvidence(planId, RpcMethod.PageState, { deltaKey: `${deltaKey}.rnr` }, page)),
     readContent: (planId, page) => call(RpcMethod.ReadContent, routePlaybackEvidence(planId, RpcMethod.ReadContent, { full: true }, page)),
-    readNetwork: async (planId, page) => {
-      const r = await call(RpcMethod.ReadNetwork, routePlaybackEvidence(planId, RpcMethod.ReadNetwork, {}, page));
+    readNetwork: async (planId, page, limit) => {
+      const r = await call(RpcMethod.ReadNetwork, routePlaybackEvidence(planId, RpcMethod.ReadNetwork, { limit }, page));
       netTabOfPlan.set(planId, r.tabId);
       return r;
     },

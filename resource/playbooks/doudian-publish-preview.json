@@ -63,6 +63,17 @@
     "doudian": {
       "description": "抖店商品发布页（向导第 1 页：主图 / 标题 / 类目）",
       "signals": {
+        "mainUploadFinished": {
+          "condition": {
+            "script": {
+              "code": [
+                "!/上传中\\s*\\d+%/.test(document.body?.innerText || '')"
+              ]
+            }
+          },
+          "timeoutMs": 90000,
+          "description": "主图上传仍有进度时不重复投递。进度消失后仍须验证本步 batchupload 的 HTTP 200 回执。"
+        },
         "createReady": {
           "condition": {
             "all": [
@@ -486,6 +497,11 @@
     },
     {
       "goal": "上传主图（商品正面图）= 第 0 个 file input；5 个槽位的 input 在文档序里固定为 nth 0-4，填充后顺序不变，故每步打不同 input、无竞态",
+      "after": {
+        "all": [
+          "mainUploadFinished"
+        ]
+      },
       "verify": {
         "networkOk": {
           "urlIncludes": "/product/img/batchupload",
@@ -512,6 +528,11 @@
     },
     {
       "goal": "上传辅助图 1 = 第 1 个；5 个槽位的 input 在文档序里固定为 nth 0-4，填充后顺序不变，故每步打不同 input、无竞态。【optional·2026-09-07】canonical 的 images.main 是 1–5 张（schema minItems 1 / maxItems 5），少于 5 张时这一步没有图可传 —— 从前它表现为槽位填不上，整本书在 instantiateSteps 就 throw，35 步一步没跑，报的还是引擎级 unresolved playbook slot，离真因隔着整条链路。标了 optional 之后这一步整步不进 plan（不是「跑到这里再跳过」，见 PlanStep.optional 的注释）。第 0 张不标：主图一张都没有就该当场炸。",
+      "after": {
+        "all": [
+          "mainUploadFinished"
+        ]
+      },
       "verify": {
         "networkOk": {
           "urlIncludes": "/product/img/batchupload",
@@ -539,6 +560,11 @@
     },
     {
       "goal": "上传辅助图 2 = 第 2 个；5 个槽位的 input 在文档序里固定为 nth 0-4，填充后顺序不变，故每步打不同 input、无竞态。【optional】images.main 允许 1–5 张，这一张不存在时本步整步丢弃而不是让整本书起不来，理由见第 3 步。",
+      "after": {
+        "all": [
+          "mainUploadFinished"
+        ]
+      },
       "verify": {
         "networkOk": {
           "urlIncludes": "/product/img/batchupload",
@@ -566,6 +592,11 @@
     },
     {
       "goal": "上传辅助图 3 = 第 3 个；5 个槽位的 input 在文档序里固定为 nth 0-4，填充后顺序不变，故每步打不同 input、无竞态。【optional】images.main 允许 1–5 张，这一张不存在时本步整步丢弃而不是让整本书起不来，理由见第 3 步。",
+      "after": {
+        "all": [
+          "mainUploadFinished"
+        ]
+      },
       "verify": {
         "networkOk": {
           "urlIncludes": "/product/img/batchupload",
@@ -593,6 +624,11 @@
     },
     {
       "goal": "上传辅助图 4 = 第 4 个；5 个槽位的 input 在文档序里固定为 nth 0-4，填充后顺序不变，故每步打不同 input、无竞态。【optional】images.main 允许 1–5 张，这一张不存在时本步整步丢弃而不是让整本书起不来，理由见第 3 步。",
+      "after": {
+        "all": [
+          "mainUploadFinished"
+        ]
+      },
       "verify": {
         "networkOk": {
           "urlIncludes": "/product/img/batchupload",
@@ -3675,11 +3711,11 @@
             "    );",
             "    const tags = [...document.querySelectorAll('.sp-tag-content')].filter(vis).length;",
             "    return requestFinished || tags > tagCountBefore;",
-            "  }, 15000);",
+            "  }, 30000);",
             "  const unchecked = stage => ({ ok: false, reason: '未确认抖店填写检查已完成，停止提交', stage });",
             "  if (!responded) return unchecked('response');",
-            "  if (!await bcpWait.netIdle(800, 8000)) return unchecked('network');",
-            "  if (!await bcpWait.domQuiet(500, 5000)) return unchecked('dom');",
+            "  if (!await bcpWait.netIdle(800, 20000)) return unchecked('network');",
+            "  if (!await bcpWait.domQuiet(500, 12000)) return unchecked('dom');",
             "  /* 抖店把每条结论渲染成 .sp-tag-content（错误 / 建议 / 推荐）。只拦【错误】：",
             "     建议和推荐是加分项，拦了等于替平台把标准提高。往上爬到能同时看见字段名和",
             "     原文那一层（实测第 6 层：「商品标题 | 智能生成 | 错误 | 最长不能超过30个汉字」），",

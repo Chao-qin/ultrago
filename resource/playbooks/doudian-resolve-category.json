@@ -31,6 +31,17 @@
     "doudian": {
       "description": "抖店商品发布页（旧版表单向导第 1 页：主图 / 标题 / 类目）",
       "signals": {
+        "mainUploadFinished": {
+          "condition": {
+            "script": {
+              "code": [
+                "!/上传中\\s*\\d+%/.test(document.body?.innerText || '')"
+              ]
+            }
+          },
+          "timeoutMs": 90000,
+          "description": "主图上传仍有进度时不重复投递。进度消失后仍须验证本步 batchupload 的 HTTP 200 回执。"
+        },
         "createReady": {
           "condition": {
             "all": [
@@ -274,6 +285,11 @@
           }
         }
       },
+      "after": {
+        "all": [
+          "mainUploadFinished"
+        ]
+      },
       "verify": {
         "networkOk": {
           "urlIncludes": "/product/img/batchupload",
@@ -301,6 +317,11 @@
             "url": "{{mainImages.1}}"
           }
         }
+      },
+      "after": {
+        "all": [
+          "mainUploadFinished"
+        ]
       },
       "verify": {
         "networkOk": {
@@ -330,6 +351,11 @@
           }
         }
       },
+      "after": {
+        "all": [
+          "mainUploadFinished"
+        ]
+      },
       "verify": {
         "networkOk": {
           "urlIncludes": "/product/img/batchupload",
@@ -358,6 +384,11 @@
           }
         }
       },
+      "after": {
+        "all": [
+          "mainUploadFinished"
+        ]
+      },
       "verify": {
         "networkOk": {
           "urlIncludes": "/product/img/batchupload",
@@ -385,6 +416,11 @@
             "url": "{{mainImages.4}}"
           }
         }
+      },
+      "after": {
+        "all": [
+          "mainUploadFinished"
+        ]
       },
       "verify": {
         "networkOk": {
