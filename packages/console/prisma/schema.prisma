@@ -699,16 +699,18 @@ model FlowRun {
   /// 逻辑删除时间，null = 未删除。列表查询默认 `WHERE deletedAt IS NULL`。
   deletedAt DateTime?
 
-  /// Written on every flow-run start and never used as a lookup key — despite
-  /// the name there is NO coalescing here, unlike Run.dedupeKey.
-  /// `FlowsService.trigger` does a plain `create` with no pre-insert lookup and
-  /// no P2002 catch, and the only key it ever writes is
-  /// `<trigger>:<flowId>:<Date.now()>`, unique per call by construction — so the
-  /// index can never fire and a duplicated start is never collapsed.
+  /// Idempotency key for a flow start. Callers that need retry-safe triggers
+  /// (the public `/api/v1` surface) may supply one; `FlowsService.triggerApi`
+  /// looks it up before inserting and catches P2002 so a racing retry returns
+  /// the existing run with `deduped: true`.
+  ///
+  /// Internal triggers keep writing `<trigger>:<flowId>:<uuid>`, which is unique
+  /// per call by construction — those never collapse onto each other.
   /// The index below is the same FULL unique index Run has
   /// (`FlowRun_flowId_dedupeKey_key`, no WHERE clause); `uniq_flow_active_dedupe`
   /// is the Prisma client alias for the compound key, not an active-only filter.
-  /// Do not rely on this column to make starting a flow idempotent.
+  /// A caller-supplied key is therefore occupied forever, including by terminal
+  /// runs: reusing it returns the earlier run rather than starting a second one.
   dedupeKey String?
 
   nodes FlowNodeRun[]

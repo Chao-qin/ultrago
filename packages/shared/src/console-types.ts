@@ -10,6 +10,7 @@
 import { normalizeDelivery, type Delivery, type ResolvedDelivery } from "./deliveries.js";
 import { isParamMap, type ParamMap, type ParamSchemaFragment, type ParamSpec } from "./param-runtime.js";
 import type { ReviewAction, ReviewIssue } from "./flow-types.js";
+import type { BusinessOutcome } from "./flow-business-outcome.js";
 
 // ── Book ────────────────────────────────────────────────────────────────
 
@@ -1120,6 +1121,11 @@ export interface PublicFlowRun {
   durationMs: number | null;
   errorMessage: string | null;
   failedNodeId: string | null;
+  /** Human label of the failed node (from the run's graph snapshot), when one failed. */
+  failedNodeLabel: string | null;
+  /** Final business outcome once the run is terminal (success/failed/cancelled);
+   *  null while running/paused or when the run produced no business outcome. */
+  outcome: BusinessOutcome | null;
   pendingForm: FlowPendingForm | null;
   pendingReview?: FlowPendingReview | null;
 }

@@ -634,13 +634,43 @@ export class FlowsService {
    * instead of re-reading the book.
    */
   async trigger(id: string, params: ParamMap = {}, trigger = "manual", mode?: string, parentFlowRunId?: string, execution?: ScheduleExecution) {
+    return (await this.triggerInternal(id, params, trigger, mode, parentFlowRunId, execution)).run;
+  }
+
+  /** Public API trigger with optional caller-supplied idempotency key.
+   *  Returns `deduped: true` when an existing run owns the key. */
+  async triggerApi(id: string, params: ParamMap = {}, mode?: string, dedupeKey?: string) {
+    return this.triggerInternal(id, params, "api", mode, undefined, undefined, dedupeKey);
+  }
+
+  private async triggerInternal(
+    id: string,
+    params: ParamMap,
+    trigger: string,
+    mode: string | undefined,
+    parentFlowRunId: string | undefined,
+    execution: ScheduleExecution | undefined,
+    explicitDedupeKey?: string,
+  ): Promise<{ run: Awaited<ReturnType<FlowsService['getRun']>>; deduped: boolean }> {
     const runId = execution ? scheduleExecutionId('flow', execution) : randomUUID();
     if (execution) {
       const existing = await this.prisma.flowRun.findUnique({ where: { id: runId }, include: { nodes: true } });
-      if (existing) return existing;
+      if (existing) return { run: existing as never, deduped: true };
     }
     const flow = await this.findById(id);
     if (!flow.enabled) throw new BadRequestException(`flow "${flow.name}" is disabled`);
+
+    if (explicitDedupeKey !== undefined && explicitDedupeKey.trim() === "") {
+      throw new BadRequestException("dedupeKey must be a non-empty string");
+    }
+    const dedupeKey = execution?.dedupeKey ?? explicitDedupeKey ?? `${trigger}:${flow.id}:${randomUUID()}`;
+    if (explicitDedupeKey !== undefined) {
+      const existing = await this.prisma.flowRun.findFirst({
+        where: { flowId: flow.id, dedupeKey },
+        include: { nodes: true },
+      });
+      if (existing) return { run: existing as never, deduped: true };
+    }
 
     const check = await this.validate(id);
     if (!check.ok) {
@@ -676,7 +706,7 @@ export class FlowsService {
     if (problems.length > 0) throw new BadRequestException(problems.join("; "));
 
     try {
-      return await this.prisma.flowRun.create({
+      const run = await this.prisma.flowRun.create({
         data: {
           id: runId,
           scheduleId: execution?.scheduleId,
@@ -688,7 +718,7 @@ export class FlowsService {
           paramsJson: JSON.stringify(resolved),
           // 子流程和恢复链复用父级列，由 trigger 区分父级关系的含义。
           ...(parentFlowRunId ? { parentFlowRunId } : {}),
-          dedupeKey: execution?.dedupeKey ?? `${trigger}:${flow.id}:${Date.now()}`,
+          dedupeKey,
           nodes: {
             // map 体内的节点按迭代创建，此处创建会留下永远 pending 的无迭代记录。
             create: graph.nodes
@@ -698,10 +728,13 @@ export class FlowsService {
         },
         include: { nodes: true },
       });
+      return { run: run as never, deduped: false };
     } catch (error) {
-      if (execution && isUniqueViolation(error)) {
-        const existing = await this.prisma.flowRun.findUnique({ where: { id: runId }, include: { nodes: true } });
-        if (existing) return existing;
+      if ((execution || explicitDedupeKey !== undefined) && isUniqueViolation(error)) {
+        const existing = execution
+          ? await this.prisma.flowRun.findUnique({ where: { id: runId }, include: { nodes: true } })
+          : await this.prisma.flowRun.findFirst({ where: { flowId: flow.id, dedupeKey }, include: { nodes: true } });
+        if (existing) return { run: existing as never, deduped: true };
       }
       throw error;
     }

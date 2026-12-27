@@ -74,7 +74,7 @@ export class PublicApiController {
   @HttpCode(202)
   runFlow(
     @Param("id") id: string,
-    @Body() body: { params?: unknown; mode?: unknown },
+    @Body() body: { params?: unknown; mode?: unknown; dedupeKey?: unknown },
   ) {
     return this.api.runFlow(id, body);
   }
@@ -82,6 +82,20 @@ export class PublicApiController {
   @Get("flow-runs/:id")
   getFlowRun(@Param("id") id: string) {
     return this.api.getFlowRun(id);
+  }
+
+  /** Stop a live flow run. Returns the settled run. */
+  @Post("flow-runs/:id/cancel")
+  @HttpCode(200)
+  cancelFlowRun(@Param("id") id: string) {
+    return this.api.cancelFlowRun(id);
+  }
+
+  /** Resume a failed flow run as a new child run; returns the child. */
+  @Post("flow-runs/:id/resume")
+  @HttpCode(200)
+  resumeFlowRun(@Param("id") id: string) {
+    return this.api.resumeFlowRun(id);
   }
 
   @Get("flow-runs/:id/form")
