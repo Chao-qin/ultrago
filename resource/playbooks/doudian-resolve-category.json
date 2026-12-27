@@ -31,6 +31,17 @@
     "doudian": {
       "description": "抖店商品发布页（旧版表单向导第 1 页：主图 / 标题 / 类目）",
       "signals": {
+        "mainUploadFinished": {
+          "condition": {
+            "script": {
+              "code": [
+                "!/上传中\\s*\\d+%/.test(document.body?.innerText || '')"
+              ]
+            }
+          },
+          "timeoutMs": 90000,
+          "description": "主图上传仍有进度时不重复投递。进度消失后仍须验证本步 batchupload 的 HTTP 200 回执。"
+        },
         "createReady": {
           "condition": {
             "all": [
@@ -106,7 +117,11 @@
             "(async () => {",
             "  const slots = () => document.querySelectorAll('input[type=file]').length;",
             "  if (slots() >= 5) return { ok: true, layout: 'legacy', slots: slots() };",
-            "  const hits = bcpDom.innermost(document.body, '返回旧版', { exact: true });",
+            "  // 文档加载完成时上传组件可能还在初始化。等表单或切换入口出现，再沿用原校验。",
+            "  const switches = () => bcpDom.innermost(document.body, '返回旧版', { exact: true });",
+            "  await bcpWait.until(() => slots() >= 5 || switches().length > 0, 8000, 200);",
+            "  if (slots() >= 5) return { ok: true, layout: 'legacy', slots: slots() };",
+            "  const hits = switches();",
             "  if (hits.length !== 1) {",
             "    return {",
             "      ok: false,",
@@ -240,14 +255,14 @@
         "method": "browser.type",
         "params": {
           "text": "{{title}}",
-          "name": "请输入15-60个字符",
+          "name": "-60个字符",
           "role": "textbox",
           "css": "#pg-title-input"
         }
       },
       "verify": {
         "elementValue": {
-          "name": "请输入15-60个字符",
+          "name": "-60个字符",
           "includes": "{{title}}"
         }
       }
@@ -269,6 +284,11 @@
             "url": "{{mainImages.0}}"
           }
         }
+      },
+      "after": {
+        "all": [
+          "mainUploadFinished"
+        ]
       },
       "verify": {
         "networkOk": {
@@ -298,6 +318,11 @@
           }
         }
       },
+      "after": {
+        "all": [
+          "mainUploadFinished"
+        ]
+      },
       "verify": {
         "networkOk": {
           "urlIncludes": "/product/img/batchupload",
@@ -325,6 +350,11 @@
             "url": "{{mainImages.2}}"
           }
         }
+      },
+      "after": {
+        "all": [
+          "mainUploadFinished"
+        ]
       },
       "verify": {
         "networkOk": {
@@ -354,6 +384,11 @@
           }
         }
       },
+      "after": {
+        "all": [
+          "mainUploadFinished"
+        ]
+      },
       "verify": {
         "networkOk": {
           "urlIncludes": "/product/img/batchupload",
@@ -381,6 +416,11 @@
             "url": "{{mainImages.4}}"
           }
         }
+      },
+      "after": {
+        "all": [
+          "mainUploadFinished"
+        ]
       },
       "verify": {
         "networkOk": {

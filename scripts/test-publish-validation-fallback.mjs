@@ -19,7 +19,7 @@ test('publish-eligibility mode logic lives only in the compatibility intent step
   assert.doesNotMatch(submit.action.params.code.join('\n'), /publication|canPublish/);
 });
 
-function harness(errors, requestedMode = 'publish', publication = { canPublish: false, canDraft: false, missingRequired: [] }, { hasResponse = true } = {}) {
+function harness(errors, requestedMode = 'publish', publication = { canPublish: false, canDraft: false, missingRequired: [] }, { hasResponse = true, quietNetwork = true, quietDom = true } = {}) {
   const storage = new Map();
   const clicks = [];
   const product = { title: { text: '测试商品标题' } };
@@ -66,8 +66,8 @@ function harness(errors, requestedMode = 'publish', publication = { canPublish: 
     bcpWait: {
       sleep: async () => {},
       until: async (fn) => { for (let i = 0; i < 5; i += 1) { const value = await fn(); if (value) return value; } return null; },
-      netIdle: async () => true,
-      domQuiet: async () => true,
+      netIdle: async () => quietNetwork,
+      domQuiet: async () => quietDom,
     },
     setTimeout: (callback) => callback(),
     bcpDom: {
@@ -159,6 +159,7 @@ test('a check timeout clears stale evidence and prevents submitting', async () =
   const checked = await h.run(validation.action.params.code);
   assert.equal(checked.ok, false);
   assert.match(checked.reason, /未确认抖店填写检查已完成/);
+  assert.equal(checked.stage, 'response');
   assert.equal(await h.run(validation.verify.evalCheck.code), false);
   assert.equal((await h.run(submit.action.params.code)).ok, false);
   assert.deepEqual(h.clicks, ['填写检查']);
@@ -191,3 +192,15 @@ test('category wait gate and action accept the same clickable entry elements', (
   assert.doesNotMatch(gateCode, /更多推荐/, 'gate must not pass on an entry the action cannot click');
   assert.match(gateCode, /\^\(手动选择类目\|修改\)\$/);
 });
+
+for (const [stage, options] of [['network', { quietNetwork: false }], ['dom', { quietDom: false }]]) {
+  test('check remains blocking on ' + stage + ' timeout', async () => {
+    const h = harness([], 'publish', undefined, options);
+    const checked = await h.run(validation.action.params.code);
+    assert.equal(checked.stage, stage);
+    assert.equal(checked.ok, false);
+    assert.equal(await h.run(validation.verify.evalCheck.code), false);
+    assert.equal((await h.run(submit.action.params.code)).ok, false);
+    assert.deepEqual(h.clicks, ['填写检查']);
+  });
+}

@@ -2640,10 +2640,20 @@ export async function bcpDomRuntime(
         if (!(el instanceof HTMLInputElement) || el.type !== "file")
           throw new Error(`upload target is ${describeEl(el)}, not an <input type=file>${innerControlHint(el, "file")}`);
         const encoded = params.dataBase64s?.length ? params.dataBase64s : [params.dataBase64 ?? ""];
-        const files = encoded.map((data, index) => {
+        const decode = (data: string) => {
+          // Decode directly into bytes where supported. Preserve atob's
+          // accepted inputs and error reporting on native decode failures.
+          const typed = Uint8Array as typeof Uint8Array & { fromBase64?: (input: string) => Uint8Array<ArrayBuffer> };
+          if (typeof typed.fromBase64 === "function") {
+            try { return typed.fromBase64(data); } catch { /* fall through */ }
+          }
           const bin = atob(data);
           const bytes = new Uint8Array(bin.length);
           for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          return bytes;
+        };
+        const files = encoded.map((data, index) => {
+          const bytes = decode(data);
           const filename = params.dataBase64s?.length
             ? `${String(params.filename || "upload").replace(/\.[^.]+$/, "")}-${index + 1}.jpg`
             : params.filename ?? "upload";

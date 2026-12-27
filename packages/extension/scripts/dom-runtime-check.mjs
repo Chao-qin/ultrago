@@ -1602,6 +1602,21 @@ async function main() {
       eq(await page.evaluate(() => [...document.getElementById("file").files].map((f) => f.name).join(",")), "data.txt",
         "the CSS-targeted input receives the file");
 
+      for (const fallback of [false, true]) {
+        if (fallback) await page.evaluate(() => {
+          globalThis.__savedFromBase64 = Uint8Array.fromBase64;
+          Uint8Array.fromBase64 = undefined;
+        });
+        const result = await t.call("upload", { css: "#file", dataBase64: "AP+A/w==" });
+        if (fallback) await page.evaluate(() => {
+          Uint8Array.fromBase64 = globalThis.__savedFromBase64;
+          delete globalThis.__savedFromBase64;
+        });
+        eq(result.error, undefined, `binary upload (fallback=${fallback})`);
+        eq(await page.evaluate(async () => new Uint8Array(await document.getElementById("file").files[0].arrayBuffer()).join(",")),
+          "0,255,128,255", "upload preserves binary bytes");
+      }
+
       const ambiguous = await t.call("upload", { css: "input[type=file]", filename: "data.txt", mimeType: "text/plain", dataBase64: payload });
       match(ambiguous.error, /2 elements match/, "ambiguous CSS upload refuses to guess");
       match(ambiguous.error, /pass nth/, "...and says how to disambiguate");

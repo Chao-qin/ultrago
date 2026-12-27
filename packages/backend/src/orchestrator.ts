@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { BookPageDefinition, NetworkRequest, PageState, PlanStep, PlaybookStepAction, SignalCondition, SignalGate, SnapshotElement, StepVerify } from "@bcp/shared";
-import { matchGrade, resolveSignalRef, validateGate } from "@bcp/shared";
+import { NETWORK_LOG_PER_TAB, matchGrade, resolveSignalRef, validateGate } from "@bcp/shared";
 import { extractSlots } from "./playbook.js";
 
 /**
@@ -16,7 +16,7 @@ import { extractSlots } from "./playbook.js";
 export interface EvidenceReader {
   pageState(planId: string, page?: string): Promise<PageState>;
   readContent(planId: string, page?: string): Promise<{ text: string }>;
-  readNetwork(planId: string, page?: string): Promise<{ requests: NetworkRequest[] }>;
+  readNetwork(planId: string, page?: string, limit?: number): Promise<{ requests: NetworkRequest[] }>;
   snapshot(planId: string, page?: string): Promise<{ elements: SnapshotElement[] }>;
   /** Run a page JS expression for `evalCheck` (readOnly: true — run under the
    * page-side read-only guard) or `evalUntil` (readOnly: false — may act).
@@ -741,7 +741,7 @@ export class PlanRunner {
     const net = p.steps[p.cursor].verify.networkOk;
     if (net) {
       try {
-        const { requests } = await this.evidence.readNetwork(p.planId, p.steps[p.cursor].page);
+        const { requests } = await this.evidence.readNetwork(p.planId, p.steps[p.cursor].page, NETWORK_LOG_PER_TAB);
         // 0 when the buffer is legitimately empty (no stale to exclude). A FAILED
         // read must NOT fall back to 0 — that accepts every request; it stays
         // null so verify() fail-closes networkOk instead of false-passing.
@@ -901,7 +901,9 @@ export class PlanRunner {
         );
       } else {
         const want = v.networkOk;
-        const { requests } = await this.evidence.readNetwork(planId, page);
+        // Background requests can push a completed upload outside the 20-row UI preview.
+        // Read the same bounded window as the baseline; keep the step timestamp filter.
+        const { requests } = await this.evidence.readNetwork(planId, page, NETWORK_LOG_PER_TAB);
         // Only requests since this step began (netBaseline), so a stale prior 2xx
         // to the same URL can't false-pass.
         const matched = requests.filter((r) => r.url.includes(want.urlIncludes) && r.ts > netBaseline);

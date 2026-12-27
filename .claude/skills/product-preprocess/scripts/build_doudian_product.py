@@ -198,7 +198,7 @@ def _with_llm_budget(function):
 # 索引加载
 # --------------------------------------------------------------------------
 
-def load_category_indexes(tree_path: Path, props_path: Path):
+def load_category_indexes(tree_path: Path, props_path: Path, *, leaf_id: int | None = None):
     """leaves: dict[类目名 → [(leaf_id, level, parent_cid), ...]]
     props_by_leaf: dict[str(leaf_id) → {name, path, props[]}]
     """
@@ -222,7 +222,7 @@ def load_category_indexes(tree_path: Path, props_path: Path):
     # source/stats/data 一层，items 用 label、options 是对象数组。适配层把它归一回
     # 本文件下游一直在用的形状（props[] + options 二元组），所以这一行之后的 25+ 处
     # 调用点一行都不用动；新增字段挂在每项的 raw 上，要用直接取。旧形状也照读。
-    props_by_leaf = load_props_capture(props_path)
+    props_by_leaf = load_props_capture(props_path, leaf_id=leaf_id)
     # 第三个返回值是【嵌套的原始树】：类目层级的权威来源。切 path 字符串建树
     # 对 18% 的叶子是错的（名字里本来就有斜杠），详见 _category_tree_from_nodes。
     return leaves, props_by_leaf, (tree.get("tree") or [])
@@ -2132,7 +2132,8 @@ def build_doudian_product(
         }}
     # [2/4] 类目索引(可选注入,跳过文件)
     if leaves is None or props_by_leaf is None:
-        leaves, props_by_leaf, tree_roots = load_category_indexes(Path(tree_path), Path(props_path))
+        leaves, props_by_leaf, tree_roots = load_category_indexes(
+            Path(tree_path), Path(props_path), leaf_id=category_leaf_id)
     else:
         # 同样走适配层：注入了 leaves/props 但仍要读树时，这条路径也得认 .json.gz，
         # 否则「只有 .gz」的克隆里它会 FileNotFoundError —— 而上面那条分支已经认了，
@@ -2471,7 +2472,7 @@ def build_doudian_product(
     # [4/4] canonical + overlay 合并 + SKU 剔除 + addv2 投影
     image_assets: dict[str, bytes] | None = {} if download_images else None
     image_scope = timings.stage('llm_image_work') if download_images else nullcontext()
-    with image_scope:
+    with image_scope, (timings.stage("canonical_image_preparation") if download_images else nullcontext()):
         canonical = build_canonical(
             raw,
             profile,
@@ -2610,7 +2611,7 @@ def build_doudian_product(
     detection_complete = False
     if not no_project:
         try:
-            with timings.stage('llm_image_work'):
+            with timings.stage('llm_image_work'), timings.stage('image_text_detection'):
                 print('  开始图片与文案检测', file=sys.stderr, flush=True)
                 findings = collect_findings(canonical, image_assets, no_llm, deadline=_LLM_DEADLINE)
         except DetectorUnavailable as exc:
@@ -2630,7 +2631,7 @@ def build_doudian_product(
         projection_verdict = verdict(canonical)
 
     if image_assets and projection_error is None:
-        with timings.stage('llm_image_work'):
+        with timings.stage('llm_image_work'), timings.stage('image_bed_upload'):
             upload_canonical_images(
                 canonical,
                 image_assets,

@@ -392,7 +392,7 @@ export class InternalRunner {
     const evidence: EvidenceReader = {
       async pageState(_planId, page) { return browserCall<PageState>(RpcMethod.PageState, run.browserContext.route(RpcMethod.PageState, {}, page)); },
       async readContent(_planId, page) { return browserCall(RpcMethod.ReadContent, run.browserContext.route(RpcMethod.ReadContent, { full: true }, page)); },
-      async readNetwork(_planId, page) { return browserCall(RpcMethod.ReadNetwork, run.browserContext.route(RpcMethod.ReadNetwork, {}, page)); },
+      async readNetwork(_planId, page, limit) { return browserCall(RpcMethod.ReadNetwork, run.browserContext.route(RpcMethod.ReadNetwork, { limit }, page)); },
       async snapshot(_planId, page) { return browserCall(RpcMethod.Snapshot, run.browserContext.route(RpcMethod.Snapshot, {}, page)); },
       async evalJs(_planId, code, readOnly, page) {
         if (!config.evalEnabled && !run.trustedBundledBook) throw new Error(`${readOnly ? "evalCheck" : "evalUntil"} needs page JS — ${EVAL_DISABLED}`);

@@ -394,7 +394,7 @@ def validate_review_document(canonical, *, props_by_leaf=None, tree_path=None, p
 
         tree = Path(tree_path) if tree_path else Path(DEFAULT_TREE)
         props = Path(props_path) if props_path else Path(DEFAULT_PROPS)
-        _leaves, props_by_leaf, _tree_roots = load_category_indexes(tree, props)
+        _leaves, props_by_leaf, _tree_roots = load_category_indexes(tree, props, leaf_id=leaf_id)
     leaf_props = props_by_leaf.get(str(leaf_id))
     if not isinstance(leaf_props, dict):
         raise ValueError(f"类目属性快照里没有类目 {leaf_id}，无法重算发布条件")

@@ -625,7 +625,8 @@ class TestBuildDoudianProduct(unittest.TestCase):
                 return {"picked_value_id": context["candidates"][0]["value_id"]}
             return {"picked_value_id": None}
 
-        result = self._run(no_llm=False, _llm_side_effect=pick_first_option)
+        with patch("scripts.build_doudian_product.collect_findings", return_value=[]):
+            result = self._run(no_llm=False, _llm_side_effect=pick_first_option)
         mapped = [attribute for attribute in result['canonical']['attributes'] if attribute.get('doudianValues')]
         self.assertTrue(mapped)
         for attribute in mapped:
@@ -2739,3 +2740,21 @@ class 采集增强字段映射Tests(unittest.TestCase):
         self.assertEqual(len(gate), 1)
         self.assertIn("包装标签图", gate[0]["message"])
         self.assertIn("来源已采集 1 项资质文本", gate[0]["message"])
+
+class FixedLeafCaptureTest(unittest.TestCase):
+    def test_fixed_leaf_matches_full_capture_without_normalizing_other_entries(self):
+        import category_capture as capture
+
+        for entries in (
+            {"1": {"props": []}, "2": {"props": []}},
+            {"kind": "properties", "data": {
+                "1": {"category_properties": {"items": [{"label": "颜色"}]}},
+                "2": {"category_properties": {"items": []}},
+            }},
+        ):
+            with patch.object(capture, "_load", return_value=entries):
+                full = capture.load_props_capture("fixture")
+                with patch.object(capture, "normalize_props_entry", wraps=capture.normalize_props_entry) as convert:
+                    self.assertEqual(capture.load_props_capture("fixture", leaf_id=1), {"1": full["1"]})
+                    self.assertEqual(capture.load_props_capture("fixture", leaf_id=3), {})
+                    self.assertEqual(convert.call_count, 1)

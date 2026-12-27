@@ -14,7 +14,9 @@ import { deriveFlowDiagnostics, exportFlowDiagnostics } from '../lib/flow-diagno
 import { ContentView } from './content-view';
 
 const PHASE_LABELS: Record<string, string> = {
-  data_preparation: '数据准备', category_attribute_mapping: '类目与属性映射', llm_image_work: '模型与图片处理', projection_validation: '投影与校验', result_assembly: '结果组装',
+  data_preparation: '数据准备', category_attribute_mapping: '类目与属性映射', llm_image_work: '模型与图片处理（合计）',
+  canonical_image_preparation: '商品整理与图片下载处理', image_text_detection: '图片与文案检测',
+  image_bed_upload: '图床上传', projection_validation: '投影与校验', result_assembly: '结果组装',
 };
 const PHASE_STATUS_TONE: Record<string, string> = {
   completed: 'var(--c-ok)', success: 'var(--c-ok)', failed: 'var(--c-bad)', skipped: 'var(--c-warn)',
@@ -236,7 +238,9 @@ export function FlowRunDiagnosisPanel({ model, highlight = false }: { model: Dia
             <span className='frd-badge frd-badge--warning'>影响发布</span>
           </div>
           <p className='frd-diag-intro'>
-            {terminal ? '以下问题解决后重新运行，流程才能继续。' : '以下条件满足后，流程才能继续。'}
+            {business?.status === 'draft_saved'
+              ? '草稿已保存，请在原草稿中补充以下信息，避免重复创建草稿。'
+              : terminal ? '以下问题解决后重新运行，流程才能继续。' : '以下条件满足后，流程才能继续。'}
           </p>
           <ol className='frd-issues'>
             {missing.map((item, index) => {

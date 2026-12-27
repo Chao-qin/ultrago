@@ -151,6 +151,8 @@ class ProductTimingIntegrationTests(unittest.TestCase):
         self.assertEqual(result['projection_error'], 'detector unavailable')
         statuses = {stage['name']: stage['status'] for stage in result['phase_timings']['stages']}
         self.assertEqual(statuses['llm_image_work'], 'failed')
+        self.assertEqual(statuses['image_text_detection'], 'failed')
+        self.assertNotIn('image_bed_upload', statuses)
         self.assertEqual(statuses['data_preparation'], 'success')
         self.assertEqual(statuses['result_assembly'], 'success')
 
