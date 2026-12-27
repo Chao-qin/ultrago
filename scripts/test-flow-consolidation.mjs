@@ -5,13 +5,13 @@ import { PRODUCT_PREPROCESS_OUTPUT_SCHEMA } from './sync-product-preprocess-flow
 
 const books = { capture: { id: 'capture' }, resolveCategory: { id: 'resolve-category' }, publish: { id: 'publish' }, preview: { id: 'preview' } };
 
-test('listing graph has one publishing book and no intermediate artifact output', () => {
+test('listing graph reuses the publishing book after a second review and exposes only the final output', () => {
   const graph = syncProductPreprocessPublishGraph({ nodes: [], edges: [] }, books);
-  assert.equal(graph.nodes.length, 23);
-  assert.equal(graph.nodes.filter((node) => node.type === 'script').length, 6);
-  assert.equal(graph.nodes.filter((node) => node.type === 'review').length, 1);
+  assert.equal(graph.nodes.length, 31);
+  assert.equal(graph.nodes.filter((node) => node.type === 'script').length, 10);
+  assert.equal(graph.nodes.filter((node) => node.type === 'review').length, 2);
   assert.equal(graph.nodes.filter((node) => node.type === 'flowOutput').length, 1);
-  assert.deepEqual(graph.nodes.filter((node) => node.type === 'book').map((node) => node.config.bookId), ['capture', 'resolve-category', 'preview', 'publish']);
+  assert.deepEqual(graph.nodes.filter((node) => node.type === 'book').map((node) => node.config.bookId), ['capture', 'resolve-category', 'preview', 'publish', 'publish']);
   const input = graph.nodes.find((node) => node.type === 'flowInput');
   assert.deepEqual(input.config.params.map((param) => param.name), ['offerUrl', 'profile', 'category', 'preprocessConfig', 'model', 'reviewMode']);
   const reviewMode = input.config.params.find((param) => param.name === 'reviewMode');
@@ -26,10 +26,15 @@ test('listing graph has one publishing book and no intermediate artifact output'
   assert.equal(publish.config.mode, 'auto');
   assert.equal(publish.config.resumePolicy, 'verify-before-retry');
   assert.equal(graph.edges.find((edge) => edge.target === publish.id && edge.targetHandle === 'publication').srcPath, '$.publication');
-  const review = graph.nodes.find((node) => node.type === 'review');
-  assert.ok(review.config.immutablePaths.includes('/category'));
-  assert.ok(review.config.immutablePaths.includes('/images'));
-  assert.ok(review.config.immutablePaths.includes('/qualityReport'));
+  for (const review of graph.nodes.filter((node) => node.type === 'review')) {
+    assert.ok(review.config.immutablePaths.includes('/category'));
+    assert.ok(review.config.immutablePaths.includes('/images'));
+    assert.ok(review.config.immutablePaths.includes('/qualityReport'));
+  }
+  assert.ok(graph.edges.some((edge) => edge.source === 'branch-platform-check'
+    && edge.sourceHandle === 'review' && edge.target === 'script-build-platform-review'));
+  assert.ok(graph.edges.some((edge) => edge.source === 'script-revalidate-platform-review'
+    && edge.target === 'book-publish-after-platform-review'));
 });
 
 test('preprocess output contains one product and references the existing canonical contract', () => {
@@ -50,7 +55,7 @@ test('sync retires the former outcome scripts and stays idempotent', () => {
       { id: 'custom', type: 'transform', config: { expression: '$' } },
     ], edges: [],
   }, books);
-  assert.equal(graph.nodes.length, 24);
+  assert.equal(graph.nodes.length, 32);
   assert.deepEqual(graph.nodes.find((node) => node.id === 'custom').config, { expression: '$' });
   assert.deepEqual(syncProductPreprocessPublishGraph(graph, books), graph);
 });
