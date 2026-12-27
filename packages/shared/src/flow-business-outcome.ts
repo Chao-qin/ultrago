@@ -209,7 +209,11 @@ export function summarizeFlowRun(run: OutcomeRun): BusinessOutcome | null {
       }
       if (selectedPort !== undefined) {
         const edge = selectedPort === null ? undefined : byPort.get(selectedPort);
-        if (edge) traverse(edge);
+        // A skipped/failed direct upstream had no output to overwrite a same-port
+        // constant; leave the outcome on the merge's own product instead of
+        // attributing it to an ancestor along an inactive wire.
+        const upstreamRan = edge && rows.some((row) => row.nodeId === edge.source && row.status === 'success');
+        if (edge && upstreamRan) traverse(edge);
       } else if (declared || byPort.size > 0) {
         for (const portId of ports) {
           const edge = byPort.get(portId);

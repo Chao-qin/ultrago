@@ -175,6 +175,33 @@ test('merge uses persisted resolved inputs to honor wires over constants and off
   assert.equal(second?.nodeId, 'b');
 });
 
+test('merge does not attribute a constant to a skipped upstream merge', () => {
+  const ancestorOutcome = { ...outcome, status: 'sent', reason: 'ancestor' };
+  const constantOutcome = { ...outcome, status: 'needs_input', reason: 'constant' };
+  const snapshot = {
+    nodes: [
+      { id: 'ancestor', type: 'book', config: {} },
+      { id: 'm', type: 'merge', config: { inputs: [{ id: 'a' }, { id: 'b' }] } },
+      { id: 'j', type: 'merge', config: { inputs: [{ id: 'a' }, { id: 'b' }], constants: { a: constantOutcome } } },
+      { id: 'o', type: 'flowOutput', config: { schema: BUSINESS_OUTCOME_SCHEMA } },
+    ],
+    edges: [
+      { source: 'ancestor', sourceHandle: 'outputs', target: 'm', targetHandle: 'a' },
+      { source: 'm', sourceHandle: 'output', target: 'j', targetHandle: 'a' },
+      { source: 'j', sourceHandle: 'output', target: 'o', targetHandle: 'value' },
+    ],
+  };
+  const rows = [
+    { nodeId: 'ancestor', status: 'success', outputJson: JSON.stringify({ outputs: ancestorOutcome }) },
+    { nodeId: 'm', status: 'skipped', outputJson: null },
+    { nodeId: 'j', status: 'success', inputJson: JSON.stringify({ a: constantOutcome }), outputJson: JSON.stringify({ output: constantOutcome }) },
+    { nodeId: 'o', status: 'success', outputJson: JSON.stringify({ value: constantOutcome }) },
+  ];
+  const result = summarizeFlowRun({ status: 'success', graphSnapshot: snapshot, nodes: rows as never });
+  assert.equal(result?.status, 'needs_input');
+  assert.equal(result?.nodeId, 'j');
+});
+
 test('transform output labels and frozen flowOutput port ids still resolve the real runner format', () => {
   const snapshot = {
     nodes: [
