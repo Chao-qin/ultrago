@@ -74,6 +74,9 @@ class ReviewBuildTests(unittest.TestCase):
         self.assertIn("该项为必填，请输入", messages)
         # preview.missingRequired must not duplicate already captured rows.
         self.assertEqual(messages.count("资质缺失"), 1)
+        self.assertNotIn("CCC证书编号 | 错误 | 该项为必填，请输入", messages)
+        self.assertEqual([issue["label"] for issue in review["issues"] if issue["source"] == "doudian_check"],
+                         ["CCC证书编号", "商品标题"])
         self.assertEqual(review["meta"]["preview"]["formSnapshot"]["title"], "t")
         self.assertTrue(any("素材库" in item for item in review["meta"]["sideEffects"]))
 
@@ -150,6 +153,21 @@ class RevalidateTests(unittest.TestCase):
         draft = revalidate_canonical(doc, decision="draft", schema=SCHEMA_FIXTURE, props_by_leaf=PROPS)
         self.assertEqual(draft["mode"], "draft")
         self.assertFalse(draft["downgraded"])
+
+    def test_filling_required_attribute_changes_landing_from_draft_to_publish(self):
+        doc = canonical()
+        props = copy.deepcopy(PROPS)
+        props["1000003442"]["props"][0]["required"] = True
+        before = revalidate_canonical(doc, schema=SCHEMA_FIXTURE, props_by_leaf=props)
+        self.assertEqual(before["mode"], "draft")
+
+        doc["attributes"] = [{
+            "name": "玩具类型", "rawValue": "A", "doudianPropertyId": 2108,
+            "doudianValues": [{"valueId": 1, "name": "A"}],
+        }]
+        after = revalidate_canonical(doc, schema=SCHEMA_FIXTURE, props_by_leaf=props)
+        self.assertEqual(after["mode"], "publish")
+        self.assertTrue(after["publication"]["canPublish"])
 
     def test_revalidate_recomputes_publication_for_invalid_edit(self):
         doc = canonical()

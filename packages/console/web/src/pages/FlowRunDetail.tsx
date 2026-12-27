@@ -685,6 +685,10 @@ function FlowPendingReviewCard({
 
   const submit = (action: string) => {
     setLocalError(null);
+    if (action === 'cancel') {
+      onSubmit({ action, ...(note.trim() ? { note: note.trim() } : {}) });
+      return;
+    }
     if (!parsed.ok) {
       setLocalError(`JSON 格式无效：${parsed.message}`);
       return;

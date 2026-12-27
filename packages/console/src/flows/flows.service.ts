@@ -938,20 +938,30 @@ export class FlowsService {
       if (!action || !actions.some((candidate) => candidate.id === action)) {
         throw new BadRequestException(`action 必须是以下之一：${actions.map((candidate) => candidate.id).join(", ")}`);
       }
-      const hasDocument = Object.prototype.hasOwnProperty.call(input, "document") && input.document !== undefined;
+      if (input.note !== undefined && typeof input.note !== "string") throw new BadRequestException("note 必须是字符串");
+      const hasDocument = action !== "cancel" && Object.prototype.hasOwnProperty.call(input, "document") && input.document !== undefined;
       const document = hasDocument ? input.document : envelope.document;
-      const edits = computeReviewEdits(envelope.document, document);
-      const locked = firstImmutableViolation(edits, config.immutablePaths);
-      if (locked) throw new BadRequestException(`字段 ${locked} 不可修改（immutablePaths 保护）`);
-      const schema = config.documentSchema ?? (config.documentSchemaRef ? await this.schemaFor(config.documentSchemaRef) : null);
-      if (schema) {
-        const resolved = await resolveEmbeddedSchemaRefs(schema, (ref) => this.schemaFor(ref));
-        const { violations } = splitOutputProblems(validateOutput(resolved, document));
-        if (violations.length > 0) {
-          throw new BadRequestException(`编辑后的数据不符合声明契约：${violations.slice(0, 5).join("; ")}`);
+      const edits = hasDocument ? computeReviewEdits(envelope.document, document) : [];
+      if (action !== "cancel") {
+        const locked = firstImmutableViolation(edits, config.immutablePaths);
+        if (locked) throw new BadRequestException(`字段 ${locked} 不可修改（immutablePaths 保护）`);
+        const schema = config.documentSchema ?? (config.documentSchemaRef ? await this.schemaFor(config.documentSchemaRef) : null);
+        if (schema) {
+          const resolved = await resolveEmbeddedSchemaRefs(schema, (ref) => this.schemaFor(ref));
+          const { violations } = splitOutputProblems(validateOutput(resolved, document));
+          if (violations.length > 0) {
+            throw new BadRequestException(`编辑后的数据不符合声明契约：${violations.slice(0, 5).join("; ")}`);
+          }
+        }
+        if (config.documentValidator === "canonical-product") {
+          const { runScriptProcess } = await import("./flow-runner.service.js");
+          const checked = await runScriptProcess({
+            command: ["python3", ".claude/skills/product-preprocess/scripts/review_pipeline.py", "validate-review"],
+            timeoutMs: 30_000,
+          }, { document }, { input: null, output: null });
+          if (!checked.ok) throw new BadRequestException(`商品审阅校验失败：${checked.error}`);
         }
       }
-      if (input.note !== undefined && typeof input.note !== "string") throw new BadRequestException("note 必须是字符串");
       const note = typeof input.note === "string" ? input.note.trim().slice(0, 4000) : "";
       const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value ?? null)).digest("hex");
       const reviewedAt = new Date().toISOString();

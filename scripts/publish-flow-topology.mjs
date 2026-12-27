@@ -143,6 +143,7 @@ export function applyTopology(graph, { capture, publish, preview, resolveCategor
     title: '商品审阅确认',
     description: '核对表单预检问题；可修改标题、SKU 价格/库存和类目属性，图片/类目/质量报告/来源资质/店铺配置不可修改。确认后会重新校验并重跑发布 book（不重做采集与预处理）；不满足发布条件会自动降级为草稿。',
     documentSchemaRef: { name: 'canonical-product', version: 10 },
+    documentValidator: 'canonical-product',
     immutablePaths: [
       '/category',
       '/images',

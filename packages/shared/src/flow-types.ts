@@ -243,6 +243,8 @@ export interface ReviewNodeConfig {
    *  documentSchemaRef, matching script/flowOutput contracts. */
   documentSchema?: ParamSchemaFragment | null;
   documentSchemaRef?: SchemaCitationInput;
+  /** Built-in semantic validation before a reviewer can leave the pause. */
+  documentValidator?: "canonical-product";
   /** JSON Pointers that the edit UI is not allowed to change (e.g. /category). */
   immutablePaths?: string[];
   constants?: Record<string, unknown>;
@@ -651,7 +653,8 @@ export function validateGraphShape(graph: FlowGraph): FlowProblem[] {
       }
     }
     if (node.type === "review") {
-      const actions = ((node.config as ReviewNodeConfig).actions ?? DEFAULT_REVIEW_ACTIONS);
+      const reviewConfig = node.config as ReviewNodeConfig;
+      const actions = reviewConfig.actions ?? DEFAULT_REVIEW_ACTIONS;
       if (!Array.isArray(actions) || actions.length === 0) {
         problems.push({ level: "error", at: node.id, message: `${node.label ?? node.id}：审阅节点至少需要一个可选动作` });
       } else {
@@ -666,7 +669,10 @@ export function validateGraphShape(graph: FlowGraph): FlowProblem[] {
           seen.add(id);
         }
       }
-      const locked = (node.config as ReviewNodeConfig).immutablePaths ?? [];
+      if (reviewConfig.documentValidator !== undefined && reviewConfig.documentValidator !== "canonical-product") {
+        problems.push({ level: "error", at: node.id, message: `${node.label ?? node.id}：未知的审阅文档校验器` });
+      }
+      const locked = reviewConfig.immutablePaths ?? [];
       if (!Array.isArray(locked) || locked.some((path) => typeof path !== "string" || !path.startsWith("/"))) {
         problems.push({ level: "error", at: node.id, message: `${node.label ?? node.id}：不可变路径必须是 JSON Pointer（以 / 开头）` });
       }

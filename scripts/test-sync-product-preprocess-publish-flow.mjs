@@ -35,6 +35,7 @@ test('sync selects profile and routes through preview + review before publish', 
   const review = graph.nodes.find((node) => node.id === 'review-confirm');
   assert.equal(review.type, 'review');
   assert.deepEqual(review.config.documentSchemaRef, { name: 'canonical-product', version: 10 });
+  assert.equal(review.config.documentValidator, 'canonical-product');
   for (const path of ['/category', '/images', '/qualityReport', '/source', '/qualifications', '/preprocessConfig', '/brand', '/listing', '/shipping', '/afterSale', '/pricing', '/specs', '/schemaVersion']) {
     assert.ok(review.config.immutablePaths.includes(path), `immutablePaths 缺少 ${path}`);
   }
@@ -159,7 +160,7 @@ function executeAfterPreprocessing(preprocess, bookReceipt, {
           const canPublish = preprocess.publication.canPublish === true;
           const chosen = input.decision;
           const mode = chosen === 'publish' && canPublish ? 'publish' : 'draft';
-          outputs.set(id, { output: { canonical: reviewDocument, publication: preprocess.publication, mode, downgraded: chosen === 'publish' && !canPublish, validation: {} } });
+          outputs.set(id, { output: { canonical: input.document, publication: preprocess.publication, mode, downgraded: chosen === 'publish' && !canPublish, validation: {} } });
         } else if (id === 'script-cancel-outcome') {
           outputs.set(id, { output: { status: 'cancelled', label: '已取消', level: 'info', reason: '人工审阅取消发布', missingRequired: [] } });
         } else assert.fail(`unexpected script node: ${id}`);

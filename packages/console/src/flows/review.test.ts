@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { BadRequestException } from "@nestjs/common";
 import { FlowsService } from "./flows.service.js";
 import { FlowRunnerService } from "./flow-runner.service.js";
@@ -191,6 +192,24 @@ test("invalid action, immutable path and schema violations keep the run paused",
   }
 });
 
+test("a semantic validation error leaves review open so the reviewer can still cancel", {
+  skip: !existsSync(new URL("../../../../.venv/bin/python", import.meta.url)) && "requires the project Python environment",
+}, async () => {
+  const { service, run, nodeWrites, runWrites } = fixture();
+  const config = JSON.parse(run.graphSnapshot);
+  config.nodes.find((node: { id: string }) => node.id === "review").config.documentValidator = "canonical-product";
+  run.graphSnapshot = JSON.stringify(config);
+
+  await assert.rejects(() => service.submitReview("run-1", "review", { action: "publish" }), /canonical\.category\.categoryProps 缺失/);
+  assert.equal(run.status, "paused");
+  assert.deepEqual(nodeWrites, []);
+  assert.deepEqual(runWrites, []);
+
+  await service.submitReview("run-1", "review", { action: "cancel" });
+  assert.equal(run.status, "running");
+  assert.equal(JSON.parse(String(nodeWrites[0].outputJson)).decision, "cancel");
+});
+
 test("an explicit undefined document falls back to the original envelope document", async () => {
   const { service, nodeWrites, document } = fixture();
   await service.submitReview("run-1", "review", { action: "cancel", document: undefined, note: "取消" });
@@ -201,11 +220,24 @@ test("an explicit undefined document falls back to the original envelope documen
   assert.deepEqual(output.edits, []);
 });
 
+test("cancel ignores unsaved edits and the original document can violate the schema", async () => {
+  const { service, run, nodeWrites } = fixture();
+  const inputs = JSON.parse(run.nodes[0].inputJson);
+  inputs.input.document.title.text = "x";
+  run.nodes[0].inputJson = JSON.stringify(inputs);
+  await service.submitReview("run-1", "review", { action: "cancel", document: null, note: "取消" });
+  const output = JSON.parse(String(nodeWrites[0].outputJson));
+  assert.equal(output.decision, "cancel");
+  assert.deepEqual(output.document, inputs.input.document);
+  assert.deepEqual(output.edits, []);
+  assert.equal(run.status, "running");
+});
+
 test("schema-check notices (unsupported keywords) do not block a valid review submit", async () => {
   const { service, nodeWrites } = fixture();
-  await service.submitReview("run-1", "review", { action: "cancel" });
+  await service.submitReview("run-1", "review", { action: "publish" });
   assert.equal(nodeWrites.length, 1);
-  assert.equal(JSON.parse(String(nodeWrites[0].outputJson)).decision, "cancel");
+  assert.equal(JSON.parse(String(nodeWrites[0].outputJson)).decision, "publish");
 });
 
 test("an envelope with no matching allowed actions fails closed", async () => {
