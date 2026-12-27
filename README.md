@@ -407,6 +407,11 @@ SchemaRecord 只返回 `source` 属于已暴露且未删除的 Book 运行（`ru
 用户选择节点配置的动作（默认 `publish` / `draft` / `cancel`）并可附带 `note` 与编辑后的 `document`。
 提交时服务端校验动作合法性（`allowedActions` 与节点配置无交集时 fail-closed，不提供任何动作）、不可变路径与 `documentSchema` 契约，重复提交被拒绝。
 节点产出 `{ result, decision, document, edited, edits, note, reviewId, reviewedAt, ...hash }`，其中 `edits` 是 JSON Pointer 级 diff。
+发布流程入参 `reviewMode`（默认 `always`）控制审阅策略，且不与 `mode` 并存（组合 flow 不暴露 `mode`，最终落点唯一由 revalidate 决定）：
+- `always`：填表预检 + 每次暂停审阅（当前默认）；
+- `onIssues`：仍跑填表预检，但仅当审阅信封 `issues` 非空（含 error/warning/pending）时暂停，无 issues 自动按 `publication.canPublish` 决定发布或草稿；
+- `off`：跳过填表预检与审阅（不上传素材、不暂停），直接按 `publication.canPublish` 自动决定发布或草稿后进入 revalidate/publish。
+
 发布流程在填表预检（`doudian-publish-preview`，只填表+填写检查，不保存不发布）后暂停在审阅节点；取消走独立分支。
 发布流程锁定 `/category`、`/images`、`/qualityReport`、`/source`、`/qualifications`、`/preprocessConfig`、`/brand`、`/listing`、`/shipping`、`/afterSale`、`/pricing`、`/specs`、`/schemaVersion`，只允许修改标题、SKU 价格/库存与类目属性。
 继续时 `review_pipeline.py revalidate` 按审阅 `decision` 重新校验并唯一决定发布落点：校验属性是否属于该类目及选项值是否合法、SKU 规格组合、重算标题极限词/联系方式/品牌词/长度与毛利确定性风险（与预处理共用 `risk_checks.py`，避免规则双写）；仅在修改引入新风险时阻断发布。`publication.canPublish=false` 时选择发布自动降级为 `draft` 并写明原因，`canDraft=false` 则拒绝；发布 book 的 `mode` 只读取 revalidate 输出，不再由审阅分支直连。

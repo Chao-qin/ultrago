@@ -76,6 +76,57 @@ export const REVIEW_REVALIDATE_OUTPUT_SCHEMA = {
   },
 };
 
+const REVIEW_MODE_SCHEMA = { type: 'string', enum: ['always', 'onIssues', 'off'] };
+
+export const REVIEW_POLICY_INPUT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['canonical', 'publication', 'outcome'],
+  properties: {
+    reviewMode: { ...REVIEW_MODE_SCHEMA, default: 'always' },
+    canonical: clone(PRODUCT_PREPROCESS_OUTPUT_SCHEMA.properties.canonical),
+    publication: clone(PRODUCT_PREPROCESS_OUTPUT_SCHEMA.properties.publication),
+    outcome: clone(PRODUCT_PREPROCESS_OUTPUT_SCHEMA.properties.outcome),
+  },
+};
+
+export const REVIEW_POLICY_OUTPUT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['reviewMode', 'document', 'publication', 'outcome', 'decision'],
+  properties: {
+    reviewMode: REVIEW_MODE_SCHEMA,
+    document: clone(PRODUCT_PREPROCESS_OUTPUT_SCHEMA.properties.canonical),
+    publication: clone(PRODUCT_PREPROCESS_OUTPUT_SCHEMA.properties.publication),
+    outcome: clone(PRODUCT_PREPROCESS_OUTPUT_SCHEMA.properties.outcome),
+    decision: { type: 'string', enum: ['publish', 'draft'] },
+  },
+};
+
+export const REVIEW_GATE_INPUT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['envelope', 'reviewMode', 'publication'],
+  properties: {
+    envelope: { type: 'object', additionalProperties: true },
+    reviewMode: REVIEW_MODE_SCHEMA,
+    publication: clone(PRODUCT_PREPROCESS_OUTPUT_SCHEMA.properties.publication),
+  },
+};
+
+export const REVIEW_GATE_OUTPUT_SCHEMA = {
+  type: 'object',
+  additionalProperties: true,
+  required: ['document', 'issues', 'pause', 'decision', 'reviewMode'],
+  properties: {
+    document: { 'x-bcp-schema-ref': { name: 'canonical-product', version: 10 } },
+    issues: { type: 'array', items: { type: 'object', additionalProperties: true } },
+    pause: { type: 'boolean' },
+    decision: { type: 'string', enum: ['publish', 'draft'] },
+    reviewMode: REVIEW_MODE_SCHEMA,
+  },
+};
+
 export const REVIEW_CANCEL_INPUT_SCHEMA = {
   type: 'object',
   additionalProperties: false,

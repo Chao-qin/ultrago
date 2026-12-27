@@ -7,13 +7,21 @@ const books = { capture: { id: 'capture' }, resolveCategory: { id: 'resolve-cate
 
 test('listing graph has one publishing book and no intermediate artifact output', () => {
   const graph = syncProductPreprocessPublishGraph({ nodes: [], edges: [] }, books);
-  assert.equal(graph.nodes.length, 17);
-  assert.equal(graph.nodes.filter((node) => node.type === 'script').length, 4);
+  assert.equal(graph.nodes.length, 23);
+  assert.equal(graph.nodes.filter((node) => node.type === 'script').length, 6);
   assert.equal(graph.nodes.filter((node) => node.type === 'review').length, 1);
   assert.equal(graph.nodes.filter((node) => node.type === 'flowOutput').length, 1);
   assert.deepEqual(graph.nodes.filter((node) => node.type === 'book').map((node) => node.config.bookId), ['capture', 'resolve-category', 'preview', 'publish']);
   const input = graph.nodes.find((node) => node.type === 'flowInput');
-  assert.deepEqual(input.config.params.map((param) => param.name), ['offerUrl', 'profile', 'category', 'preprocessConfig', 'model']);
+  assert.deepEqual(input.config.params.map((param) => param.name), ['offerUrl', 'profile', 'category', 'preprocessConfig', 'model', 'reviewMode']);
+  const reviewMode = input.config.params.find((param) => param.name === 'reviewMode');
+  assert.deepEqual(reviewMode.schema.enum, ['always', 'onIssues', 'off']);
+  assert.equal(reviewMode.default, 'always');
+  assert.ok(graph.nodes.some((node) => node.id === 'script-review-policy'));
+  assert.ok(graph.nodes.some((node) => node.id === 'branch-review-mode'));
+  assert.ok(graph.nodes.some((node) => node.id === 'script-review-gate'));
+  assert.ok(graph.edges.some((edge) => edge.source === 'branch-ready' && edge.sourceHandle === 'draftable' && edge.target === 'branch-review-mode'));
+  assert.ok(graph.edges.some((edge) => edge.source === 'script-review-policy' && edge.target === 'branch-ready'));
   const publish = graph.nodes.find((node) => node.config.bookId === 'publish');
   assert.equal(publish.config.mode, 'auto');
   assert.equal(publish.config.resumePolicy, 'verify-before-retry');
@@ -42,7 +50,7 @@ test('sync retires the former outcome scripts and stays idempotent', () => {
       { id: 'custom', type: 'transform', config: { expression: '$' } },
     ], edges: [],
   }, books);
-  assert.equal(graph.nodes.length, 18);
+  assert.equal(graph.nodes.length, 24);
   assert.deepEqual(graph.nodes.find((node) => node.id === 'custom').config, { expression: '$' });
   assert.deepEqual(syncProductPreprocessPublishGraph(graph, books), graph);
 });
