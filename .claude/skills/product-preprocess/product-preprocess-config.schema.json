@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://bcp.local/schemas/product-preprocess-config.schema.json",
   "title": "Product preprocess config",
-  "description": "商品预处理策略配置。SchemaRecord 保存的 data 是一次运行要使用的策略；修改或新建 SchemaRecord 后，后续 Flow 运行即可使用新的策略。所有金额单位均为人民币元，图片序号从 1 开始且区间两端都包含。@2 起 configId 与 shopProfile 都是可选的：只想覆盖定价或文案时，写一个片段（如 {\"pricing\":{\"markup\":3}}）即可，两个字段各有自己的回退来源。",
+  "description": "商品预处理策略配置。SchemaRecord 保存的 data 是一次运行要使用的策略；修改或新建 SchemaRecord 后，后续 Flow 运行即可使用新的策略。所有金额单位均为人民币元，图片序号从 1 开始且区间两端都包含。@2 起 configId 与 shopProfile 都是可选的：只想覆盖定价或文案时，写一个片段（如 {\"pricing\":{\"markup\":3}}）即可，两个字段各有自己的回退来源。@4 起文案支持按目标字段的 replaceRules（title/specName/specValue/shortName，空串或省略 replacement 即删除）并可关闭内置规范 normalize；图片支持 cropMain/cropSpec/dropPlatformArtifacts，被剔除的图片和原因会写入 canonical.images.removed，实际生效策略写入 canonical.preprocessConfig.effective。",
   "type": "object",
   "additionalProperties": false,
   "properties": {
@@ -28,20 +28,26 @@
     },
     "text": {
       "type": "object", "additionalProperties": false,
-      "description": "对外文案处理策略，仅作用于标题、规格名/规格值和详情文本；原始采集字段保留用于溯源。",
+      "description": "对外文案处理策略。作用字段：title.text（标题）、specs[].name / skus[].specs[].name（规格名）、specs[].values[].value / skus[].specs[].value（规格值，也就是抖店 SKU 选项名；系统没有独立于规格的 SKU 名称字段）、title.shortName（AI 短标题）。原始采集字段保留用于溯源。",
       "properties": {
+        "normalize": { "type": "boolean", "default": true, "description": "是否执行内置文案规范化：删除所有空白（含全角空格/制表/换行）、把非字母数字汉字字符替换为 -（连续符号合并）、去掉首尾 -。默认开启，保持历史行为；设为 false 则保留来源文案原样（仍会执行 replaceRules）。" },
         "removeSensitiveByAi": { "type": "boolean", "default": false, "description": "是否使用 AI 去除敏感字符或敏感表达；AI 失败会阻断商品。" },
         "removeBrandByAi": { "type": "boolean", "default": false, "description": "是否使用 AI 去除商标和品牌名；AI 失败会阻断商品。" },
         "replaceRules": {
-          "type": "array", "description": "按数组顺序执行的确定性正则替换规则。",
+          "type": "array", "description": "按数组顺序执行的确定性正则替换规则；在 normalize 之后执行。可用 targets 限定字段，不填则作用于 title、specName、specValue、shortName。replacement 为空字符串或省略时表示删除匹配内容；若规则把整个规格值替换为空，该规格值与其 SKU 会一并剔除并写 warning。",
           "items": {
             "type": "object", "additionalProperties": false,
-            "required": ["pattern", "replacement", "description"],
+            "required": ["pattern", "description"],
             "properties": {
               "pattern": { "type": "string", "minLength": 1, "description": "Python 正则表达式。" },
-              "replacement": { "type": "string", "description": "匹配文本的替换结果；空字符串表示删除。" },
-              "flags": { "type": "string", "pattern": "^[ims]*$", "description": "正则 flags：i 忽略大小写、m 多行、s 点号匹配换行。" },
-              "description": { "type": "string", "minLength": 1, "description": "这条替换规则的用途和业务原因。" }
+              "replacement": { "type": "string", "default": "", "description": "匹配文本的替换结果；空字符串或省略表示删除。" },
+              "flags": { "type": "string", "pattern": "^[ims]*$", "default": "", "description": "正则 flags：i 忽略大小写、m 多行、s 点号匹配换行。" },
+              "description": { "type": "string", "minLength": 1, "description": "这条替换规则的用途和业务原因。" },
+              "targets": {
+                "type": "array", "minItems": 1, "uniqueItems": true,
+                "items": { "type": "string", "enum": ["title", "specName", "specValue", "shortName"] },
+                "description": "规则作用的字段：title=标题；specName=规格名；specValue=规格值/SKU 选项名；shortName=AI 短标题。省略表示全部。"
+              }
             }
           }
         },
@@ -64,6 +70,9 @@
       "properties": {
         "main": { "$ref": "#/$defs/imageSelection", "description": "主图选择策略。" },
         "detail": { "$ref": "#/$defs/imageSelection", "description": "详情图选择策略。" },
+        "cropMain": { "type": "boolean", "default": true, "description": "是否把主图在内存中中心裁剪为 1:1（默认 true，保持历史行为）。设为 false 保留原比例。" },
+        "cropSpec": { "type": "boolean", "default": true, "description": "是否把规格图在内存中中心裁剪为 1:1（默认 true，保持历史行为）。设为 false 保留原比例。" },
+        "dropPlatformArtifacts": { "type": "boolean", "default": true, "description": "是否剔除来源站生成的非商品图（如 1688 二维码/引流图，默认 true）。剔除项会写入 canonical.images.removed 并产生 platform_artifact_images_dropped warning；设为 false 则保留。" },
         "seed": { "type": ["integer", "null"], "minimum": 0, "description": "随机顺序 seed；提供时同一批输入可复现，为 null 时不保证复现。" }
       }
     }

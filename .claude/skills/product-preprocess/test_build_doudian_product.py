@@ -108,6 +108,19 @@ class TestAiTextPolicy(unittest.TestCase):
         self.assertEqual(canonical["title"]["sourceText"], "品牌商品")
         self.assertEqual(canonical["specs"][0]["values"][0]["value"], "红色")
 
+    def test_short_title_honors_short_name_replace_rules(self):
+        from preprocess_config import normalize_config
+        config = normalize_config({"text": {
+            "enableAiShortTitle": True,
+            "replaceRules": [
+                {"pattern": "品牌", "description": "删品牌词"},
+                {"pattern": "^短", "replacement": "", "description": "去前缀", "targets": ["shortName"]},
+            ],
+        }}, {})
+        canonical = self.canonical()
+        apply_ai_text_policy(canonical, config, lambda *args, **kwargs: {"shortTitle": "短品牌标题"})
+        self.assertEqual(canonical["title"]["shortName"], "标题")
+
     def test_malformed_ai_response_is_rejected(self):
         with self.assertRaises(ValueError):
             apply_ai_text_policy(self.canonical(), {"text": {"removeSensitiveByAi": True}}, lambda *args, **kwargs: {})

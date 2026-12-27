@@ -98,11 +98,11 @@ export async function shopContracts(directory) {
   for (const [name, version, kind, entity] of [
     ['doudian-shop-profile', 1, 'entity', 'shop'],
     ['shop-profile', 2, 'config', 'shop'],
-    ['product-preprocess-config', 3, 'config', 'product'],
+    ['product-preprocess-config', 4, 'config', 'product'],
   ]) {
     contracts.push({ name, version, kind, entity, jsonSchema: JSON.parse(await readFile(join(directory, name + '.schema.json'), 'utf8')) });
   }
-  contracts.push({ name: 'canonical-product', version: 10, kind: 'canonical', entity: 'product',
+  contracts.push({ name: 'canonical-product', version: 11, kind: 'canonical', entity: 'product',
     jsonSchema: JSON.parse(await readFile(join(directory, 'canonical.schema.json'), 'utf8')) });
   return contracts;
 }

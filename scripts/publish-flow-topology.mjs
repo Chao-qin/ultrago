@@ -71,7 +71,7 @@ export function applyTopology(graph, { capture, publish, preview, resolveCategor
       { name: 'profile', portId: 'p-profile', required: true, schemaRef: { name: 'shop-profile' } },
       // 分类实际不由人工填写（自动解析/类目解析 book 兜底），只在画布保留端口与连线。
       { name: 'category', portId: 'p-category', required: false, schema: { ...clone(PRODUCT_INPUT_SCHEMA.properties.category), 'x-bcp-hidden': true } },
-      { name: 'preprocessConfig', portId: 'p-preprocess-config', required: false, description: '商品预处理策略配置：从 product-preprocess-config SchemaRecord 选择；省略时使用默认策略。', schemaRef: { name: 'product-preprocess-config', version: 3 } },
+      { name: 'preprocessConfig', portId: 'p-preprocess-config', required: false, description: '商品预处理策略配置：从 product-preprocess-config SchemaRecord 选择；省略时使用默认策略。', schemaRef: { name: 'product-preprocess-config', version: 4 } },
       { name: 'model', portId: 'p-model', required: false, description: '可选：本次运行使用的网关模型 id（网关 /v1/models 里的，例如 gpt-5.6-terra）。留空则由脚本按网关模型表自动选择。', schema: { type: 'string', 'x-bcp-options-source': 'llm-models' } },
       { name: 'uploadVideo', portId: 'p-upload-video', required: false, default: false, description: '是否连同商品主图视频一起上传到抖店；默认 false，不上传视频。', schema: { type: 'boolean', default: false } },
       { name: 'reviewMode', portId: 'p-review-mode', required: false, default: 'off', description: '审阅策略：off 默认跳过预检和审阅，按 publication.canPublish 自动决定发布或草稿；onIssues 预检但仅有 issues 时暂停，无 issues 自动继续；always 每次预检并暂停。', schema: { type: 'string', enum: ['always', 'onIssues', 'off'], default: 'off' } },
@@ -152,7 +152,7 @@ export function applyTopology(graph, { capture, publish, preview, resolveCategor
   reviewNode.config = {
     title: '商品审阅确认',
     description: '核对表单预检问题；可修改标题、SKU 价格/库存和类目属性，图片/类目/质量报告/来源资质/店铺配置不可修改。继续发布前会校验当前内容。仅保存草稿时请选择「保存草稿」。',
-    documentSchemaRef: { name: 'canonical-product', version: 10 },
+    documentSchemaRef: { name: 'canonical-product', version: 11 },
     validatorNodeId: revalidate.id,
     immutablePaths: [
       '/category',

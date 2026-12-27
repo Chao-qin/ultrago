@@ -223,7 +223,7 @@ test('download history follows a Schema file across pages and reloads', async ()
 test('flow params pick archived records through the generic picker, including records with an unchecked notice', async () => {
   const params = [
     { name: 'profile', portId: 'p-profile', required: true, schemaRef: { name: 'shop-profile', version: 2 } },
-    { name: 'preprocessConfig', portId: 'p-config', required: false, schemaRef: { name: 'product-preprocess-config', version: 3 } },
+    { name: 'preprocessConfig', portId: 'p-config', required: false, schemaRef: { name: 'product-preprocess-config', version: 4 } },
   ];
   const graphJson = JSON.stringify({ nodes: [{ id: 'in', type: 'flowInput', position: { x: 0, y: 0 }, label: '输入', config: { params } }], edges: [] });
   // The validator emits this notice for `format`; it is not a violation and must not hide the record.
@@ -244,7 +244,7 @@ test('flow params pick archived records through the generic picker, including re
     await screenshot(page, 'flow-param-record');
   }, { overrides: { '/api/flows': [{ ...flow, graphJson }], '/api/schemas': [
     { ...schema, name: 'shop-profile', version: 2 },
-    { ...schema, id: 'cfg', name: 'product-preprocess-config', version: 3, jsonSchema: JSON.stringify({ type: 'object', properties: { markup: { type: 'number', default: 10 } } }) },
+    { ...schema, id: 'cfg', name: 'product-preprocess-config', version: 4, jsonSchema: JSON.stringify({ type: 'object', properties: { markup: { type: 'number', default: 10 } } }) },
   ] } });
 });
 

@@ -169,6 +169,20 @@ def sanitize_text(value) -> str:
     return out
 
 
+def outward_text(value, preprocess_config, target: str) -> str:
+    """Apply the configured outward-copy policy for one field target.
+
+    Defaults keep the historical behavior: built-in sanitize chain on, then
+    configured replaceRules in order. `text.normalize=false` leaves the source
+    text untouched (except replaceRules) so callers can own normalization.
+    """
+    raw = str(value or "")
+    text_config = (preprocess_config or {}).get("text") or {}
+    if text_config.get("normalize", True):
+        raw = sanitize_text(raw)
+    return apply_regex_rules(raw, text_config.get("compiledReplaceRules", []), target=target)
+
+
 class Report:
     """Collects findings into the four buckets canonical.schema.json defines.
 
@@ -488,7 +502,18 @@ def _is_platform_artifact(url: str) -> bool:
     return any(p in (url or "").lower() for p in _PLATFORM_ARTIFACT_PATTERNS)
 
 
-def extract_images(raw, key, label):
+def _collect_image_urls(raw, key):
+    out = []
+    sources = [raw.get(key) or {}, (raw.get("BaseInfo") or {}).get(key) or {}]
+    for container in sources:
+        for config in container.get("ConfigList") or []:
+            for url in config.get("List") or []:
+                if url and url not in out:
+                    out.append(url)
+    return out
+
+
+def extract_images(raw, key, label, drop_platform_artifacts: bool = True):
     """Flatten CommodityImage/DetailImage's ConfigList-of-lists into URLs.
 
     Reads from BOTH the legacy top-level `raw[key]` and the 1688-shape
@@ -498,14 +523,10 @@ def extract_images(raw, key, label):
     `_normalize_raw_input` adapter that flattens the snatcher output) put
     them at the top. Pick whichever is populated.
     """
-    out = []
-    sources = [raw.get(key) or {}, (raw.get("BaseInfo") or {}).get(key) or {}]
-    for container in sources:
-        for config in container.get("ConfigList") or []:
-            for url in config.get("List") or []:
-                if url and url not in out and not _is_platform_artifact(url):
-                    out.append(url)
-    return out
+    urls = _collect_image_urls(raw, key)
+    if drop_platform_artifacts:
+        return [url for url in urls if not _is_platform_artifact(url)]
+    return urls
 
 
 def extract_spec_images(raw):
@@ -528,11 +549,7 @@ def extract_spec_images(raw):
 
 def build_title(raw, limits, report, preprocess_config=None):
     original_title = str((raw.get("BaseInfo") or {}).get("Title") or "")
-    source_title = sanitize_text(original_title)
-    if preprocess_config:
-        source_title = apply_regex_rules(
-            source_title, preprocess_config["text"].get("compiledReplaceRules", [])
-        )
+    source_title = outward_text(original_title, preprocess_config, "title")
     length = doudian_char_len(source_title)
 
     if not source_title:
@@ -764,7 +781,7 @@ def materialize_spec_images_memory(specs: list, image_assets: dict[str, bytes], 
             value["sourceImageUrl"] = url
             image_assets[field] = data
 
-def drop_spec_images_if_over_total(specs: list, raw, limits, report) -> int:
+def drop_spec_images_if_over_total(specs: list, raw, limits, report, drop_platform_artifacts: bool = True) -> int:
     """主图 + 规格图已经超过抖店图片总量上限时，整组丢弃规格图。返回丢弃张数。
 
     三类图里只有规格图还能让：主图必填且已按 main_max 裁过，详情图在这种情况下
@@ -780,7 +797,7 @@ def drop_spec_images_if_over_total(specs: list, raw, limits, report) -> int:
     with_image = [v for s in specs for v in (s.get("values") or []) if v.get("imageUrl")]
     if not with_image:
         return 0
-    main_count = min(len(extract_images(raw, "CommodityImage", "Main")), limits["main_max"])
+    main_count = min(len(extract_images(raw, "CommodityImage", "Main", drop_platform_artifacts)), limits["main_max"])
     if main_count + len(with_image) <= limits["total_max"]:
         return 0
     for value in with_image:
@@ -803,10 +820,29 @@ def build_images(
     crop_main_images: bool = True,
     spec_image_count: int | None = None,
     preprocess_config: dict | None = None,
+    drop_platform_artifacts: bool = True,
 ):
-    main_urls = extract_images(raw, "CommodityImage", "Main")
-    detail_urls = extract_images(raw, "DetailImage", "Detail")
+    raw_main_urls = _collect_image_urls(raw, "CommodityImage")
+    raw_detail_urls = _collect_image_urls(raw, "DetailImage")
     removed = []
+    artifacts = [
+        url for url in raw_main_urls + raw_detail_urls
+        if drop_platform_artifacts and _is_platform_artifact(url)
+    ]
+    if artifacts:
+        for url in artifacts:
+            removed.append({
+                "url": url,
+                "reason": "1688 平台生成二维码/引流图，非商品图片",
+                "detectedBy": "build_canonical",
+            })
+        report.warnings.append(finding(
+            "platform_artifact_images_dropped",
+            f"已剔除 {len(artifacts)} 张平台生成物图片（二维码/引流图），不发布到抖店",
+            "/images",
+        ))
+    main_urls = [u for u in raw_main_urls if not (drop_platform_artifacts and _is_platform_artifact(u))]
+    detail_urls = [u for u in raw_detail_urls if not (drop_platform_artifacts and _is_platform_artifact(u))]
     if preprocess_config:
         image_config = preprocess_config["images"]
         seed = image_config.get("seed")
@@ -941,19 +977,16 @@ def build_specs_and_skus(raw, report, preprocess_config=None):
 
     # 文案清洗放在这里而不是只放 _normalize_raw_input:后者只覆盖【扁平采集】这条路,
     # 而 raw 也可能本来就是 1688 形态(测试与手工输入)。specs 与 skus 两侧必须同口径 ——
-    # 差一个空格就对不上笛卡尔积,商品被抖店直接拒。
+    # 统一走 outward_text(内置规范化 + 按 target 的 replaceRules);任一字段被替换成空串
+    # 即从 specs 剔除,引用它的 SKU 也同步剔除,避免两侧不一致导致笛卡尔积错乱。
     specs = []
     for prop in price_stock.get("SkuProperties") or []:
-        name = sanitize_text(prop.get("PropertyName"))
-        if preprocess_config:
-            name = apply_regex_rules(name, preprocess_config["text"].get("compiledReplaceRules", []))
+        name = outward_text(prop.get("PropertyName"), preprocess_config, "specName")
         if not name:
             continue
         values = []
         for v in prop.get("Values") or []:
-            value_name = sanitize_text(v.get("ValueName"))
-            if preprocess_config:
-                value_name = apply_regex_rules(value_name, preprocess_config["text"].get("compiledReplaceRules", []))
+            value_name = outward_text(v.get("ValueName"), preprocess_config, "specValue")
             if not value_name:
                 continue
             entry = {"value": value_name}
@@ -976,7 +1009,28 @@ def build_specs_and_skus(raw, report, preprocess_config=None):
             ))
             continue
         stock, stock_notes = resolve_stock(sku.get("Quantity"), sku_policy)
+        cleaned_specs = []
+        dropped_spec = False
+        for s in sku.get("SkuSpec") or []:
+            if not s.get("PropertyName") or not s.get("ValueName"):
+                continue
+            sname = outward_text(s.get("PropertyName"), preprocess_config, "specName")
+            svalue = outward_text(s.get("ValueName"), preprocess_config, "specValue")
+            if not sname or not svalue:
+                dropped_spec = True
+                break
+            cleaned_specs.append({"name": sname, "value": svalue})
+        if dropped_spec:
+            report.warnings.append(finding(
+                "sku_removed_by_text_policy",
+                "SKU 的规格名或规格值经文案替换后为空，已同步剔除该 SKU",
+                "/skus",
+                json.dumps(sku.get("SkuSpec"), ensure_ascii=False),
+            ))
+            continue
         specs_label = [
+            f"{sp['name']}:{sp['value']}" for sp in cleaned_specs
+        ] or [
             f"{sanitize_text(s.get('PropertyName'))}:{sanitize_text(s.get('ValueName'))}"
             for s in sku.get("SkuSpec") or []
             if s.get("PropertyName") and s.get("ValueName")
@@ -995,12 +1049,7 @@ def build_specs_and_skus(raw, report, preprocess_config=None):
                 " / ".join(specs_label) or str(sku.get("OuterID") or ""),
             ))
         entry = {
-            "specs": [
-                 {"name": apply_regex_rules(sanitize_text(s.get("PropertyName")), preprocess_config["text"].get("compiledReplaceRules", [])) if preprocess_config else sanitize_text(s.get("PropertyName")),
-                  "value": apply_regex_rules(sanitize_text(s.get("ValueName")), preprocess_config["text"].get("compiledReplaceRules", [])) if preprocess_config else sanitize_text(s.get("ValueName"))}
-                for s in sku.get("SkuSpec") or []
-                if s.get("PropertyName") and s.get("ValueName")
-            ],
+            "specs": cleaned_specs,
             "price": round(float(price), 2),
             "sourcePrice": round(float(price), 2),
             "stock": stock,
@@ -1025,7 +1074,6 @@ def build_specs_and_skus(raw, report, preprocess_config=None):
                 "/skus",
             ))
     return specs, skus
-
 
 def build_attributes(raw, report):
     attributes = []
@@ -1226,13 +1274,17 @@ def _normalize_raw_input(raw: dict) -> dict:
 
     # SkuProperties:扁平格式只有维度名(skuDimensions:["颜色","尺码"]),值要从 skus 里聚合;
     # 规格图(skuImages)按 propertyName+valueName 匹配回填
-    value_names_by_dim: dict[str, set[str]] = {d: set() for d in sku_dimensions}
+    # 扁平采集转 1688 形状时保留来源文案原貌；真正的对外文案清洗统一在
+    # build_specs_and_skus 里按 product-preprocess-config.text 执行，避免这里先
+    # 无条件 sanitize 导致 text.normalize=false 失效。规格图匹配键仍按清洗后的
+    # 文本对齐（两侧同口径），不受展示文案策略影响。
+    value_names_by_dim: dict[str, dict[str, str]] = {d: {} for d in sku_dimensions}
     for sku in skus:
         for sp in (sku.get("SkuSpec") or []):
-            dim = sanitize_text(sp.get("PropertyName"))
-            val = sanitize_text(sp.get("ValueName"))
+            dim = str(sp.get("PropertyName") or "")
+            val = str(sp.get("ValueName") or "")
             if dim in value_names_by_dim and val:
-                value_names_by_dim[dim].add(val)
+                value_names_by_dim[dim].setdefault(sanitize_text(val), val)
 
     img_url_by_dim_val: dict[tuple[str, str], str] = {}
     for img in sku_images:
@@ -1243,9 +1295,11 @@ def _normalize_raw_input(raw: dict) -> dict:
     sku_properties = []
     for dim in sku_dimensions:
         values = []
-        for val in sorted(value_names_by_dim.get(dim) or []):
+        dim_values = value_names_by_dim.get(dim) or {}
+        for key in sorted(dim_values):
+            val = dim_values[key]
             entry = {"ValueName": val}
-            img_url = img_url_by_dim_val.get((dim, val))
+            img_url = img_url_by_dim_val.get((sanitize_text(dim), key))
             if img_url:
                 entry["ImgUrl"] = img_url
             values.append(entry)
@@ -1297,8 +1351,8 @@ def _normalize_raw_input(raw: dict) -> dict:
                     "Price": s.get("Price", 0),
                     "Quantity": s.get("Quantity", 0),
                     "SkuSpec": [
-                        {"PropertyName": sanitize_text(sp.get("PropertyName")),
-                         "ValueName": sanitize_text(sp.get("ValueName"))}
+                        {"PropertyName": str(sp.get("PropertyName") or ""),
+                         "ValueName": str(sp.get("ValueName") or "")}
                         for sp in (s.get("SkuSpec") or [])
                     ],
                 }
@@ -1324,6 +1378,8 @@ def build_canonical(
     image_assets: dict[str, bytes] | None = None,
     crop_main_images: bool = True,
     preprocess_config: dict | None = None,
+    crop_spec_images: bool | None = None,
+    drop_platform_artifacts: bool | None = None,
 ):
     """raw → canonical。
 
@@ -1340,6 +1396,18 @@ def build_canonical(
         if preprocess_config is not None and "compiledReplaceRules" in ((preprocess_config.get("text") or {}))
         else normalize_config(preprocess_config, profile) if preprocess_config is not None else None
     )
+    if preprocess_config is not None:
+        image_config = preprocess_config["images"]
+        crop_main_images = bool(image_config.get("cropMain", crop_main_images))
+        crop_spec_images = bool(image_config.get(
+            "cropSpec", crop_main_images if crop_spec_images is None else crop_spec_images))
+        drop_platform_artifacts = bool(image_config.get(
+            "dropPlatformArtifacts", True if drop_platform_artifacts is None else drop_platform_artifacts))
+    else:
+        if crop_spec_images is None:
+            crop_spec_images = crop_main_images
+        if drop_platform_artifacts is None:
+            drop_platform_artifacts = True
 
     # 防御性分流记录:capture 把销售属性(颜色/尺码)同时塞进了 attributes 和
     # skuDimensions,normalize 把它从 SourceAttr 剔除了。落一条 warning 让
@@ -1366,16 +1434,17 @@ def build_canonical(
             "page_not_product", f"采集页面状态为 {page_state}，不是商品页（可能被登录墙或风控拦截）", "/source"))
 
     specs, skus = build_specs_and_skus(raw, report, preprocess_config)
-    drop_spec_images_if_over_total(specs, raw, limits, report)
+    drop_spec_images_if_over_total(specs, raw, limits, report, drop_platform_artifacts)
     spec_image_count = sum(
         1 for s in specs for v in (s.get("values") or []) if v.get("imageUrl")
     )
     if image_assets is not None:
-        materialize_spec_images_memory(specs, image_assets, report, crop=crop_main_images)
+        materialize_spec_images_memory(specs, image_assets, report, crop=crop_spec_images)
     images = build_images(
         raw, limits, report, image_assets, crop_main_images=crop_main_images,
         spec_image_count=spec_image_count,
         preprocess_config=preprocess_config,
+        drop_platform_artifacts=drop_platform_artifacts,
     )
     video = images.get("video")
     if isinstance(video, dict):

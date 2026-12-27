@@ -88,6 +88,41 @@ class ConfigTests(unittest.TestCase):
         ])
         self.assertEqual(apply_regex_rules("品牌  商品", rules), " 商品")
 
+    def test_new_defaults_are_explicit(self):
+        config = normalize_config(None)
+        self.assertTrue(config["text"]["normalize"])
+        self.assertTrue(config["images"]["cropMain"])
+        self.assertTrue(config["images"]["cropSpec"])
+        self.assertTrue(config["images"]["dropPlatformArtifacts"])
+        audit = audit_config(config)
+        self.assertEqual(audit["schemaVersion"], PREPROCESS_CONFIG_SCHEMA_VERSION)
+        self.assertEqual(audit["effective"]["text"]["normalize"], True)
+
+    def test_replace_rule_replacement_is_optional_and_empty_deletes(self):
+        config = normalize_config({"text": {"replaceRules": [
+            {"pattern": "广告", "description": "删除广告词"},
+            {"pattern": "旧", "replacement": "", "description": "删除旧词", "targets": ["title"]},
+        ]}}, {})
+        rules = config["text"]["compiledReplaceRules"]
+        self.assertEqual(config["text"]["replaceRules"][0]["replacement"], "")
+        self.assertEqual(config["text"]["replaceRules"][0]["targets"], ["title", "specName", "specValue", "shortName"])
+        self.assertEqual(apply_regex_rules("广告标题旧", rules, target="title"), "标题")
+        self.assertEqual(apply_regex_rules("广告规格旧", rules, target="specName"), "规格旧")
+        self.assertEqual(apply_regex_rules("广告值旧", rules, target="specValue"), "值旧")
+
+    def test_replace_rule_targets_are_validated(self):
+        for bad in ([], ["unknown"], ["title", "title"], "title"):
+            with self.assertRaisesRegex(ValueError, "targets"):
+                normalize_config({"text": {"replaceRules": [
+                    {"pattern": "x", "description": "bad", "targets": bad},
+                ]}}, {})
+
+    def test_image_flags_are_boolean(self):
+        with self.assertRaisesRegex(ValueError, "cropMain"):
+            normalize_config({"images": {"cropMain": "yes"}}, {})
+        with self.assertRaisesRegex(ValueError, "dropPlatformArtifacts"):
+            normalize_config({"images": {"dropPlatformArtifacts": 1}}, {})
+
 
 if __name__ == "__main__":
     unittest.main()

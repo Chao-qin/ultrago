@@ -44,7 +44,7 @@ export const REVIEW_BUILD_INPUT_SCHEMA = {
   additionalProperties: false,
   required: ['canonical', 'publication', 'preview'],
   properties: {
-    canonical: { 'x-bcp-schema-ref': { name: 'canonical-product', version: 10 } },
+    canonical: { 'x-bcp-schema-ref': { name: 'canonical-product', version: 11 } },
     publication: clone(PRODUCT_PREPROCESS_OUTPUT_SCHEMA.properties.publication),
     preview: {
       type: 'object',
@@ -59,7 +59,7 @@ export const REVIEW_REVALIDATE_INPUT_SCHEMA = {
   additionalProperties: false,
   required: ['document', 'decision'],
   properties: {
-    document: { 'x-bcp-schema-ref': { name: 'canonical-product', version: 10 } },
+    document: { 'x-bcp-schema-ref': { name: 'canonical-product', version: 11 } },
     decision: { type: 'string', enum: ['publish', 'draft'] },
     reviewMode: { type: 'string', enum: ['always', 'onIssues', 'off'] },
   },
@@ -70,7 +70,7 @@ export const REVIEW_REVALIDATE_OUTPUT_SCHEMA = {
   additionalProperties: false,
   required: ['canonical', 'publication', 'mode', 'downgraded', 'validation'],
   properties: {
-    canonical: { 'x-bcp-schema-ref': { name: 'canonical-product', version: 10 } },
+    canonical: { 'x-bcp-schema-ref': { name: 'canonical-product', version: 11 } },
     publication: clone(PRODUCT_PREPROCESS_OUTPUT_SCHEMA.properties.publication),
     mode: { type: 'string', enum: ['publish', 'draft'] },
     downgraded: { type: 'boolean' },
@@ -124,7 +124,7 @@ export const REVIEW_GATE_OUTPUT_SCHEMA = {
   additionalProperties: true,
   required: ['document', 'issues', 'pause', 'decision', 'reviewMode'],
   properties: {
-    document: { 'x-bcp-schema-ref': { name: 'canonical-product', version: 10 } },
+    document: { 'x-bcp-schema-ref': { name: 'canonical-product', version: 11 } },
     issues: { type: 'array', items: { type: 'object', additionalProperties: true } },
     pause: { type: 'boolean' },
     decision: { type: 'string', enum: ['publish', 'draft'] },

@@ -35,7 +35,7 @@ Console 的 flow 只继承 PATH/HOME 等系统变量，不继承 `.env`，所以
 
 `raw` 必须传完整采集对象。运行 `doudian-shopprofile` 后，在「选择店铺」中选择
 `doudian-shop-profile@1` 快照，确认客服电话和运费，保存为 `shop-profile@2`。
-组合发布流程的 `profile` 决定店铺，`product-preprocess-config@3` 只提供定价、文案、
+组合发布流程的 `profile` 决定店铺，`product-preprocess-config@4` 只提供定价、文案、
 库存和图片策略。旧策略里的店铺可以单独选用。仅接收策略的独立流程仍支持内嵌
 `shopProfile`。`category`
 可省略，或指定 `{ "kind": "fixed", "leafId": 123 }`；固定类目仍需通过商品适配检查。流程运行表单中
@@ -82,14 +82,14 @@ Schema 真相源是 Console 注册表。运行时通过 GET 获取 canonical 契
 
 - 不猜类目、属性值 ID、商家资质或证书号。LLM 通道失败和无匹配应留下明确原因，不能回退为字符串相似度猜测。
 - 无 options 的必填资质字段交商家提供。带 options 的推断必须有商品信息证据；不能覆盖来源真值。
-- 1688 采集增强字段的消费（raw-1688-offer@4 → canonical-product@10）：
+- 1688 采集增强字段的消费（raw-1688-offer@4 → canonical-product@11）：
   - `video` → `canonical.images.video`，只保留来源原始视频 URL 与采集时从页面 `<video>` 读到的 `durationSeconds`，**不下载、不转存图床**；发布 book 直接用该 URL 取源上传到抖店主图视频控件（抖店 addV2 对应字段是素材库 `material_video_id`，发布页只暴露 `.mp4` 文件上传）。**必须先校验抖店主图视频上限 60 秒**：超过 60 秒或缺少时长的视频在预处理阶段会被剔除并记 warning，发布 book 上传前也会再次校验并拒绝超限视频。
   - `qualifications` → `canonical.qualifications` 留档，并确定性映射到类目属性（如「商品3C认证码」→「CCC证书编号」）；类目要求的证件图/附件仍需人工提供，资质门只在来源确实带匹配证件图时才免除阻断。
   - `company` → `canonical.source.company` 留档，并确定性映射到类目属性（生产企业名称 / 生产企业地址 / 生产企业统一社会信用代码）。
   - `packInfo` → 按规格匹配写入 `canonical.skus[].weightGram`、`canonical.shipping.weightGram`（最大含包装重量）与 `canonical.shipping.packageDimensionsCm`（最大长宽高），同时确定性映射到类目的含包装最大重量/尺寸等属性。
   - 类目确定后的这些字段映射是对结构化采集事实的确定性填充，不交给 LLM 推断；LLM 只负责类目属性名/枚举值的语义匹配与带 options 的必填兜底。
 - 缺失、非正价格以及默认配置中的零库存 SKU 会被剔除；同一商品保留各 SKU 的来源价差异。
-- 库存策略（`preprocessConfig.sku`，契约 @3）：`dropZeroStock`（默认 `true`）剔除零库存 SKU；
+- 库存策略（`preprocessConfig.sku`，契约 @4）：`dropZeroStock`（默认 `true`）剔除零库存 SKU；
   `defaultStock` 只在来源库存缺失/null 时替代（明确为 0 不替代）；`minStock`/`maxStock` 夹逼正库存
   （`minStock` 不会把明确 0 抬成可售），且 `minStock <= maxStock`。策略在 canonical 构建阶段应用并
   记 `sku_stock_defaulted` / `sku_stock_clamped_min` / `sku_stock_clamped_max` warning。
@@ -104,6 +104,48 @@ Schema 真相源是 Console 注册表。运行时通过 GET 获取 canonical 契
 图片配置使用 1-based 闭区间，先裁剪再 shuffle，最后按平台上限裁剪；`seed` 可使随机
 顺序可复现。AI 敏感词、品牌清洗和 AI 短标题只处理对外文案，AI 失败会阻断商品；正则
 替换规则按配置数组顺序执行。
+
+### 预处理会改什么、怎么配置（product-preprocess-config@4）
+
+系统没有独立于规格的 "SKU 名字" 字段：抖店的 SKU 名称由规格名（如 颜色）+ 规格值
+（如 红色/A款）组合而来。文案替换覆盖以下目标，用 `text.replaceRules[].targets`
+限定，省略 targets 等于四个全部：
+
+| target | canonical 字段 | 说明 |
+|---|---|---|
+| `title` | `title.text` | 商品标题（`title.sourceText` 永久保留原始标题） |
+| `specName` | `specs[].name`、`skus[].specs[].name` | 规格名 |
+| `specValue` | `specs[].values[].value`、`skus[].specs[].value` | 规格值（SKU 选项名） |
+| `shortName` | `title.shortName` | AI 生成的导购短标题（仅 `enableAiShortTitle=true` 时存在） |
+
+- `text.replaceRules`：按顺序执行的正则替换；`replacement` 允许空串或省略（都表示删除匹配内容）。
+  例如 `{ "pattern": "【清仓】", "replacement": "", "description": "去标题前缀", "targets": ["title"] }`。
+  替换规则在 `text.normalize` 之后执行。把整个规格值（或规格名）替换为空串时，对应规格值和
+  引用它的 SKU 会一起剔除并写 `sku_removed_by_text_policy` warning，保证 specs 与 skus 同口径。
+- `text.normalize`（默认 `true`）：内置规范化链 = 删除所有空白、非字母数字汉字替换为 `-`、
+  去掉首尾 `-`；`false` 时保留来源文案原样（只执行 replaceRules）。默认开启以保持历史行为。
+- 其他可配置的预处理选择/变换：
+  - `images.main/detail`：1-based 闭区间选择、shuffle、`seed`；越界/超平台上限的图片会截断，
+    被截断 URL 记入 `canonical.images.removed`，并写 `main_images_over_limit` / `images_total_over_limit` warning。
+  - `images.cropMain` / `images.cropSpec`（默认 `true`）：内存中把主图/规格图中心裁剪为 1:1；
+    `false` 保留原比例。
+  - `images.dropPlatformArtifacts`（默认 `true`）：剔除 1688 平台生成的二维码/引流图；剔除项记入
+    `images.removed` 并写 `platform_artifact_images_dropped` warning；`false` 时保留。
+  - `sku.dropZeroStock` / `defaultStock` / `minStock` / `maxStock`：库存策略，见上文。
+  - `pricing.*`：定价策略，见上文。
+  - `text.removeSensitiveByAi` / `removeBrandByAi` / `enableAiShortTitle`：AI 文案策略。
+- 平台硬约束与安全门不是可关闭参数（关掉只会产出一定会被抖店拒绝的商品）：
+  - 标题超 60 字符按抖店口径截断并记 `title_truncated` risk；低于 8 字符记 error。
+  - 无主图、标题缺失、来源 ID 缺失、无有效 SKU 等阻断；主图/详情图/规格图总量上限来自 canonical 契约。
+  - 来源价 ≤ 0 的 SKU 剔除（`sku_price_invalid` warning）；视频超 60 秒或缺失时长被剔除并记 warning；
+    `uploadVideo=false` 时 canonical 不保留 `images.video`；AI 清理失败阻断（`preprocess_ai_failed` error）。
+  - 来源属性名/值映射到抖店类目属性时，抖店没有对应选项的值会留空并记 `attribute_value_unmapped` warning；
+    品牌未映射会回落无品牌并记 pending/warning；这些是"标注但不编造"，详见 `qualityReport`。
+- 审计回显：实际生效的完整策略（含默认值与规范化后的 replaceRules）在
+  `canonical.preprocessConfig.effective`，图片剔除在 `canonical.images.removed`，文本/图片/属性
+  处理结果与原因在 `canonical.qualityReport.{errors,risks,warnings,pending}`。
+
+### 价格计算公式
 
 | strategy | 必填配置 | 计算 |
 |---|---|---|

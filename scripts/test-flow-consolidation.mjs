@@ -44,7 +44,7 @@ test('preprocess output contains one product and references the existing canonic
   assert.deepEqual(PRODUCT_PREPROCESS_OUTPUT_SCHEMA.required, ['canonical', 'publication', 'outcome']);
   assert.equal(PRODUCT_PREPROCESS_OUTPUT_SCHEMA.properties.addv2, undefined);
   assert.equal(PRODUCT_PREPROCESS_OUTPUT_SCHEMA.properties.doudianValues, undefined);
-  assert.deepEqual(PRODUCT_PREPROCESS_OUTPUT_SCHEMA.properties.canonical.anyOf[0], { 'x-bcp-schema-ref': { name: 'canonical-product', version: 10 } });
+  assert.deepEqual(PRODUCT_PREPROCESS_OUTPUT_SCHEMA.properties.canonical.anyOf[0], { 'x-bcp-schema-ref': { name: 'canonical-product', version: 11 } });
 });
 
 test('sync retires the former outcome scripts and stays idempotent', () => {

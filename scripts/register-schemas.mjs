@@ -69,7 +69,10 @@ const SCHEMAS = [
     // @8 已被 flow 参数引用，不可变，故升版本而非改 @8。
     // @10：preprocessConfig 摘要里的 schemaVersion const 2 → 3（product-preprocess-config@3
     // 新增 defaultStock/minStock/maxStock 库存策略），Python audit_config 同步写入 3。
-    version: 10,
+    // @11：preprocessConfig 摘要里的 schemaVersion const 3 → 4（product-preprocess-config@4
+    // 新增按目标字段 replaceRules、text.normalize、images.cropMain/cropSpec/dropPlatformArtifacts），
+    // Python audit_config 同步写入 4。
+    version: 11,
     kind: "canonical",
     entity: "product",
     // No upstreamRef on purpose. Aligning our value constraints WITH Doudian's
@@ -93,8 +96,10 @@ const SCHEMAS = [
     // DEFAULT_CONFIG 的 "default"，shopProfile 回退到 profile 参数 ——
     // preprocess_config.normalize_config 里堵住这两条回退的两个 raise 已同步删除。
     // @3：sku 新增 defaultStock/minStock/maxStock 库存策略。
+    // @4：text.replaceRules 支持 targets（title/specName/specValue/shortName）与省略 replacement
+    //（默认空串=删除）；text 新增 normalize；images 新增 cropMain/cropSpec/dropPlatformArtifacts。
     // @1 已被 flow 参数与 SchemaRecord 引用，不可变，故升版本而非改 @1。
-    version: 3,
+    version: 4,
     kind: "config",
     entity: "product",
     description: "商品预处理策略：价格、文案、库存和图片处理",
@@ -192,7 +197,7 @@ const DEFAULT_SCHEMA_RECORDS = [
     // (schemaName, schemaVersion) 精确匹配这条记录来实现"省略参数就填默认策略"的，
     // 版本对不上等同于"没有记录"，运行会静默回落到 Python 的内置策略 —— 正是
     // applySchemaRecordDefaults 注释里要避免的那件事。
-    schemaVersion: 3,
+    schemaVersion: 4,
     file: ".claude/skills/product-preprocess/product-preprocess-config.example.json",
   },
 ];

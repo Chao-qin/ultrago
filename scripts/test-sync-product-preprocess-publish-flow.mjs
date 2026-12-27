@@ -40,7 +40,7 @@ test('sync selects profile and routes through preview + review before publish', 
   assert.deepEqual(preview.config, { bookId: books.preview.id, mode: 'auto', constants: { mode: 'draft' }, resumePolicy: 'verify-before-retry' });
   const review = graph.nodes.find((node) => node.id === 'review-confirm');
   assert.equal(review.type, 'review');
-  assert.deepEqual(review.config.documentSchemaRef, { name: 'canonical-product', version: 10 });
+  assert.deepEqual(review.config.documentSchemaRef, { name: 'canonical-product', version: 11 });
   assert.equal(review.config.validatorNodeId, 'script-revalidate');
   for (const path of ['/category', '/images', '/qualityReport', '/source', '/qualifications', '/preprocessConfig', '/brand', '/listing', '/shipping', '/afterSale', '/pricing', '/specs', '/schemaVersion']) {
     assert.ok(review.config.immutablePaths.includes(path), `immutablePaths 缺少 ${path}`);
