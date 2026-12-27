@@ -131,10 +131,21 @@ const target: BrowserTarget = { kind: "chrome", instanceId: "chrome-a" };
 function makeDispatcher(focus: SystemFocusController, opts: {
   result?: unknown;
   fail?: Error;
+  failSwitch?: boolean;
   log?: string[];
+  listing?: unknown;
 } = {}) {
   const ws = {
     async callBrowser(method: RpcMethod, params: Record<string, unknown>) {
+      if (method === RpcMethod.ListWindows) {
+        opts.log?.push("list");
+        return opts.listing ?? { windows: [], focusedWindowId: null };
+      }
+      if (method === RpcMethod.SwitchTab) {
+        opts.log?.push(`switch:${String(params.tabId)}`);
+        if (opts.failSwitch) throw new Error("switch failed");
+        return { tabId: params.tabId, windowId: 10 };
+      }
       opts.log?.push("call");
       if (opts.fail) throw opts.fail;
       return opts.result ?? { windowId: 1, tabId: 2, url: String(params.url ?? "") };
@@ -161,7 +172,52 @@ test("BrowserDispatcher：NewWindow 前后恢复 OS 前台，保留原结果，�
   const d = makeDispatcher(focus, { log, result: { windowId: 7, tabId: 8, url: "https://x" } });
   const result = await d.dispatch(target, RpcMethod.NewWindow, { url: "https://x", restoreSystemFocus: true });
   assert.deepEqual(result, { windowId: 7, tabId: 8, url: "https://x" });
-  assert.deepEqual(log, ["capture", "call", "restore:99"]);
+  assert.deepEqual(log, ["capture", "list", "call", "restore:99"]);
+});
+
+test("BrowserDispatcher：原本在 Chrome 里时恢复原来的 Chrome 窗口，而不是新任务窗口", async () => {
+  const log: string[] = [];
+  const focus: SystemFocusController = {
+    async capture() {
+      log.push("capture");
+      return { platform: "darwin", id: "99" };
+    },
+    async restore() {
+      log.push("restore");
+      return true;
+    },
+  };
+  const d = makeDispatcher(focus, {
+    log,
+    listing: {
+      windows: [
+        { windowId: 10, activeTabId: 101, tabs: [] },
+        { windowId: 11, activeTabId: 111, tabs: [] },
+      ],
+      focusedWindowId: 10,
+    },
+    result: { windowId: 12, tabId: 121, url: "https://x" },
+  });
+  assert.deepEqual(
+    await d.dispatch(target, RpcMethod.NewWindow, { url: "https://x", restoreFocus: true }),
+    { windowId: 12, tabId: 121, url: "https://x" },
+  );
+  assert.deepEqual(log, ["capture", "list", "call", "switch:101", "restore"]);
+
+  // 切回原窗口失败也不能改写 NewWindow 的结果
+  const fallbackLog: string[] = [];
+  const fallbackFocus: SystemFocusController = {
+    async capture() { fallbackLog.push("capture"); return { platform: "darwin", id: "99" }; },
+    async restore() { fallbackLog.push("restore"); return true; },
+  };
+  const fallback = makeDispatcher(fallbackFocus, { log: fallbackLog, listing: {
+    windows: [{ windowId: 10, activeTabId: 101, tabs: [] }], focusedWindowId: 10,
+  }, failSwitch: true, result: { windowId: 12, tabId: 121, url: "https://x" } });
+  assert.deepEqual(
+    await fallback.dispatch(target, RpcMethod.NewWindow, { url: "https://x", restoreSystemFocus: true }),
+    { windowId: 12, tabId: 121, url: "https://x" },
+  );
+  assert.deepEqual(fallbackLog, ["capture", "list", "call", "switch:101", "restore"]);
 });
 
 test("BrowserDispatcher：原生恢复异常或浏览器失败都不得吞掉/改写流程结果", async () => {
@@ -192,7 +248,7 @@ test("BrowserDispatcher：原生恢复异常或浏览器失败都不得吞掉/�
     },
   }, { fail: boom, log });
   await assert.rejects(() => traced.dispatch(target, RpcMethod.NewWindow, { url: "https://x", restoreFocus: true }), (e) => e === boom);
-  assert.deepEqual(log, ["capture", "call", "restore"]);
+  assert.deepEqual(log, ["capture", "list", "call", "restore"]);
 });
 
 test("BrowserDispatcher：focused:true/restoreSystemFocus:false 不碰系统前台，非 NewWindow 不触发", async () => {

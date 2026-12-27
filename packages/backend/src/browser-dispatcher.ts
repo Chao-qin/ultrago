@@ -73,10 +73,34 @@ export class BrowserDispatcher {
     // OS focus restoration is best-effort and must never alter the browser
     // result or error: capture/restore failures degrade to a no-op.
     const foreground = await this.systemFocus.capture().catch(() => null);
+    // When the user was already in this browser, restoring only the OS app
+    // (Chrome) cannot tell the browser which of its windows to raise: the
+    // newly-created task window would stay in front. Snapshot the focused
+    // window's active tab and bring it back after window creation too.
+    const previousTabId = await this.focusedChromeTabId(target);
     try {
       return await this.ws.callBrowser<T>(method, params, target);
     } finally {
+      if (previousTabId != null) {
+        await this.ws.callBrowser(RpcMethod.SwitchTab, { tabId: previousTabId, focusWindow: true }, target).catch(() => undefined);
+      }
       await this.systemFocus.restore(foreground).catch(() => false);
+    }
+  }
+
+  /** Active tab of the browser window that had OS focus before NewWindow.
+   * Null when no browser window was focused (the user was in another app) or
+   * the read is unavailable — both are safe no-ops for the caller. */
+  private async focusedChromeTabId(target: BrowserTarget): Promise<number | null> {
+    try {
+      const listed = await this.ws.callBrowser<{
+        windows?: Array<{ windowId: number; activeTabId?: number | null }>;
+        focusedWindowId?: number | null;
+      }>(RpcMethod.ListWindows, {}, target);
+      if (listed.focusedWindowId == null) return null;
+      return listed.windows?.find((w) => w.windowId === listed.focusedWindowId)?.activeTabId ?? null;
+    } catch {
+      return null;
     }
   }
 
