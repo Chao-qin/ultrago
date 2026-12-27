@@ -52,7 +52,7 @@ Console 的 flow 只继承 PATH/HOME 等系统变量，不继承 `.env`，所以
 不保存草稿也不发布，完成后关闭窗口），再由 `review_pipeline.py build` 把 canonical 与检查结果整理成审阅文档，
 流程暂停在 `review` 节点等待人工确认/修改/取消。编辑后的 canonical 经 `review_pipeline.py revalidate`
 按 `decision` 重新校验、重算 `publication` 并唯一决定 `mode` 后才重跑 `doudian-publish-canonical`；取消则直接输出 `cancelled` 业务结果。
-审阅节点禁止修改 `/category`、`/images`、`/qualityReport`、`/source`、`/qualifications`、`/preprocessConfig`、`/brand`、`/listing`、`/shipping`、`/afterSale`、`/pricing`、`/specs`、`/schemaVersion`（可改标题、SKU 价格/库存和类目属性；改类目须重跑预处理/类目解析）。重校验按类目属性表校验 `doudianPropertyId` / 枚举值/自由文本并校验 SKU 规格组合；编辑后重算标题极限词/联系方式/品牌词/长度与毛利风险（与预处理共用 `risk_checks.py`），仅修改引入的新风险阻断发布。选择发布但不满足 `canPublish` 时自动降级草稿并写明原因，`canDraft=false` 拒绝。
+审阅节点禁止修改 `/category`、`/images`、`/qualityReport`、`/source`、`/qualifications`、`/preprocessConfig`、`/brand`、`/listing`、`/shipping`、`/afterSale`、`/pricing`、`/specs`、`/schemaVersion`（可改标题、SKU 价格/库存和类目属性；改类目须重跑预处理/类目解析）。重校验按类目属性表校验 `doudianPropertyId` / 枚举值/自由文本并校验 SKU 规格组合；编辑后重算标题极限词/联系方式/品牌词/长度与毛利风险（与预处理共用 `risk_checks.py`），仅修改引入的新风险阻断发布。图片只要 `checked=true` 或 `qualityReport.risks` 有对应 `/images/{role}/{index}` 风险记录即视为已检测（检测命中风险会保留 `checked=false`，仍允许存草稿）；未检测且无风险记录的图片才拒绝。选择发布但不满足 `canPublish` 时自动降级草稿并写明原因，`canDraft=false` 拒绝。
 发布 book 将「解析兼容发布落点（显式透传；仅直接 auto 调用做兼容解析）」「填写检查（平台检查 + 页面错误退草稿）」「提交」拆成独立步骤；预检 flow 固定传 `mode=draft`，预检 book 不接受 auto、不计算发布条件。
 组合流入参 `reviewMode` 只控制审阅策略（默认 `always`）：`always` 每次预检并暂停；`onIssues` 预检但仅 `issues` 非空时暂停、无 issues 自动按 `publication.canPublish` 继续；`off` 跳过预检与审阅（不产生上传副作用）直接按 `publication.canPublish` 选发布/草稿。组合流不暴露 `mode`，最终落点仍有唯一决策源，避免与 `reviewMode` 冲突。
 预检会向抖店素材库上传图片/视频但不会保存或发布，取消不回滚素材（审阅卡显式提示）；表单回读为 DOM 尽力而为并带 `complete`/`truncated`/`limitations`。

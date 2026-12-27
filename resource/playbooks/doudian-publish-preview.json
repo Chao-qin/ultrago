@@ -261,7 +261,7 @@
                 "  const vis = bcpDom.visible;",
                 "  return [...document.querySelectorAll('span,a,button,div')]",
                 "    .filter(e => e.children.length === 0 && vis(e))",
-                "    .some(e => /^(手动选择类目|更多推荐|修改)$/.test((e.textContent || '').trim()));",
+                "    .some(e => /^(手动选择类目|修改)$/.test((e.textContent || '').trim()));",
                 "})()"
               ]
             }
@@ -666,8 +666,10 @@
             "    [...document.querySelectorAll('input')].find(i =>",
             "      /类目关键词|商品名/.test(i.placeholder || '')",
             "    );",
+            "  /* 入口搜索范围必须覆盖 gate 认的同一批标签（含 div）：抖店不同状态下入口可能是",
+            "     span / button / 裸 div。只看 span,a,button 会在 gate 已放行后空转 90 秒。 */",
             "  const entry = () => {",
-            "    const leaf = [...document.querySelectorAll('span,a,button')].filter(",
+            "    const leaf = [...document.querySelectorAll('span,a,button,div')].filter(",
             "      e => e.children.length === 0 && vis(e)",
             "    );",
             "    return (",
@@ -677,7 +679,8 @@
             "  };",
             "  let opened = 0,",
             "    torn = 0;",
-            "  while (Date.now() < DL) {",
+            "  const deadline = Math.min(DL, Date.now() + 25000);",
+            "  while (Date.now() < deadline) {",
             "    if (box()) {",
             "      /* 已经开着：再盯一拍，确认不是正要被重渲染掉的那一个 */ await sleep(1200);",
             "      if (box()) return { ok: true, opened, torn, note: opened ? '打开并稳住' : '进来时就开着' };",
@@ -693,7 +696,14 @@
             "    opened++;",
             "    await sleep(900);",
             "  }",
-            "  return { ok: false, reason: '弹窗打不开或每次都被抖店的自动类目匹配掀掉', opened, torn };",
+            "  return {",
+            "    ok: false,",
+            "    reason: '弹窗打不开或每次都被抖店的自动类目匹配掀掉',",
+            "    opened,",
+            "    torn,",
+            "    href: location.href,",
+            "    body: (document.body.innerText || '').slice(0, 600),",
+            "  };",
             "})()"
           ]
         }
