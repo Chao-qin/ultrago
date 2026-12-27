@@ -8,6 +8,7 @@ import { validateRecordData } from '../packages/shared/dist/schema-records.js';
 import { resolveEmbeddedSchemaRefs } from '../packages/shared/dist/schema-ref-resolution.js';
 import { syncProductPreprocessPublishGraph } from './sync-product-preprocess-publish-flow.mjs';
 import { PRODUCT_PREPROCESS_OUTPUT_SCHEMA } from './sync-product-preprocess-flow.mjs';
+import { REVIEW_FLOW_NAME, buildProductReviewGraph } from './publish-review-flow-topology.mjs';
 
 const FLOW_NAME = '商品预处理与发布';
 const DEFAULT_CONSOLE_URL = process.env.CONSOLE_URL || 'http://127.0.0.1:8790';
@@ -189,6 +190,77 @@ async function requestJson(baseUrl, path, fetchImpl) {
   }
 }
 
+/** Compare the saved review subflow against the repo-owned source graph.
+ *  The parent contract only references it by id; checking the graph here is
+ *  what catches a deleted/disabled/drifted child that would make the parent
+ *  fail on trigger or enforce stale review rules. */
+export function checkReviewFlowContract(flow) {
+  const differences = [];
+  const add = (nodeId, path, message) => differences.push({ nodeId, path, message });
+  if (!isObject(flow)) {
+    add('review-subflow', '/config/flowId', '审阅补填子流程不存在或已删除');
+    return differences;
+  }
+  if (flow.name !== REVIEW_FLOW_NAME) {
+    add('review-subflow', '/name', `审阅补填子流程名称应为「${REVIEW_FLOW_NAME}」`);
+  }
+  if (flow.enabled === false) {
+    add('review-subflow', '/enabled', '审阅补填子流程已停用');
+  }
+  if (typeof flow.graphJson !== 'string') {
+    add('review-subflow', '/graphJson', '审阅补填子流程缺少图快照');
+    return differences;
+  }
+  let actual;
+  try {
+    actual = JSON.parse(flow.graphJson);
+  } catch {
+    add('review-subflow', '/graphJson', '审阅补填子流程图不是合法 JSON');
+    return differences;
+  }
+  if (!isObject(actual) || !Array.isArray(actual.nodes) || !Array.isArray(actual.edges)) {
+    add('review-subflow', '/graphJson', '审阅补填子流程图不是有效的 nodes/edges 对象');
+    return differences;
+  }
+  const expected = buildProductReviewGraph();
+  for (const expectedNode of expected.nodes) {
+    const actualNode = actual.nodes.find((candidate) => candidate?.id === expectedNode.id);
+    if (!actualNode) {
+      add(expectedNode.id, '/nodes', '子流程缺少源契约节点');
+      continue;
+    }
+    compareContract(expectedNode.type, actualNode.type, expectedNode.id, '/type', differences);
+    compareContract(expectedNode.config, actualNode.config, expectedNode.id, '/config', differences);
+    // A flowOutput's display label is its public output key; renaming it would
+    // break the parent's handle without touching config.
+    if (expectedNode.type === 'flowOutput' && actualNode.label !== expectedNode.label) {
+      add(expectedNode.id, '/label', `子流程出参名应为「${expectedNode.label}」`);
+    }
+  }
+  const expectedEdgeIds = new Set(expected.edges.map((edge) => edge.id));
+  const expectedNodeIds = new Set(expected.nodes.map((node) => node.id));
+  for (const expectedEdge of expected.edges) {
+    const actualEdge = actual.edges.find((candidate) => candidate?.id === expectedEdge.id);
+    if (!actualEdge) {
+      add(expectedEdge.target, `/edges/${pointerPart(expectedEdge.id)}`, '子流程缺少源契约连线');
+      continue;
+    }
+    compareContract(expectedEdge, actualEdge, expectedEdge.target, `/edges/${pointerPart(expectedEdge.id)}`, differences);
+  }
+  const edgeCounts = new Map();
+  for (const edge of actual.edges) {
+    if (!isObject(edge)) continue;
+    if (typeof edge.id === 'string') edgeCounts.set(edge.id, (edgeCounts.get(edge.id) ?? 0) + 1);
+    if (expectedNodeIds.has(edge.target) && !expectedEdgeIds.has(edge.id)) {
+      add(edge.target, `/edges/${pointerPart(edge.id ?? '')}`, '子流程存在源契约未声明的入边');
+    }
+  }
+  for (const [edgeId, count] of edgeCounts) {
+    if (count > 1) add('review-subflow', `/edges/${pointerPart(edgeId)}`, `子流程边 ID 重复 ${count} 次`);
+  }
+  return differences;
+}
+
 export async function checkSavedProductFlowContract({
   baseUrl = DEFAULT_CONSOLE_URL,
   flowId,
@@ -227,7 +299,36 @@ export async function checkSavedProductFlowContract({
   } catch {
     return { ok: false, differences: [{ nodeId: 'flow', path: '/graphJson', message: 'Flow 图不是合法 JSON' }] };
   }
-  return checkProductFlowContract({ graph, output });
+  const parentResult = checkProductFlowContract({ graph, output });
+  if (!isObject(graph) || !Array.isArray(graph.nodes)) return parentResult;
+  const reviewNode = graph.nodes.find((node) => node?.id === 'review-subflow');
+  // A parent graph without the managed review node already failed the parent
+  // contract; there is no child id to follow.
+  if (!reviewNode) return parentResult;
+  const reviewFlowId = isObject(reviewNode.config) ? reviewNode.config.flowId : undefined;
+  if (typeof reviewFlowId !== 'string' || !reviewFlowId.trim()) {
+    return {
+      ok: false,
+      differences: [
+        ...parentResult.differences,
+        { nodeId: 'review-subflow', path: '/config/flowId', message: '审阅补填子流程节点没有绑定流程' },
+      ],
+    };
+  }
+  let reviewFlow;
+  let childDifferences = [];
+  try {
+    reviewFlow = await requestJson(baseUrl, `/api/flows/${encodeURIComponent(reviewFlowId)}`, fetchImpl);
+  } catch (error) {
+    if (error instanceof Error && /failed \(404\)/.test(error.message)) {
+      childDifferences = [{ nodeId: 'review-subflow', path: '/config/flowId', message: '审阅补填子流程不存在或已删除' }];
+    } else {
+      throw error;
+    }
+  }
+  if (reviewFlow !== undefined) childDifferences = checkReviewFlowContract(reviewFlow);
+  const differences = [...parentResult.differences, ...childDifferences];
+  return { ok: differences.length === 0, differences };
 }
 
 export function parseContractCheckArgs(argv) {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { syncProductPreprocessPublishGraph } from './sync-product-preprocess-publish-flow.mjs';
+import { syncProductPreprocessPublishFlow, syncProductPreprocessPublishGraph } from './sync-product-preprocess-publish-flow.mjs';
 import { buildProductReviewGraph } from './publish-review-flow-topology.mjs';
 import { PRODUCT_PREPROCESS_OUTPUT_SCHEMA } from './sync-product-preprocess-flow.mjs';
 
@@ -110,4 +110,34 @@ test('managed nodes are laid out in columns without collisions while custom node
         `${previous.id} and ${current.id} collide in column x=${current.position.x}`);
     }
   }
+});
+
+test('sync refuses an ambiguous parent flow before touching the review subflow', async () => {
+  const original = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, init) => {
+    const path = new URL(String(url)).pathname;
+    calls.push(`${init?.method ?? 'GET'} ${path}`);
+    if (path === '/api/flows') {
+      return Response.json([
+        { id: 'p1', name: '商品预处理与发布', graphJson: '{"nodes":[],"edges":[]}' },
+        { id: 'p2', name: '商品预处理与发布', graphJson: '{"nodes":[],"edges":[]}' },
+      ]);
+    }
+    if (path === '/api/books') {
+      return Response.json([
+        { id: 'b1', name: '1688-offer-snatch' },
+        { id: 'b2', name: 'doudian-resolve-category' },
+        { id: 'b3', name: 'doudian-publish-canonical' },
+        { id: 'b4', name: 'doudian-publish-preview' },
+      ]);
+    }
+    return Response.json({ message: 'unexpected write' }, { status: 500 });
+  };
+  try {
+    await assert.rejects(() => syncProductPreprocessPublishFlow({ baseUrl: 'http://console.test' }), /找到 2 个/);
+  } finally {
+    globalThis.fetch = original;
+  }
+  assert.deepEqual(calls.sort(), ['GET /api/books', 'GET /api/flows']);
 });

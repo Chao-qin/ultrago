@@ -51,10 +51,10 @@ export async function syncProductPreprocessPublishFlow({ baseUrl = DEFAULT_CONSO
   if (!capture || !resolveCategory || !publish || !preview) {
     throw new Error(`未索引采集、类目解析、发布或预检 book（${CAPTURE_BOOK_NAME} / ${RESOLVE_CATEGORY_BOOK_NAME} / ${PUBLISH_BOOK_NAME} / ${PUBLISH_PREVIEW_BOOK_NAME}），请先重新扫描 books`);
   }
-  const syncedReviewFlow = await syncProductReviewFlow({ baseUrl, dryRun });
-  const reviewFlow = { id: syncedReviewFlow.id ?? '__review-flow-pending__' };
   const matches = flows.filter((flow) => flow.name === FLOW_NAME);
   if (matches.length > 1) throw new Error(`找到 ${matches.length} 个「${FLOW_NAME}」flow，不确定该同步哪一个，请先清理`);
+  const syncedReviewFlow = await syncProductReviewFlow({ baseUrl, dryRun });
+  const reviewFlow = { id: syncedReviewFlow.id ?? '__review-flow-pending__' };
   let flow = matches[0];
   let created = false;
   if (!flow) {
