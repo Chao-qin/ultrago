@@ -11,7 +11,9 @@ sys.path.insert(0, str(ROOT))
 from review_pipeline import (  # noqa: E402
     build_review,
     cancel_outcome,
+    gate_review,
     parse_doudian_check_error,
+    prepare_review_policy,
     revalidate_canonical,
 )
 
@@ -79,6 +81,59 @@ class ReviewBuildTests(unittest.TestCase):
         parsed = parse_doudian_check_error("随便一段没有分隔符的话")
         self.assertEqual(parsed["severity"], "warning")
         self.assertEqual(parsed["message"], "随便一段没有分隔符的话")
+
+
+class ReviewModePolicyTests(unittest.TestCase):
+    def test_prepare_policy_normalizes_mode_and_auto_decision(self):
+        doc = canonical()
+        for can_publish, decision in ((True, "publish"), (False, "draft")):
+            result = prepare_review_policy({
+                "reviewMode": "off",
+                "canonical": doc,
+                "publication": {"canPublish": can_publish, "canDraft": True, "missingRequired": []},
+                "outcome": {"status": "ready", "reason": "ok", "missingRequired": []},
+            })
+            self.assertEqual(result["reviewMode"], "off")
+            self.assertEqual(result["decision"], decision)
+            self.assertEqual(result["document"], doc)
+            self.assertEqual(result["outcome"]["status"], "ready")
+        defaulted = prepare_review_policy({
+            "canonical": doc,
+            "publication": {"canPublish": True, "canDraft": True, "missingRequired": []},
+            "outcome": {"status": "ready", "reason": "ok", "missingRequired": []},
+        })
+        self.assertEqual(defaulted["reviewMode"], "always")
+
+    def test_prepare_policy_rejects_unknown_mode_and_malformed_input(self):
+        doc = canonical()
+        with self.assertRaises(ValueError):
+            prepare_review_policy({"reviewMode": "sometimes", "canonical": doc, "publication": {}, "outcome": {}})
+        with self.assertRaises(ValueError):
+            prepare_review_policy({"reviewMode": "always", "canonical": [], "publication": {}, "outcome": {}})
+        with self.assertRaises(ValueError):
+            prepare_review_policy({"reviewMode": "always", "canonical": doc, "publication": None, "outcome": {}})
+        with self.assertRaises(ValueError):
+            prepare_review_policy({"reviewMode": "always", "canonical": doc, "publication": {}, "outcome": []})
+
+    def test_gate_policy_pauses_per_mode_and_issue_presence(self):
+        envelope = {"document": canonical(), "issues": [{"severity": "warning", "message": "缺项"}]}
+        publication = {"canPublish": True, "canDraft": True, "missingRequired": []}
+        self.assertTrue(gate_review({"envelope": envelope, "reviewMode": "always", "publication": publication})["pause"])
+        self.assertTrue(gate_review({"envelope": envelope, "reviewMode": "onIssues", "publication": publication})["pause"])
+        empty = {**envelope, "issues": []}
+        self.assertTrue(gate_review({"envelope": empty, "reviewMode": "always", "publication": publication})["pause"])
+        passed = gate_review({"envelope": empty, "reviewMode": "onIssues", "publication": publication})
+        self.assertFalse(passed["pause"])
+        self.assertEqual(passed["decision"], "publish")
+        self.assertEqual(passed["document"], empty["document"])
+        self.assertFalse(gate_review({"envelope": envelope, "reviewMode": "off", "publication": publication})["pause"])
+        fallback = gate_review({
+            "envelope": {**envelope, "meta": {"publication": {"canPublish": False, "canDraft": True, "missingRequired": []}}},
+            "reviewMode": "off",
+        })
+        self.assertEqual(fallback["decision"], "draft")
+        with self.assertRaises(ValueError):
+            gate_review({"envelope": [], "reviewMode": "always"})
 
 
 class RevalidateTests(unittest.TestCase):

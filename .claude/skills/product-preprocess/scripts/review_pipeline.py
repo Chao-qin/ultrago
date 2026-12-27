@@ -5,6 +5,8 @@ Three small entry points, all pure JSON in / JSON out, used by the product
 publish flow around a `review` gate:
 
   build    canonical + publication + preview-check output -> review envelope
+  prepare  reviewMode + canonical + publication -> normalized policy + auto decision
+  gate     review envelope + reviewMode + publication -> pause flag + auto decision
   revalidate  edited canonical -> validated canonical + recomputed publication
   cancel   review decision/note -> cancelled business outcome
 
@@ -422,6 +424,64 @@ def revalidate_canonical(canonical, *, decision="publish", schema=None, props_by
     }
 
 
+REVIEW_MODES = ("always", "onIssues", "off")
+
+
+def prepare_review_policy(request):
+    """Normalize the flow's review mode and compute the auto landing decision.
+
+    `off` skips preview + review entirely, so the flow needs a landing decision
+    before any browser work. This is the single place that maps publication
+    eligibility to that automatic decision.
+    """
+    review_mode = request.get("reviewMode") or "always"
+    if review_mode not in REVIEW_MODES:
+        raise ValueError(f"reviewMode 必须是以下之一：{', '.join(REVIEW_MODES)}")
+    canonical = request.get("canonical")
+    publication = request.get("publication")
+    outcome = request.get("outcome")
+    if not isinstance(canonical, dict):
+        raise ValueError("canonical 必须是 JSON object")
+    if not isinstance(publication, dict):
+        raise ValueError("publication 必须是 JSON object")
+    if not isinstance(outcome, dict):
+        raise ValueError("outcome 必须是 JSON object")
+    decision = "publish" if publication.get("canPublish") is True else "draft"
+    return {
+        "reviewMode": review_mode,
+        "document": copy.deepcopy(canonical),
+        "publication": copy.deepcopy(publication),
+        "outcome": copy.deepcopy(outcome),
+        "decision": decision,
+    }
+
+
+def gate_review(request):
+    """Decide whether a built review envelope must pause for a human.
+
+    `always` always pauses; `onIssues` pauses when the envelope has any issues
+    (error, warning or pending); `off` never pauses. The auto decision is only
+    consumed when the flow routes past the review node.
+    """
+    envelope = request.get("envelope")
+    if not isinstance(envelope, dict):
+        raise ValueError("envelope 必须是 JSON object")
+    review_mode = request.get("reviewMode") or "always"
+    if review_mode not in REVIEW_MODES:
+        raise ValueError(f"reviewMode 必须是以下之一：{', '.join(REVIEW_MODES)}")
+    publication = request.get("publication") or (envelope.get("meta") or {}).get("publication") or {}
+    decision = "publish" if isinstance(publication, dict) and publication.get("canPublish") is True else "draft"
+    issues = envelope.get("issues")
+    issue_count = len(issues) if isinstance(issues, list) else 0
+    pause = review_mode == "always" or (review_mode == "onIssues" and issue_count > 0)
+    return {
+        **envelope,
+        "reviewMode": review_mode,
+        "pause": pause,
+        "decision": decision,
+    }
+
+
 def cancel_outcome(note=None):
     reason = "人工审阅取消发布"
     if isinstance(note, str) and note.strip():
@@ -444,7 +504,11 @@ def _dispatch(action, request):
         return revalidate_canonical(document, decision=request.get("decision", "publish"))
     if action == "cancel":
         return cancel_outcome(request.get("note"))
-    raise ValueError(f"未知动作: {action!r}（支持 build / revalidate / cancel）")
+    if action == "prepare":
+        return prepare_review_policy(request)
+    if action == "gate":
+        return gate_review(request)
+    raise ValueError(f"未知动作: {action!r}（支持 build / prepare / gate / revalidate / cancel）")
 
 
 def main():

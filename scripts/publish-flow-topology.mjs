@@ -11,6 +11,10 @@ import {
   REVIEW_BUILD_INPUT_SCHEMA,
   REVIEW_CANCEL_INPUT_SCHEMA,
   REVIEW_DOCUMENT_SCHEMA,
+  REVIEW_GATE_INPUT_SCHEMA,
+  REVIEW_GATE_OUTPUT_SCHEMA,
+  REVIEW_POLICY_INPUT_SCHEMA,
+  REVIEW_POLICY_OUTPUT_SCHEMA,
   REVIEW_REVALIDATE_INPUT_SCHEMA,
   REVIEW_REVALIDATE_OUTPUT_SCHEMA,
 } from './publish-flow-schemas.mjs';
@@ -36,8 +40,14 @@ export function applyTopology(graph, { capture, publish, preview, resolveCategor
   const mergeCategory = ensureNode(graph, 'merge-category', 'merge', { x: 1350, y: 0 });
   const preprocess = ensureNode(graph, 'script-preprocess', 'script', { x: 1600, y: 0 });
   const branch = ensureNode(graph, 'branch-ready', 'branch', { x: 1900, y: 0 });
+  const reviewPolicy = ensureNode(graph, 'script-review-policy', 'script', { x: 1750, y: -150 });
+  const reviewModeBranch = ensureNode(graph, 'branch-review-mode', 'branch', { x: 2100, y: 100 });
   const previewNode = ensureNode(graph, 'book-preview', 'book', { x: 2200, y: -200 });
   const buildReview = ensureNode(graph, 'script-build-review', 'script', { x: 2500, y: -200 });
+  const reviewGate = ensureNode(graph, 'script-review-gate', 'script', { x: 2800, y: -350 });
+  const reviewPauseBranch = ensureNode(graph, 'branch-review-pause', 'branch', { x: 2950, y: -350 });
+  const mergeAutoDecision = ensureNode(graph, 'merge-auto-decision', 'merge', { x: 3400, y: 250 });
+  const mergeReviewDecision = ensureNode(graph, 'merge-review-decision', 'merge', { x: 3600, y: 100 });
   const reviewNode = ensureNode(graph, 'review-confirm', 'review', { x: 2800, y: -200 });
   const decisionBranch = ensureNode(graph, 'branch-review-decision', 'branch', { x: 3100, y: -200 });
   const cancelOutcome = ensureNode(graph, 'script-cancel-outcome', 'script', { x: 3400, y: 120 });
@@ -55,6 +65,7 @@ export function applyTopology(graph, { capture, publish, preview, resolveCategor
       { name: 'category', portId: 'p-category', required: false, schema: { ...clone(PRODUCT_INPUT_SCHEMA.properties.category), 'x-bcp-hidden': true } },
       { name: 'preprocessConfig', portId: 'p-preprocess-config', required: false, description: '商品预处理策略配置：从 product-preprocess-config SchemaRecord 选择；省略时使用默认策略。', schemaRef: { name: 'product-preprocess-config', version: 3 } },
       { name: 'model', portId: 'p-model', required: false, description: '可选：本次运行使用的网关模型 id（网关 /v1/models 里的，例如 gpt-5.6-terra）。留空则由脚本按网关模型表自动选择。', schema: { type: 'string', 'x-bcp-options-source': 'llm-models' } },
+      { name: 'reviewMode', portId: 'p-review-mode', required: false, default: 'always', description: '审阅策略：always 每次预检并暂停（默认）；onIssues 预检但仅有 issues 时暂停，无 issues 自动继续；off 跳过预检和审阅，按 publication.canPublish 自动决定发布或草稿。', schema: { type: 'string', enum: ['always', 'onIssues', 'off'], default: 'always' } },
     ],
   };
   captureNode.label = '1688 商品采集';
@@ -93,6 +104,18 @@ export function applyTopology(graph, { capture, publish, preview, resolveCategor
     cases: [{ id: 'draftable', label: '具备填表条件', left: '$.publication.canDraft', op: 'isTrue' }],
     otherwise: true,
   };
+  reviewPolicy.label = '解析审阅策略与自动落点';
+  reviewPolicy.config = {
+    command: ['python3', '.claude/skills/product-preprocess/scripts/review_pipeline.py', 'prepare'],
+    timeoutMs: 60_000,
+    inputSchema: clone(REVIEW_POLICY_INPUT_SCHEMA),
+    outputSchema: clone(REVIEW_POLICY_OUTPUT_SCHEMA),
+  };
+  reviewModeBranch.label = '审阅策略是否跳过审阅';
+  reviewModeBranch.config = {
+    cases: [{ id: 'off', label: '跳过预检与审阅', left: '$.reviewMode', op: 'eq', right: 'off' }],
+    otherwise: true,
+  };
   previewNode.label = '抖店填表预检（不保存）';
   // Preview never submits: explicit draft avoids any publish-eligibility mode calculation in preview.
   previewNode.config = { bookId: preview.id, mode: 'auto', constants: { mode: 'draft' }, resumePolicy: 'verify-before-retry' };
@@ -102,6 +125,18 @@ export function applyTopology(graph, { capture, publish, preview, resolveCategor
     timeoutMs: 120_000,
     inputSchema: clone(REVIEW_BUILD_INPUT_SCHEMA),
     outputSchema: clone(REVIEW_DOCUMENT_SCHEMA),
+  };
+  reviewGate.label = '判定是否需要人工审阅';
+  reviewGate.config = {
+    command: ['python3', '.claude/skills/product-preprocess/scripts/review_pipeline.py', 'gate'],
+    timeoutMs: 60_000,
+    inputSchema: clone(REVIEW_GATE_INPUT_SCHEMA),
+    outputSchema: clone(REVIEW_GATE_OUTPUT_SCHEMA),
+  };
+  reviewPauseBranch.label = '是否需要人工审阅';
+  reviewPauseBranch.config = {
+    cases: [{ id: 'review', label: '暂停人工审阅', left: '$.pause', op: 'isTrue' }],
+    otherwise: true,
   };
   reviewNode.label = '人工审阅确认';
   reviewNode.config = {
@@ -143,6 +178,10 @@ export function applyTopology(graph, { capture, publish, preview, resolveCategor
     inputSchema: clone(REVIEW_REVALIDATE_INPUT_SCHEMA),
     outputSchema: clone(REVIEW_REVALIDATE_OUTPUT_SCHEMA),
   };
+  mergeAutoDecision.label = '自动落点来源';
+  mergeAutoDecision.config = { inputs: [{ id: 'off', label: '跳过审阅' }, { id: 'autoPass', label: '无问题自动继续' }] };
+  mergeReviewDecision.label = '采用审阅决定';
+  mergeReviewDecision.config = { inputs: [{ id: 'reviewed', label: '人工审阅' }, { id: 'auto', label: '自动落点' }] };
   publishNode.label = '抖店发布或存草稿';
   publishNode.config = { bookId: publish.id, mode: 'auto', resumePolicy: 'verify-before-retry' };
   merge.label = '业务结果';
@@ -152,13 +191,15 @@ export function applyTopology(graph, { capture, publish, preview, resolveCategor
 
   const managedTargets = new Set([
     captureNode.id, resolveNode.id, categoryBranch.id, resolvedTransform.id, mergeCategory.id,
-    preprocess.id, branch.id, previewNode.id, buildReview.id, reviewNode.id, decisionBranch.id,
-    cancelOutcome.id, revalidate.id, publishNode.id, merge.id, output.id,
+    preprocess.id, branch.id, reviewPolicy.id, reviewModeBranch.id, previewNode.id, buildReview.id,
+    reviewGate.id, reviewPauseBranch.id, reviewNode.id, decisionBranch.id, mergeAutoDecision.id,
+    mergeReviewDecision.id, cancelOutcome.id, revalidate.id, publishNode.id, merge.id, output.id,
   ]);
   return {
     nodes: {
       input, captureNode, resolveNode, categoryBranch, resolvedTransform, mergeCategory,
-      preprocess, branch, previewNode, buildReview, reviewNode, decisionBranch,
+      preprocess, branch, reviewPolicy, reviewModeBranch, previewNode, buildReview, reviewGate,
+      reviewPauseBranch, reviewNode, decisionBranch, mergeAutoDecision, mergeReviewDecision,
       cancelOutcome, revalidate, publishNode, merge, output,
     },
     managedTargets,
@@ -168,7 +209,8 @@ export function applyTopology(graph, { capture, publish, preview, resolveCategor
 export function appendTopologyEdges(graph, nodes) {
   const {
     input, captureNode, resolveNode, categoryBranch, resolvedTransform, mergeCategory,
-    preprocess, branch, previewNode, buildReview, reviewNode, decisionBranch,
+    preprocess, branch, reviewPolicy, reviewModeBranch, previewNode, buildReview, reviewGate,
+    reviewPauseBranch, reviewNode, decisionBranch, mergeAutoDecision, mergeReviewDecision,
     cancelOutcome, revalidate, publishNode, merge, output,
   } = nodes;
   const wire = (id, source, sourceHandle, target, targetHandle, srcPath) => ({
@@ -187,20 +229,33 @@ export function appendTopologyEdges(graph, nodes) {
     wire('edge-category-resolved', categoryBranch, 'resolved', resolvedTransform, 'input'),
     wire('edge-resolved-to-merge', resolvedTransform, 'category', mergeCategory, 'resolved'),
     wire('edge-category-to-preprocess', mergeCategory, 'output', preprocess, 'category'),
-    wire('edge-preprocess-ready', preprocess, 'output', branch, 'input'),
-    wire('edge-preview-product', branch, 'draftable', previewNode, 'product', '$.canonical'),
-    wire('edge-preview-publication', branch, 'draftable', previewNode, 'publication', '$.publication'),
-    wire('edge-build-review-canonical', branch, 'draftable', buildReview, 'canonical', '$.canonical'),
-    wire('edge-build-review-publication', branch, 'draftable', buildReview, 'publication', '$.publication'),
+    wire('edge-review-mode-param', input, 'p-review-mode', reviewPolicy, 'reviewMode'),
+    wire('edge-policy-canonical', preprocess, 'output', reviewPolicy, 'canonical', '$.canonical'),
+    wire('edge-policy-publication', preprocess, 'output', reviewPolicy, 'publication', '$.publication'),
+    wire('edge-policy-outcome', preprocess, 'output', reviewPolicy, 'outcome', '$.outcome'),
+    wire('edge-policy-to-branch', reviewPolicy, 'output', branch, 'input'),
+    wire('edge-branch-draftable-mode', branch, 'draftable', reviewModeBranch, 'input'),
+    wire('edge-mode-off-auto', reviewModeBranch, 'off', mergeAutoDecision, 'off'),
+    wire('edge-mode-preview-product', reviewModeBranch, 'otherwise', previewNode, 'product', '$.document'),
+    wire('edge-mode-preview-publication', reviewModeBranch, 'otherwise', previewNode, 'publication', '$.publication'),
+    wire('edge-mode-build-review-canonical', reviewModeBranch, 'otherwise', buildReview, 'canonical', '$.document'),
+    wire('edge-mode-build-review-publication', reviewModeBranch, 'otherwise', buildReview, 'publication', '$.publication'),
+    wire('edge-mode-gate-review-mode', reviewModeBranch, 'otherwise', reviewGate, 'reviewMode', '$.reviewMode'),
+    wire('edge-mode-gate-publication', reviewModeBranch, 'otherwise', reviewGate, 'publication', '$.publication'),
     wire('edge-build-review-preview', previewNode, 'outputs', buildReview, 'preview'),
-    wire('edge-review-document', buildReview, 'output', reviewNode, 'input'),
+    wire('edge-gate-envelope', buildReview, 'output', reviewGate, 'envelope'),
+    wire('edge-gate-to-pause', reviewGate, 'output', reviewPauseBranch, 'input'),
+    wire('edge-pause-review', reviewPauseBranch, 'review', reviewNode, 'input'),
+    wire('edge-pause-auto', reviewPauseBranch, 'otherwise', mergeAutoDecision, 'autoPass'),
     wire('edge-review-result', reviewNode, 'result', decisionBranch, 'input'),
     wire('edge-cancel-note', decisionBranch, 'cancel', cancelOutcome, 'note', '$.note'),
+    wire('edge-review-proceed', decisionBranch, 'otherwise', mergeReviewDecision, 'reviewed'),
+    wire('edge-auto-to-review-decision', mergeAutoDecision, 'output', mergeReviewDecision, 'auto'),
+    wire('edge-review-decision-document', mergeReviewDecision, 'output', revalidate, 'document', '$.document'),
+    wire('edge-review-decision-decision', mergeReviewDecision, 'output', revalidate, 'decision', '$.decision'),
     wire('edge-revalidate-canonical', revalidate, 'output', publishNode, 'product', '$.canonical'),
     wire('edge-revalidate-publication', revalidate, 'output', publishNode, 'publication', '$.publication'),
     wire('edge-revalidate-mode', revalidate, 'output', publishNode, 'mode', '$.mode'),
-    wire('edge-review-proceed', decisionBranch, 'otherwise', revalidate, 'document', '$.document'),
-    wire('edge-review-proceed-decision', decisionBranch, 'otherwise', revalidate, 'decision', '$.decision'),
     wire('edge-cancelled', cancelOutcome, 'output', merge, 'cancelled'),
     wire('edge-completed', publishNode, 'outputs', merge, 'completed', '$.outcome'),
     wire('edge-stopped', branch, 'otherwise', merge, 'stopped', '$.outcome'),

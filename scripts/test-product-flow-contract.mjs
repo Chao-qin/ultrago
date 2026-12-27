@@ -59,7 +59,7 @@ test('extra incoming edges and duplicate edge ids fail the managed graph contrac
     targetHandle: 'product',
     kind: 'data',
   });
-  graph.edges.push({ ...graph.edges.find((edge) => edge.id === 'edge-preview-product') });
+  graph.edges.push({ ...graph.edges.find((edge) => edge.id === 'edge-mode-preview-product') });
 
   const result = checkProductFlowContract({ graph });
   assert.equal(result.ok, false);
@@ -69,7 +69,7 @@ test('extra incoming edges and duplicate edge ids fail the managed graph contrac
       && /未声明/.test(difference.message)));
   assert.ok(result.differences.some((difference) =>
     difference.nodeId === 'book-preview'
-      && difference.path === '/edges/edge-preview-product'
+      && difference.path === '/edges/edge-mode-preview-product'
       && /重复/.test(difference.message)));
 });
 
