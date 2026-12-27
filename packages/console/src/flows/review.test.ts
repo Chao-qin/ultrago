@@ -202,8 +202,8 @@ test("a semantic validation error leaves review open so the reviewer can still c
 
   await assert.rejects(() => service.submitReview("run-1", "review", { action: "publish" }), /canonical\.category\.categoryProps 缺失/);
   assert.equal(run.status, "paused");
-  assert.deepEqual(nodeWrites, []);
-  assert.deepEqual(runWrites, []);
+  assert.equal(nodeWrites.length, 0);
+  assert.equal(runWrites.length, 0);
 
   await service.submitReview("run-1", "review", { action: "cancel" });
   assert.equal(run.status, "running");
