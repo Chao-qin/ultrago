@@ -2069,6 +2069,7 @@ def build_doudian_product(
     download_images: bool = True,
     category_leaf_id: int | None = None,
     crop_main_images: bool = True,
+    include_video: bool = True,
     config: dict | None = None,
     _phase_timings: PhaseTimings | None = None,
 ) -> dict:
@@ -2092,6 +2093,8 @@ def build_doudian_product(
        download_images:   True 时把图片下载、裁剪、检测和上传全部留在内存；False 时
                            跳过图片资产链路。
         crop_main_images:   True 时为每张主图生成中心 1:1 内存裁剪副本。
+        include_video:      True 时 canonical 保留主图视频；False 时移除 images.video，
+                           发布/预览书据此跳过视频校验与上传。
 
     返回 dict:
       {
@@ -2481,6 +2484,11 @@ def build_doudian_product(
             crop_main_images=crop_main_images,
             preprocess_config=normalized_config,
         )
+
+    if not include_video:
+        images = canonical.get("images")
+        if isinstance(images, dict):
+            images.pop("video", None)
 
     if qualification_checked:
         # build_canonical runs before this function knows the selected leaf and

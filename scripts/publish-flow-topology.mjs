@@ -73,7 +73,8 @@ export function applyTopology(graph, { capture, publish, preview, resolveCategor
       { name: 'category', portId: 'p-category', required: false, schema: { ...clone(PRODUCT_INPUT_SCHEMA.properties.category), 'x-bcp-hidden': true } },
       { name: 'preprocessConfig', portId: 'p-preprocess-config', required: false, description: '商品预处理策略配置：从 product-preprocess-config SchemaRecord 选择；省略时使用默认策略。', schemaRef: { name: 'product-preprocess-config', version: 3 } },
       { name: 'model', portId: 'p-model', required: false, description: '可选：本次运行使用的网关模型 id（网关 /v1/models 里的，例如 gpt-5.6-terra）。留空则由脚本按网关模型表自动选择。', schema: { type: 'string', 'x-bcp-options-source': 'llm-models' } },
-      { name: 'reviewMode', portId: 'p-review-mode', required: false, default: 'always', description: '审阅策略：always 每次预检并暂停（默认）；onIssues 预检但仅有 issues 时暂停，无 issues 自动继续；off 跳过预检和审阅，按 publication.canPublish 自动决定发布或草稿。', schema: { type: 'string', enum: ['always', 'onIssues', 'off'], default: 'always' } },
+      { name: 'uploadVideo', portId: 'p-upload-video', required: false, default: false, description: '是否连同商品主图视频一起上传到抖店；默认 false，不上传视频。', schema: { type: 'boolean', default: false } },
+      { name: 'reviewMode', portId: 'p-review-mode', required: false, default: 'off', description: '审阅策略：off 默认跳过预检和审阅，按 publication.canPublish 自动决定发布或草稿；onIssues 预检但仅有 issues 时暂停，无 issues 自动继续；always 每次预检并暂停。', schema: { type: 'string', enum: ['always', 'onIssues', 'off'], default: 'off' } },
     ],
   };
   captureNode.label = '1688 商品采集';
@@ -103,6 +104,7 @@ export function applyTopology(graph, { capture, publish, preview, resolveCategor
         category: clone(PRODUCT_INPUT_SCHEMA.properties.category),
         preprocessConfig: clone(PREPROCESS_CONFIG_SCHEMA),
         model: { type: 'string' },
+        uploadVideo: { type: 'boolean', default: false },
       },
     },
     outputSchema: clone(PRODUCT_PREPROCESS_OUTPUT_SCHEMA),
@@ -271,6 +273,7 @@ export function appendTopologyEdges(graph, nodes) {
     wire('edge-category-fallback-data', input, 'p-category', mergeCategory, 'fallback'),
     wire('edge-preprocess-config', input, 'p-preprocess-config', preprocess, 'preprocessConfig'),
     wire('edge-model-script-preprocess', input, 'p-model', preprocess, 'model'),
+    wire('edge-upload-video-param', input, 'p-upload-video', preprocess, 'uploadVideo'),
     wire('edge-resolve-title', captureNode, 'outputs', resolveNode, 'title', '$.title'),
     wire('edge-resolve-images', captureNode, 'outputs', resolveNode, 'mainImages', '$.mainImages'),
     wire('edge-resolve-result', resolveNode, 'outputs', categoryBranch, 'input'),

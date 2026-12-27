@@ -88,6 +88,13 @@ test("sync exposes only raw, category override, and one persistence union", () =
      required: false,
      description: "商品预处理策略配置：从 product-preprocess-config SchemaRecord 选择；省略时使用默认策略。",
      schemaRef: { name: "product-preprocess-config", version: 3 },
+   }, {
+     name: "uploadVideo",
+     portId: "p-upload-video",
+     required: false,
+     default: false,
+     description: "是否连同商品主图视频一起上传到抖店；默认 false，不上传视频。",
+     schema: { type: "boolean", default: false },
    }]);
   assert.deepEqual(script.config.command, [
     "python3",
@@ -106,6 +113,7 @@ test("sync exposes only raw, category override, and one persistence union", () =
       category: CATEGORY_OVERRIDE_SCHEMA,
       persist: PERSIST_SCHEMA,
       preprocessConfig: { 'x-bcp-schema-ref': { name: 'product-preprocess-config', version: 3 } },
+      uploadVideo: { type: 'boolean', default: false },
     },
   });
   assert.deepEqual(graph.edges.filter((edge) => edge.target === "script-preprocess"), [
@@ -147,6 +155,14 @@ test("sync exposes only raw, category override, and one persistence union", () =
       sourceHandle: "p-preprocess-config",
       target: "script-preprocess",
       targetHandle: "preprocessConfig",
+      kind: "data",
+    },
+    {
+      id: "edge-upload-video",
+      source: "flowInput-gms8k1",
+      sourceHandle: "p-upload-video",
+      target: "script-preprocess",
+      targetHandle: "uploadVideo",
       kind: "data",
     },
   ]);

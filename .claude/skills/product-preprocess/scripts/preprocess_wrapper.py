@@ -39,7 +39,7 @@ def decode_request(raw_input):
     if not isinstance(request, dict):
         raise ValueError("stdin 顶层必须是 JSON object")
 
-    unknown_fields = set(request) - {"raw", "profile", "mode", "category", "persist", "preprocessConfig", "model"}
+    unknown_fields = set(request) - {"raw", "profile", "mode", "category", "persist", "preprocessConfig", "model", "uploadVideo"}
     if unknown_fields:
         raise ValueError(f"入参含未知字段: {', '.join(sorted(unknown_fields))}")
 
@@ -65,8 +65,18 @@ def decode_request(raw_input):
         "category_leaf_id": category_leaf_id,
         "preprocess_config": preprocess_config,
         "model": decode_model(request.get("model")),
+        "include_video": decode_upload_video(request.get("uploadVideo")),
         "persist_path": resolve_persist_path(request.get("persist")),
     }
+
+
+def decode_upload_video(value):
+    """是否把商品主图视频一并带入 canonical 供发布/预览上传；默认不上传。"""
+    if value is None:
+        return False
+    if not isinstance(value, bool):
+        raise ValueError("uploadVideo 必须是 boolean")
+    return value
 
 
 def decode_model(value):
@@ -185,6 +195,7 @@ def process_product(request):
         category_leaf_id=decoded["category_leaf_id"],
         console_url=CONSOLE_URL,
         download_images=True,
+        include_video=decoded.get("include_video", False),
         config=decoded.get("preprocess_config"),
         llm_model=decoded.get("model"),
     )

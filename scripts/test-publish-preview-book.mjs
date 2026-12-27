@@ -142,3 +142,31 @@ test("main image progress prevents premature re-upload without bypassing HTTP ve
     assert.equal(idle({ body: { innerText: "上传辅助图" } }), true);
   }
 });
+
+test("video upload wait exits on error state/text and caps the wait at 90s", async () => {
+  for (const name of ["doudian-publish-canonical", "doudian-publish-preview"]) {
+    const book = JSON.parse(await readFile(new URL("../resource/playbooks/" + name + ".json", import.meta.url), "utf8"));
+    const signal = book.pages.doudian.signals.videoUploaded;
+    assert.equal(signal.timeoutMs, 90000);
+    const wait = new Function("document", "return " + signal.condition.script.code.join("\n"));
+    const make = ({ text = "", classes = [] } = {}) => ({
+      document: {
+        querySelector: () => ({
+          innerText: text,
+          querySelector: (sel) => {
+            if (sel.includes("loading")) return classes.includes("loading") ? {} : null;
+            if (sel.includes("error") || sel.includes("fail")) return classes.includes("error") ? {} : null;
+            if (sel.includes("item-success") || sel.includes("item-play-icon")) return classes.includes("success") ? {} : null;
+            return null;
+          },
+        }),
+      },
+    });
+    const doc = (opts) => make(opts).document;
+    assert.equal(wait(doc({ text: "上传中", classes: ["loading"] })), false);
+    assert.equal(wait(doc({ text: "上传失败，请重试" })), true);
+    assert.equal(wait(doc({ text: "网络异常" })), true);
+    assert.equal(wait(doc({ text: "", classes: ["error"] })), true);
+    assert.equal(wait(doc({ text: "", classes: ["success"] })), true);
+  }
+});

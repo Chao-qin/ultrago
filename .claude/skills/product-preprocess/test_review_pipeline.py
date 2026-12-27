@@ -105,7 +105,7 @@ class ReviewModePolicyTests(unittest.TestCase):
             "publication": {"canPublish": True, "canDraft": True, "missingRequired": []},
             "outcome": {"status": "ready", "reason": "ok", "missingRequired": []},
         })
-        self.assertEqual(defaulted["reviewMode"], "always")
+        self.assertEqual(defaulted["reviewMode"], "off")
 
     def test_prepare_policy_rejects_unknown_mode_and_malformed_input(self):
         doc = canonical()
