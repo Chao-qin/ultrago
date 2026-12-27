@@ -118,16 +118,19 @@ def normalize_props_entry(entry: dict) -> dict:
     }
 
 
-def load_props_capture(path: str | Path) -> dict[str, dict]:
+def load_props_capture(path: str | Path, *, leaf_id: int | None = None) -> dict[str, dict]:
     """读属性采集产物，返回 {str(叶子id) → {name, path, collection, props[], raw}}。
 
     新旧两种形状都认。返回值的 props / options 形状与 2026-09-03 之前完全一致，
     所以 build_doudian_product / validate_doudian_rules 等既有调用点无需改动。
     """
     doc = _load(path)
-    if not is_new_capture(doc):
-        return {k: normalize_props_entry(v) for k, v in doc.items()}
-    return {cid: normalize_props_entry(e) for cid, e in doc["data"].items()}
+    entries = doc["data"] if is_new_capture(doc) else doc
+    # 已知叶子时仍读取当前快照，只省去无关类目的属性和选项转换。
+    if leaf_id is not None:
+        key = str(leaf_id)
+        return {key: normalize_props_entry(entries[key])} if key in entries else {}
+    return {cid: normalize_props_entry(e) for cid, e in entries.items()}
 
 
 def load_qualification_capture(path: str | Path) -> dict[str, dict]:

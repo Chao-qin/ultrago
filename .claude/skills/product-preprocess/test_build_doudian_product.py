@@ -2739,3 +2739,21 @@ class 采集增强字段映射Tests(unittest.TestCase):
         self.assertEqual(len(gate), 1)
         self.assertIn("包装标签图", gate[0]["message"])
         self.assertIn("来源已采集 1 项资质文本", gate[0]["message"])
+
+class FixedLeafCaptureTest(unittest.TestCase):
+    def test_fixed_leaf_matches_full_capture_without_normalizing_other_entries(self):
+        import category_capture as capture
+
+        for entries in (
+            {"1": {"props": []}, "2": {"props": []}},
+            {"kind": "properties", "data": {
+                "1": {"category_properties": {"items": [{"label": "颜色"}]}},
+                "2": {"category_properties": {"items": []}},
+            }},
+        ):
+            with patch.object(capture, "_load", return_value=entries):
+                full = capture.load_props_capture("fixture")
+                with patch.object(capture, "normalize_props_entry", wraps=capture.normalize_props_entry) as convert:
+                    self.assertEqual(capture.load_props_capture("fixture", leaf_id=1), {"1": full["1"]})
+                    self.assertEqual(capture.load_props_capture("fixture", leaf_id=3), {})
+                    self.assertEqual(convert.call_count, 1)
