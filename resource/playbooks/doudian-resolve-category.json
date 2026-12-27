@@ -106,7 +106,11 @@
             "(async () => {",
             "  const slots = () => document.querySelectorAll('input[type=file]').length;",
             "  if (slots() >= 5) return { ok: true, layout: 'legacy', slots: slots() };",
-            "  const hits = bcpDom.innermost(document.body, '返回旧版', { exact: true });",
+            "  // 文档加载完成时上传组件可能还在初始化。等表单或切换入口出现，再沿用原校验。",
+            "  const switches = () => bcpDom.innermost(document.body, '返回旧版', { exact: true });",
+            "  await bcpWait.until(() => slots() >= 5 || switches().length > 0, 8000, 200);",
+            "  if (slots() >= 5) return { ok: true, layout: 'legacy', slots: slots() };",
+            "  const hits = switches();",
             "  if (hits.length !== 1) {",
             "    return {",
             "      ok: false,",
@@ -240,14 +244,14 @@
         "method": "browser.type",
         "params": {
           "text": "{{title}}",
-          "name": "请输入15-60个字符",
+          "name": "-60个字符",
           "role": "textbox",
           "css": "#pg-title-input"
         }
       },
       "verify": {
         "elementValue": {
-          "name": "请输入15-60个字符",
+          "name": "-60个字符",
           "includes": "{{title}}"
         }
       }

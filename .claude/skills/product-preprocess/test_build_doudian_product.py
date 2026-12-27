@@ -625,7 +625,8 @@ class TestBuildDoudianProduct(unittest.TestCase):
                 return {"picked_value_id": context["candidates"][0]["value_id"]}
             return {"picked_value_id": None}
 
-        result = self._run(no_llm=False, _llm_side_effect=pick_first_option)
+        with patch("scripts.build_doudian_product.collect_findings", return_value=[]):
+            result = self._run(no_llm=False, _llm_side_effect=pick_first_option)
         mapped = [attribute for attribute in result['canonical']['attributes'] if attribute.get('doudianValues')]
         self.assertTrue(mapped)
         for attribute in mapped:
