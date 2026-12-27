@@ -10,6 +10,7 @@
  * 东西必须被驱动到终态，否则它会卡住后续所有运行。
  */
 import { BadRequestException, Inject, Injectable, Logger, forwardRef, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
+import { FlowCancellationIncompleteError } from './flow-cancellation.js';
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -297,7 +298,7 @@ export class FlowRunnerService implements OnModuleInit, OnModuleDestroy {
       where: { id, status: 'cancelled' },
       data: { errorMessage: failures.length ? `取消未完成：${failures.join('; ')}` : null },
     });
-    if (failures.length) throw new Error(`Flow cancellation incomplete: ${failures.join('; ')}`);
+    if (failures.length) throw new FlowCancellationIncompleteError(failures);
   }
 
   /** Called from the dispatcher's tick. Never throws into the caller: a broken

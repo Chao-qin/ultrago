@@ -17,6 +17,7 @@ import {
   type PublicBook,
   type PublicBookRun,
   type PublicFlow,
+  type PublicFlowCancelResult,
   type PublicFlowRun,
   type PublicRunAccepted,
   type PublicSchemaRecordDetail,
@@ -26,6 +27,7 @@ import {
 } from "@bcp/shared";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { RunsService } from "../runs/runs.service.js";
+import { FlowCancellationIncompleteError } from "../flows/flow-cancellation.js";
 import { FlowsService } from "../flows/flows.service.js";
 import { RecordsService } from "../records/records.service.js";
 import { previewOf } from "../schema-records/schema-records.service.js";
@@ -419,17 +421,43 @@ export class PublicApiService {
     return this.toPublicFlowRun(await this.exposedFlowRun(id));
   }
 
-  /** Cancel a live run and return its settled state. Idempotent for runs that
-   *  are already terminal — the service hands back the existing row. */
-  async cancelFlowRun(id: string): Promise<PublicFlowRun> {
-    await this.exposedFlowRun(id);
-    return this.toPublicFlowRun(await this.flows.cancelRun(id));
+  /** Cancel/resume are limited to runs started by the public API (and their
+   *  API-origin resume chain); Console/schedule/subflow runs are internal. */
+  private async publicControlledFlowRun(id: string) {
+    const run = await this.exposedFlowRun(id);
+    if (run.trigger !== "api") throw new NotFoundException(`flow run ${id} not found`);
+    return run;
   }
 
-  /** Resume a failed run into a new child run and return that run's state. */
+  /** Cancel a live run and return its state plus cleanup completeness. When a
+   *  node cleanup is still pending, `cancellation.complete` is false and the
+   *  caller can retry cancel with the same id. */
+  async cancelFlowRun(id: string): Promise<PublicFlowCancelResult> {
+    await this.publicControlledFlowRun(id);
+    try {
+      const run = await this.flows.cancelRun(id);
+      return {
+        ...this.toPublicFlowRun(run),
+        cancellation: { complete: true, retryable: false, error: null },
+      };
+    } catch (error) {
+      if (!(error instanceof FlowCancellationIncompleteError)) throw error;
+      const current = await this.flows.getRun(id);
+      return {
+        ...this.toPublicFlowRun(current),
+        cancellation: {
+          complete: false,
+          retryable: true,
+          error: current.errorMessage ?? error.message,
+        },
+      };
+    }
+  }
+
+  /** Resume a failed API run into a new API-triggered child run. */
   async resumeFlowRun(id: string): Promise<PublicFlowRun> {
-    await this.exposedFlowRun(id);
-    const resumed = await this.flows.resumeRun(id);
+    await this.publicControlledFlowRun(id);
+    const resumed = await this.flows.resumeRun(id, "api");
     const child = await this.prisma.flowRun.findFirst({
       where: { id: resumed.id, deletedAt: null, flow: { deletedAt: null, exposed: true } },
       select: { id: true },

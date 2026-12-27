@@ -1,5 +1,7 @@
 import type { ParamSchemaFragment } from './param-runtime.js';
 import { readPath } from './flow-branch.js';
+import { portOutputKey } from './flow-ports.js';
+import type { FlowNode } from './flow-types.js';
 
 export type BusinessOutcomeStatus = string;
 
@@ -149,7 +151,8 @@ export function summarizeFlowRun(run: OutcomeRun): BusinessOutcome | null {
     }
     if (hasEvidence) return true;
     for (const row of rows.filter((candidate) => candidate.nodeId === nodeId && candidate.status === 'success')) {
-      const value = parseObject(row.outputJson)?.[handle];
+      const outputKey = portOutputKey(node as unknown as FlowNode, handle);
+      const value = parseObject(row.outputJson)?.[outputKey];
       const result = readOutcome(typeof path === 'string' ? readPath(value, path) : value);
       if (result) {
         hasEvidence = true;
@@ -161,7 +164,7 @@ export function summarizeFlowRun(run: OutcomeRun): BusinessOutcome | null {
     }
     return hasEvidence;
   };
-  for (const output of outputs) visit(output.id, object(output.config)?.portId ?? 'value', undefined, new Set());
+  for (const output of outputs) visit(output.id, 'value', undefined, new Set());
 
   const unverified = protectedRows.find((row) => !found.some((candidate) => candidate.row === row));
   if (unverified) return uncertain('操作可能已发生，但缺少可读取的业务结果；重试前请核验外部状态', unverified);

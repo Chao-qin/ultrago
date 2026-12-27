@@ -701,11 +701,14 @@ model FlowRun {
 
   /// Idempotency key for a flow start. Callers that need retry-safe triggers
   /// (the public `/api/v1` surface) may supply one; `FlowsService.triggerApi`
-  /// looks it up before inserting and catches P2002 so a racing retry returns
-  /// the existing run with `deduped: true`.
+  /// stores it under the `public:` namespace, looks it up before inserting and
+  /// catches P2002 so a racing retry returns the existing run with `deduped: true`.
   ///
   /// Internal triggers keep writing `<trigger>:<flowId>:<uuid>`, which is unique
-  /// per call by construction — those never collapse onto each other.
+  /// per call by construction — those never collapse onto each other. Schedule
+  /// fires use `schedule:<scheduleId>:<fireTime>`; resumes use the stable
+  /// `resume:<parentRunId>` so the unique index rejects a second process's
+  /// resume attempt (P2002 is re-read and settled as the same child).
   /// The index below is the same FULL unique index Run has
   /// (`FlowRun_flowId_dedupeKey_key`, no WHERE clause); `uniq_flow_active_dedupe`
   /// is the Prisma client alias for the compound key, not an active-only filter.

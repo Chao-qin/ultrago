@@ -101,3 +101,27 @@ test('multiple output ports referring to the same outcome do not duplicate it', 
   const outputRows = ['result', 'result2'].map((nodeId) => ({ nodeId, status: 'success', outputJson: JSON.stringify({ value: outcome }) }));
   assert.equal(summarizeFlowRun({ status: 'success', graphSnapshot: snapshot, nodes: [row(), ...outputRows] })?.status, 'sent');
 });
+
+test('transform output labels and frozen flowOutput port ids still resolve the real runner format', () => {
+  const snapshot = {
+    nodes: [
+      { id: 't', type: 'transform', config: { outputs: [{ id: 'outcome', label: '业务结果', expr: 'x' }] } },
+      { id: 'o', type: 'flowOutput', config: { portId: 'o', schema: BUSINESS_OUTCOME_SCHEMA } },
+    ],
+    edges: [{ source: 't', sourceHandle: 'outcome', target: 'o', targetHandle: 'value' }],
+  };
+  const rows = [
+    { nodeId: 't', status: 'success', outputJson: JSON.stringify({ '业务结果': outcome }) },
+    { nodeId: 'o', status: 'success', outputJson: JSON.stringify({ value: outcome }) },
+  ];
+  assert.equal(summarizeFlowRun({ status: 'success', graphSnapshot: snapshot, nodes: rows })?.status, 'sent');
+
+  const direct = {
+    nodes: [{ id: 'o', type: 'flowOutput', config: { portId: 'flowOutput-frozen-id', schema: BUSINESS_OUTCOME_SCHEMA } }],
+    edges: [],
+  };
+  assert.equal(
+    summarizeFlowRun({ status: 'success', graphSnapshot: direct, nodes: [{ nodeId: 'o', status: 'success', outputJson: JSON.stringify({ value: outcome }) }] })?.status,
+    'sent',
+  );
+});
