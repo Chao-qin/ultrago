@@ -41,6 +41,7 @@ function setup(seed: {
     triggerApi: [] as Array<Record<string, unknown>>,
     triggerFlow: [] as unknown[][],
     submitForm: [] as unknown[][],
+    resumeFlow: [] as string[],
     keyUpdates: 0,
   };
   const prisma = {
@@ -109,27 +110,43 @@ function setup(seed: {
     iteration: null,
     fields: [{ name: "reason", required: true, schema: { type: "string" } }],
   };
+  const flowRunById = new Map(flowRuns.map((row) => [String(row.id), row]));
   const flowsService = {
-    trigger: async (...args: unknown[]) => {
+    triggerApi: async (...args: unknown[]) => {
       calls.triggerFlow.push(args);
-      return { id: "flow-run-1", status: "pending", trigger: "api" };
+      return {
+        run: { id: "flow-run-1", status: "pending", trigger: "api" },
+        deduped: args[3] !== undefined,
+      };
     },
-    getRun: async (id: string) => ({
-      id,
-      flowId: "flow-1",
-      status: "paused",
-      trigger: "api",
-      mode: "auto",
-      queuedAt: new Date("2026-12-26T00:00:00Z"),
-      startedAt: new Date("2026-12-26T00:00:01Z"),
-      finishedAt: null,
-      durationMs: null,
-      errorMessage: null,
-      failedNodeId: null,
-      pendingForm: id === "parent-run"
-        ? { ...pendingForm, runId: "child-run", nodeId: "child-form" }
-        : pendingForm,
+    getRun: async (id: string) => {
+      const seeded = flowRunById.get(id) ?? {};
+      return {
+        id,
+        flowId: "flow-1",
+        status: "paused",
+        trigger: "api",
+        mode: "auto",
+        queuedAt: new Date("2026-12-26T00:00:00Z"),
+        startedAt: new Date("2026-12-26T00:00:01Z"),
+        finishedAt: null,
+        durationMs: null,
+        errorMessage: null,
+        failedNodeId: null,
+        ...seeded,
+        pendingForm: id === "parent-run"
+          ? { ...pendingForm, runId: "child-run", nodeId: "child-form" }
+          : pendingForm,
+      };
+    },
+    cancelRun: async (id: string) => ({
+      ...(await flowsService.getRun(id)),
+      status: "cancelled",
     }),
+    resumeRun: async (id: string) => {
+      calls.resumeFlow.push(id);
+      return { id: "flow-run-child", status: "pending" };
+    },
     submitForm: async (...args: unknown[]) => {
       calls.submitForm.push(args);
       return {
@@ -253,12 +270,19 @@ test("public flow endpoints list exposed flows, trigger with api provenance, and
   assert.deepEqual(listed.items[0].outputSchema, { type: "object", properties: { done: { type: "boolean" } } });
   await assert.rejects(() => api.getFlow("flow-hidden"), NotFoundException);
   const accepted = await api.runFlow("flow-1", { params: { sku: "A1" }, mode: "auto" });
-  assert.deepEqual(accepted, { id: "flow-run-1", status: "pending", trigger: "api" });
-  assert.deepEqual(calls.triggerFlow, [["flow-1", { sku: "A1" }, "api", "auto"]]);
+  assert.deepEqual(accepted, { id: "flow-run-1", status: "pending", trigger: "api", deduped: false });
+  assert.deepEqual(calls.triggerFlow, [["flow-1", { sku: "A1" }, "auto", undefined]]);
+  const deduped = await api.runFlow("flow-1", { params: { sku: "A1" }, dedupeKey: "order-42" });
+  assert.equal(deduped.deduped, true);
+  assert.deepEqual(calls.triggerFlow[1], ["flow-1", { sku: "A1" }, undefined, "order-42"]);
+  await assert.rejects(() => api.runFlow("flow-1", { params: {}, dedupeKey: "   " }), BadRequestException);
+  await assert.rejects(() => api.runFlow("flow-1", { params: {}, dedupeKey: 42 }), BadRequestException);
   await assert.rejects(() => api.runFlow("flow-hidden", { params: {} }), NotFoundException);
 
   const run = await api.getFlowRun("flow-run-1");
   assert.equal(run.status, "paused");
+  assert.equal(run.outcome, null);
+  assert.equal(run.failedNodeLabel, null);
   assert.equal(run.pendingForm?.nodeId, "form-1");
   assert.deepEqual(await api.getFlowForm("flow-run-1"), {
     pending: true,
@@ -281,6 +305,77 @@ test("public flow endpoints list exposed flows, trigger with api provenance, and
   assert.equal(parent.pendingForm?.runId, "child-run");
   await subflowApi.submitFlowForm("parent-run", { values: { reason: "确认" } });
   assert.deepEqual(subflowCalls.submitForm, [["child-run", "child-form", { reason: "确认" }]]);
+});
+
+test("public flow runs expose the final business outcome and failed node label", async () => {
+  const outcomeSchema = {
+    type: "object", "x-bcp-business-outcome": true,
+    required: ["status", "reason", "missingRequired"],
+    properties: {
+      status: { type: "string" }, reason: { type: "string" }, missingRequired: { type: "array" },
+    },
+  };
+  const { api } = setup({
+    flows: [FLOW],
+    flowRuns: [
+      {
+        id: "flow-run-success", flowId: "flow-1", deletedAt: null, status: "success",
+        flow: { deletedAt: null, exposed: true },
+        graphSnapshot: JSON.stringify({ nodes: [{ id: "done", type: "flowOutput", config: { portId: "result", schema: outcomeSchema } }], edges: [] }),
+        nodes: [{
+          nodeId: "done", status: "success", iteration: null, runId: null, startedAt: new Date("2026-12-26T00:00:01Z"),
+          outputJson: JSON.stringify({ result: {
+            status: "draft_saved", label: "已存草稿", level: "success", reason: "保存到草稿箱",
+            missingRequired: [], resourceId: "3861911316549730594", receiptUrl: "https://fxg.jinritemai.com/ffa/g/draft",
+          } }),
+        }],
+      },
+      {
+        id: "flow-run-failed", flowId: "flow-1", deletedAt: null, status: "failed", failedNodeId: "publish-step",
+        errorMessage: "browser closed",
+        flow: { deletedAt: null, exposed: true },
+        graphSnapshot: JSON.stringify({ nodes: [{ id: "publish-step", type: "book", label: "发布商品", config: {} }], edges: [] }),
+        nodes: [{ nodeId: "publish-step", status: "failed", iteration: null, runId: null, startedAt: new Date("2026-12-26T00:00:01Z"), outputJson: null }],
+      },
+    ],
+  });
+
+  const succeeded = await api.getFlowRun("flow-run-success");
+  assert.equal(succeeded.failedNodeLabel, null);
+  assert.deepEqual(succeeded.outcome, {
+    status: "draft_saved", label: "已存草稿", level: "success", reason: "保存到草稿箱",
+    missingRequired: [], resourceId: "3861911316549730594",
+    receiptUrl: "https://fxg.jinritemai.com/ffa/g/draft", nodeId: "done",
+  });
+
+  const failed = await api.getFlowRun("flow-run-failed");
+  assert.equal(failed.status, "failed");
+  assert.equal(failed.failedNodeId, "publish-step");
+  assert.equal(failed.failedNodeLabel, "发布商品");
+  assert.equal(failed.errorMessage, "browser closed");
+  assert.equal(failed.outcome, null);
+});
+
+test("public flow runs can be cancelled and failed runs resumed within the exposed scope", async () => {
+  const { api, calls } = setup({
+    flows: [FLOW],
+    flowRuns: [
+      { id: "flow-run-live", flowId: "flow-1", deletedAt: null, status: "running", flow: { deletedAt: null, exposed: true } },
+      { id: "flow-run-child", flowId: "flow-1", deletedAt: null, status: "pending", flow: { deletedAt: null, exposed: true } },
+      { id: "flow-run-hidden", flowId: "flow-1", deletedAt: null, status: "running", flow: { deletedAt: null, exposed: false } },
+    ],
+  });
+
+  const cancelled = await api.cancelFlowRun("flow-run-live");
+  assert.equal(cancelled.id, "flow-run-live");
+  assert.equal(cancelled.status, "cancelled");
+  await assert.rejects(() => api.cancelFlowRun("flow-run-hidden"), NotFoundException);
+
+  const resumed = await api.resumeFlowRun("flow-run-live");
+  assert.equal(resumed.id, "flow-run-child");
+  assert.equal(resumed.status, "pending");
+  assert.deepEqual(calls.resumeFlow, ["flow-run-live"]);
+  await assert.rejects(() => api.resumeFlowRun("flow-run-hidden"), NotFoundException);
 });
 
 test("public schema-record endpoints expose only records owned by exposed book/flow runs", async () => {

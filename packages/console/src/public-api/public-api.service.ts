@@ -2,8 +2,10 @@ import { BadRequestException, Inject, Injectable, NotFoundException } from "@nes
 import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import {
+  FLOW_NODE_TYPE_LABELS,
   isParamMap,
   normalizeTags,
+  summarizeFlowRun,
   parseConsoleParamSchema,
   type FlowPendingForm,
   type FlowPendingReview,
@@ -20,6 +22,7 @@ import {
   type PublicSchemaRecordDetail,
   type PublicSchemaRecordList,
   type PublicSchemaRecordSummary,
+  type BusinessOutcome,
 } from "@bcp/shared";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { RunsService } from "../runs/runs.service.js";
@@ -79,6 +82,34 @@ function assertMode(value: unknown): "auto" | "assisted" | undefined {
   if (value === undefined || value === null) return undefined;
   if (value !== "auto" && value !== "assisted") throw new BadRequestException("mode must be auto or assisted");
   return value;
+}
+
+function assertDedupeKey(value: unknown): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== "string" || value.trim() === "") {
+    throw new BadRequestException("dedupeKey must be a non-empty string");
+  }
+  return value;
+}
+
+function failedNodeLabelFromGraph(graphSnapshot: unknown, failedNodeId: string | null): string | null {
+  if (!failedNodeId) return null;
+  let graph = graphSnapshot;
+  if (typeof graph === "string") {
+    try { graph = JSON.parse(graph); } catch { return null; }
+  }
+  if (!graph || typeof graph !== "object" || Array.isArray(graph)) return null;
+  const nodes = (graph as { nodes?: unknown }).nodes;
+  if (!Array.isArray(nodes)) return null;
+  const node = nodes.find((candidate): candidate is Record<string, unknown> =>
+    !!candidate && typeof candidate === "object" && !Array.isArray(candidate)
+    && (candidate as Record<string, unknown>).id === failedNodeId);
+  if (!node) return null;
+  if (typeof node.label === "string" && node.label.trim()) return node.label;
+  if (typeof node.type === "string" && node.type in FLOW_NODE_TYPE_LABELS) {
+    return FLOW_NODE_TYPE_LABELS[node.type as keyof typeof FLOW_NODE_TYPE_LABELS];
+  }
+  return failedNodeId;
 }
 
 @Injectable()
@@ -217,7 +248,7 @@ export class PublicApiService {
     if (!book.enabled) throw new BadRequestException(`book "${book.name}" is disabled`);
     const params = assertPlainParams(body?.params, "params");
     const mode = assertMode(body?.mode);
-    const dedupeKey = body?.dedupeKey === undefined ? undefined : String(body.dedupeKey);
+    const dedupeKey = assertDedupeKey(body?.dedupeKey);
     const result = await this.runs.triggerApi({ bookId: book.id, params, mode, dedupeKey });
     return {
       id: result.run.id,
@@ -321,9 +352,23 @@ export class PublicApiService {
     durationMs: number | null;
     errorMessage: string | null;
     failedNodeId: string | null;
+    graphSnapshot?: unknown;
+    nodes?: ReadonlyArray<{
+      nodeId: string;
+      status: string;
+      outputJson?: unknown;
+      runId?: string | null;
+      startedAt?: Date | string | null;
+      iteration?: number | null;
+    }>;
     pendingForm?: FlowPendingForm | null;
     pendingReview?: FlowPendingReview | null;
   }): PublicFlowRun {
+    const outcome: BusinessOutcome | null = summarizeFlowRun({
+      status: run.status,
+      graphSnapshot: run.graphSnapshot,
+      nodes: run.nodes ?? [],
+    });
     return {
       id: run.id,
       flowId: run.flowId,
@@ -336,18 +381,29 @@ export class PublicApiService {
       durationMs: run.durationMs,
       errorMessage: run.errorMessage,
       failedNodeId: run.failedNodeId,
+      failedNodeLabel: failedNodeLabelFromGraph(run.graphSnapshot, run.failedNodeId),
+      outcome,
       pendingForm: run.pendingForm ?? null,
       pendingReview: run.pendingReview ?? null,
     };
   }
 
-  async runFlow(id: string, body: { params?: unknown; mode?: unknown } | undefined): Promise<PublicRunAccepted> {
+  async runFlow(
+    id: string,
+    body: { params?: unknown; mode?: unknown; dedupeKey?: unknown } | undefined,
+  ): Promise<PublicRunAccepted> {
     const flow = await this.exposedFlow(id);
     if (!flow.enabled) throw new BadRequestException(`flow "${flow.name}" is disabled`);
     const params = assertPlainParams(body?.params, "params");
     const mode = assertMode(body?.mode);
-    const run = await this.flows.trigger(flow.id, params, "api", mode);
-    return { id: run.id, status: run.status, trigger: run.trigger };
+    const dedupeKey = assertDedupeKey(body?.dedupeKey);
+    const result = await this.flows.triggerApi(flow.id, params, mode, dedupeKey);
+    return {
+      id: result.run.id,
+      status: result.run.status,
+      trigger: result.run.trigger,
+      deduped: result.deduped,
+    };
   }
 
   private async exposedFlowRun(id: string) {
@@ -361,6 +417,25 @@ export class PublicApiService {
 
   async getFlowRun(id: string): Promise<PublicFlowRun> {
     return this.toPublicFlowRun(await this.exposedFlowRun(id));
+  }
+
+  /** Cancel a live run and return its settled state. Idempotent for runs that
+   *  are already terminal — the service hands back the existing row. */
+  async cancelFlowRun(id: string): Promise<PublicFlowRun> {
+    await this.exposedFlowRun(id);
+    return this.toPublicFlowRun(await this.flows.cancelRun(id));
+  }
+
+  /** Resume a failed run into a new child run and return that run's state. */
+  async resumeFlowRun(id: string): Promise<PublicFlowRun> {
+    await this.exposedFlowRun(id);
+    const resumed = await this.flows.resumeRun(id);
+    const child = await this.prisma.flowRun.findFirst({
+      where: { id: resumed.id, deletedAt: null, flow: { deletedAt: null, exposed: true } },
+      select: { id: true },
+    });
+    if (!child) throw new NotFoundException(`flow run ${resumed.id} not found`);
+    return this.toPublicFlowRun(await this.flows.getRun(resumed.id));
   }
 
   async getFlowForm(id: string): Promise<{ pending: boolean; form: FlowPendingForm | null }> {

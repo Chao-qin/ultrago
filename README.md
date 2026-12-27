@@ -377,8 +377,10 @@ Schema Records（按契约落地的数据）· Database（内嵌 Prisma Studio�
 | POST | `/api/v1/books/:id/run` | `{ params, mode?, dedupeKey? }`，`202` 返回运行 id |
 | GET | `/api/v1/runs/:id` | Book 运行状态 |
 | GET | `/api/v1/flows` · `/api/v1/flows/:id` | 已暴露流程的列表与出入参契约 |
-| POST | `/api/v1/flows/:id/run` | `{ params, mode? }`，`202` 返回运行 id |
-| GET | `/api/v1/flow-runs/:id` | 流程运行状态，等待人工表单时带 `pendingForm`，等待审阅时带 `pendingReview` |
+| POST | `/api/v1/flows/:id/run` | `{ params, mode?, dedupeKey? }`，`202` 返回 `{ id, status, trigger, deduped }`；相同 `dedupeKey` 重试返回已有运行并置 `deduped:true`（键永久占用，失败后请走 resume） |
+| GET | `/api/v1/flow-runs/:id` | 流程运行状态；终态带 `outcome`（`status`/`label`/`reason`/`resourceId`/`receiptUrl`/`missingRequired` 等）与 `failedNodeId`/`failedNodeLabel`；等待人工表单时带 `pendingForm`，等待审阅时带 `pendingReview` |
+| POST | `/api/v1/flow-runs/:id/cancel` | 取消运行中/暂停的流程，返回结算后的运行；已终止的运行原样返回 |
+| POST | `/api/v1/flow-runs/:id/resume` | 续跑失败的流程，返回新建的子运行；已完成/取消/运行中的流程拒绝续跑 |
 | GET | `/api/v1/flow-runs/:id/form` | 当前等待填写的表单定义（无则 `pending:false`；子流程表单带 `runId`） |
 | POST | `/api/v1/flow-runs/:id/form` | `{ nodeId?, values }`，提交后流程继续执行 |
 | GET | `/api/v1/flow-runs/:id/review` | 当前等待审阅的文档、结构化 issues 与可选动作（无则 `pending:false`） |
@@ -390,6 +392,7 @@ Schema Records（按契约落地的数据）· Database（内嵌 Prisma Studio�
 密钥管理接口 `/api/public-api/keys` 受 `LoopbackGuard` 保护（只在 Console 本机可管理）；
 SchemaRecord 只返回 `source` 属于已暴露且未删除的 Book 运行（`run:<id>` 及其 `:artifact:` 产物）或流程运行
 （`flow:<id>`）的记录，手工记录、`file:` 记录和未暴露资源的记录不可见。
+流程运行的 `dedupeKey` 占用是永久的（唯一索引覆盖终态运行），因此重复按同一键触发只会取回原运行；失败后需要重跑时走 `resume` 生成新的子运行。
 
 桌面客户端的内置入口也会放行 `/api/v1/*` 并保留调用方自己的 Bearer 头，由 Console 的 API Key 校验；
 其它 Console 路由仍要求桌面端令牌。
