@@ -248,9 +248,31 @@ export function summarizeFlowRun(run: OutcomeRun): BusinessOutcome | null {
       const result = readOutcome(typeof path === 'string' ? readPath(value, path) : value);
       if (result) {
         hasEvidence = true;
-        const identified = { ...result, nodeId, ...(row.runId ? { runId: row.runId } : {}) };
-        if (!found.some((candidate) => candidate.row === row && JSON.stringify(candidate.outcome) === JSON.stringify(identified))) {
-          found.push({ outcome: identified, row });
+        // A routing script can forward an intact book receipt through a branch.
+        // Require a unique wired producer and identical persisted values at each hop.
+        let producer = row;
+        if (node.type === 'branch' && path === '$.receipt.outcome' && result.resourceId) {
+          const incoming = (target: string, port: string) => edges.filter((edge) =>
+            edge.target === target && edge.targetHandle === port && edge.kind !== 'order' &&
+            (!edge.srcPath || edge.srcPath === '$'));
+          const routes = incoming(nodeId, 'input');
+          const route = routes.length === 1 && routes[0]?.sourceHandle === 'output' ? routes[0].source : null;
+          if (typeof route === 'string' && nodes.some((n) => n.id === route && n.type === 'script')) {
+            const scripts = rows.filter((r) => r.nodeId === route && r.status === 'success');
+            const receipts = incoming(route, 'receipt');
+            const source = receipts.length === 1 && receipts[0]?.sourceHandle === 'outputs' ? receipts[0].source : null;
+            const books = protectedRows.filter((r) => r.nodeId === source && r.status === 'success');
+            const book = books.length === 1 ? books[0] : undefined;
+            if (book && scripts.length === 1 &&
+                JSON.stringify(parseObject(scripts[0]?.outputJson)?.output) === JSON.stringify(value) &&
+                JSON.stringify(parseObject(book.outputJson)?.outputs) === JSON.stringify(object(value)?.receipt)) {
+              producer = book;
+            }
+          }
+        }
+        const identified = { ...result, nodeId: producer.nodeId, ...(producer.runId ? { runId: producer.runId } : {}) };
+        if (!found.some((candidate) => candidate.row === producer && JSON.stringify(candidate.outcome) === JSON.stringify(identified))) {
+          found.push({ outcome: identified, row: producer });
         }
       }
     }

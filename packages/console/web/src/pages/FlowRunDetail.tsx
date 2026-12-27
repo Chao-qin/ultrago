@@ -331,7 +331,11 @@ export function FlowRunDetail() {
         status={(
           <span className="detail-hero-status" style={{ ['--tone' as string]: tone.color }}>
             <span className={`frd-status-pulse${LIVE_STATUSES.includes(safeRun.status) ? ' is-live' : ''}`} />
-            <span className="frd-status-text">{tone.label}</span>
+            <span className="frd-status-text">
+              {safeRun.status === 'failed' && business?.status === 'draft_saved'
+                ? '流程失败，草稿已保存'
+                : tone.label}
+            </span>
           </span>
         )}
         meta={[

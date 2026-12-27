@@ -225,3 +225,28 @@ test('transform output labels and frozen flowOutput port ids still resolve the r
     'sent',
   );
 });
+
+test('failed run retains a verified draft through a routing script and branch', () => {
+  const draft = { ...outcome, status: 'draft_saved' };
+  const snapshot = {
+    nodes: [...graph.nodes, { id: 'route', type: 'script' }, { id: 'choice', type: 'branch' }],
+    edges: [
+      { source: 'arbitrary-task', sourceHandle: 'outputs', target: 'route', targetHandle: 'receipt' },
+      { source: 'route', sourceHandle: 'output', target: 'choice', targetHandle: 'input' },
+      { source: 'choice', sourceHandle: 'otherwise', srcPath: '$.receipt.outcome', target: 'result', targetHandle: 'value' },
+    ],
+  };
+  const forwarded = { receipt: { outcome: draft } };
+  const summarize = (original: unknown, routed: unknown) => summarizeFlowRun({
+    status: 'failed', graphSnapshot: snapshot, nodes: [
+      row(original),
+      { nodeId: 'route', status: 'success', outputJson: JSON.stringify({ output: routed }) },
+      { nodeId: 'choice', status: 'success', outputJson: JSON.stringify({ otherwise: forwarded }) },
+    ],
+  });
+  const confirmed = summarize(draft, forwarded);
+  assert.equal(confirmed?.status, 'draft_saved');
+  assert.equal(confirmed?.runId, 'run-1');
+  assert.equal(summarize(outcome, forwarded)?.status, 'needs_verification');
+  assert.equal(summarize(draft, {})?.status, 'needs_verification');
+});

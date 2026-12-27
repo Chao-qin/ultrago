@@ -236,7 +236,9 @@ export function FlowRunDiagnosisPanel({ model, highlight = false }: { model: Dia
             <span className='frd-badge frd-badge--warning'>影响发布</span>
           </div>
           <p className='frd-diag-intro'>
-            {terminal ? '以下问题解决后重新运行，流程才能继续。' : '以下条件满足后，流程才能继续。'}
+            {business?.status === 'draft_saved'
+              ? '草稿已保存，请在原草稿中补充以下信息，避免重复创建草稿。'
+              : terminal ? '以下问题解决后重新运行，流程才能继续。' : '以下条件满足后，流程才能继续。'}
           </p>
           <ol className='frd-issues'>
             {missing.map((item, index) => {
