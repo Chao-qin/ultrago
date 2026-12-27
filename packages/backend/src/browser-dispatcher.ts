@@ -19,6 +19,7 @@ import {
 import { RpcMethod } from "@bcp/shared";
 import { BrowserSetupService } from "./browser-setup-service.js";
 import { WsServer } from "./ws-server.js";
+import { createSystemFocus, wantsSystemFocusRestore, type SystemFocusController } from "./system-focus.js";
 
 const PROBE_TTL_MS = 5_000;
 
@@ -28,6 +29,7 @@ export class BrowserDispatcher {
   constructor(
     private readonly ws: WsServer,
     private readonly setup: BrowserSetupService,
+    private readonly systemFocus: SystemFocusController = createSystemFocus(),
   ) {}
 
   /** Three-layer target resolution (spec §3.2): explicit target wins; then the
@@ -65,7 +67,17 @@ export class BrowserDispatcher {
    * the TTL. */
   async dispatch<T = unknown>(target: BrowserTarget, method: RpcMethod, params: Record<string, unknown>): Promise<T> {
     await this.ensureReady(target);
-    return this.ws.callBrowser<T>(method, params, target);
+    if (method !== RpcMethod.NewWindow || !wantsSystemFocusRestore(params)) {
+      return this.ws.callBrowser<T>(method, params, target);
+    }
+    // OS focus restoration is best-effort and must never alter the browser
+    // result or error: capture/restore failures degrade to a no-op.
+    const foreground = await this.systemFocus.capture().catch(() => null);
+    try {
+      return await this.ws.callBrowser<T>(method, params, target);
+    } finally {
+      await this.systemFocus.restore(foreground).catch(() => false);
+    }
   }
 
   /** Typed convenience for contract methods. */

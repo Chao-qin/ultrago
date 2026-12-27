@@ -138,6 +138,7 @@ export const MCP_TOOL_INSTRUCTIONS = {
       width: "Width in px",
       height: "Height in px",
       restoreFocus: "Right after opening, re-focus the window that had focus before, so the new one keeps rendering behind it",
+      restoreSystemFocus: "Also return OS focus to the previously frontmost application (not just a browser window) on platforms that support it; defaults to true unless focused:true or restoreFocus:false. Unsupported platforms safely skip it and never fail the window",
     },
   },
   [RpcMethod.CloseWindow]: {

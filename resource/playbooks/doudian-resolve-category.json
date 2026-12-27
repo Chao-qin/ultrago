@@ -93,7 +93,8 @@
           "url": "https://fxg.jinritemai.com/ffa/g/create?category_leaf_id=1000001549",
           "focused": false,
           "minimized": false,
-          "restoreFocus": true
+          "restoreFocus": true,
+          "restoreSystemFocus": true
         }
       },
       "verify": {

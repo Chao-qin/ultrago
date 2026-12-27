@@ -255,7 +255,12 @@ export interface RpcContracts {
      * right before this create, then re-raises THAT window afterward — the new
      * window still opens normal/rendering, just behind, not merely unfocused
      * (2026-08-21: focused:false alone does not reliably stop the new window
-     * from front-and-center stealing the OS foreground on this platform). */
+     * from front-and-center stealing the OS foreground on this platform).
+     * restoreSystemFocus additionally restores the previously frontmost OS
+     * application (not just a Chrome window) after creation on platforms where
+     * the backend supports it. Defaults to following restoreFocus (enabled
+     * unless restoreFocus is false); unsupported platforms and failed native
+     * calls are silent no-ops and never fail the window creation. */
     params: {
       url?: string;
       focused?: boolean;
@@ -265,6 +270,7 @@ export interface RpcContracts {
       width?: number;
       height?: number;
       restoreFocus?: boolean;
+      restoreSystemFocus?: boolean;
     };
     /** bounds = where the window ACTUALLY landed. Chrome may clamp off-screen
      * coordinates back onto a display, and the caller can only tell by reading
