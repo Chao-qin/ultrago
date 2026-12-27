@@ -483,7 +483,7 @@ def prepare_review_policy(request):
     before any browser work. This is the single place that maps publication
     eligibility to that automatic decision.
     """
-    review_mode = request.get("reviewMode") or "always"
+    review_mode = request.get("reviewMode") or "off"
     if review_mode not in REVIEW_MODES:
         raise ValueError(f"reviewMode 必须是以下之一：{', '.join(REVIEW_MODES)}")
     canonical = request.get("canonical")
@@ -515,7 +515,7 @@ def gate_review(request):
     envelope = request.get("envelope")
     if not isinstance(envelope, dict):
         raise ValueError("envelope 必须是 JSON object")
-    review_mode = request.get("reviewMode") or "always"
+    review_mode = request.get("reviewMode") or "off"
     if review_mode not in REVIEW_MODES:
         raise ValueError(f"reviewMode 必须是以下之一：{', '.join(REVIEW_MODES)}")
     publication = request.get("publication") or (envelope.get("meta") or {}).get("publication") or {}

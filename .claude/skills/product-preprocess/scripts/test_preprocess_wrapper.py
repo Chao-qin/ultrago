@@ -22,6 +22,20 @@ class PreprocessWrapperTests(unittest.TestCase):
             preprocess_wrapper.process_product(decoded)
         self.assertEqual(build.call_args.kwargs["config"]["configId"], "cfg-1")
 
+    def test_decode_request_upload_video_defaults_false_and_validates(self):
+        self.assertIs(preprocess_wrapper.decode_request(json.dumps({"raw": {}}))["include_video"], False)
+        self.assertIs(preprocess_wrapper.decode_request(json.dumps({"raw": {}, "uploadVideo": True}))["include_video"], True)
+        with self.assertRaisesRegex(ValueError, "uploadVideo 必须是 boolean"):
+            preprocess_wrapper.decode_request(json.dumps({"raw": {}, "uploadVideo": "yes"}))
+
+    def test_process_product_passes_include_video_to_builder(self):
+        result = {'publication': {'canPublish': False, 'canDraft': False, 'missingRequired': []}, 'canonical': {}, 'projection_verdict': None, 'projection_error': None}
+        for upload_video in (False, True):
+            decoded = preprocess_wrapper.decode_request(json.dumps({"raw": {}, "uploadVideo": upload_video}))
+            with patch.object(preprocess_wrapper, "build_doudian_product", return_value=result) as build:
+                preprocess_wrapper.process_product(decoded)
+            self.assertIs(build.call_args.kwargs["include_video"], upload_video)
+
     def test_decode_request_accepts_optional_model(self):
         decoded = preprocess_wrapper.decode_request(json.dumps({
             "raw": {}, "model": "  gpt-5.6-terra  ",

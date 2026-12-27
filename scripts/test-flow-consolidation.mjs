@@ -13,10 +13,13 @@ test('listing graph reuses the publishing book after a second review and exposes
   assert.equal(graph.nodes.filter((node) => node.type === 'flowOutput').length, 1);
   assert.deepEqual(graph.nodes.filter((node) => node.type === 'book').map((node) => node.config.bookId), ['capture', 'resolve-category', 'preview', 'publish', 'publish']);
   const input = graph.nodes.find((node) => node.type === 'flowInput');
-  assert.deepEqual(input.config.params.map((param) => param.name), ['offerUrl', 'profile', 'category', 'preprocessConfig', 'model', 'reviewMode']);
+  assert.deepEqual(input.config.params.map((param) => param.name), ['offerUrl', 'profile', 'category', 'preprocessConfig', 'model', 'uploadVideo', 'reviewMode']);
   const reviewMode = input.config.params.find((param) => param.name === 'reviewMode');
   assert.deepEqual(reviewMode.schema.enum, ['always', 'onIssues', 'off']);
-  assert.equal(reviewMode.default, 'always');
+  assert.equal(reviewMode.default, 'off');
+  const uploadVideo = input.config.params.find((param) => param.name === 'uploadVideo');
+  assert.equal(uploadVideo.default, false);
+  assert.equal(uploadVideo.schema.type, 'boolean');
   assert.ok(graph.nodes.some((node) => node.id === 'script-review-policy'));
   assert.ok(graph.nodes.some((node) => node.id === 'branch-review-mode'));
   assert.ok(graph.nodes.some((node) => node.id === 'script-review-gate'));

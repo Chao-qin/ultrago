@@ -17,7 +17,13 @@ const books = {
 test('sync selects profile and routes through preview + review before publish', () => {
   const graph = syncProductPreprocessPublishGraph({ nodes: [], edges: [] }, books);
   const input = graph.nodes.find((node) => node.id === 'flow-input');
-   assert.deepEqual(input.config.params.map((param) => param.name), ['offerUrl', 'profile', 'category', 'preprocessConfig', 'model', 'reviewMode']);
+   assert.deepEqual(input.config.params.map((param) => param.name), ['offerUrl', 'profile', 'category', 'preprocessConfig', 'model', 'uploadVideo', 'reviewMode']);
+  const uploadVideo = input.config.params.find((param) => param.name === 'uploadVideo');
+  assert.equal(uploadVideo.default, false);
+  assert.equal(uploadVideo.schema.default, false);
+  assert.ok(graph.edges.some((edge) => edge.source === 'flow-input' && edge.sourceHandle === 'p-upload-video'
+    && edge.target === 'script-preprocess' && edge.targetHandle === 'uploadVideo'));
+  assert.equal(graph.nodes.find((node) => node.id === 'flow-input').config.params.find((param) => param.name === 'reviewMode').default, 'off');
   assert.deepEqual(input.config.params[2].schema, { ...PRODUCT_INPUT_SCHEMA.properties.category, 'x-bcp-hidden': true });
   const branch = graph.nodes.find((node) => node.id === 'branch-ready');
   assert.deepEqual(branch.config, {
@@ -152,13 +158,13 @@ function executeAfterPreprocessing(preprocess, bookReceipt, {
         outputs.set(id, { result, ...result });
       } else if (node.type === 'script') {
         if (id === 'script-review-policy') {
-          const mode = input.reviewMode || 'always';
+          const mode = input.reviewMode || 'off';
           outputs.set(id, { output: { reviewMode: mode, document: preprocess.canonical, publication: preprocess.publication, outcome: preprocess.outcome, decision: preprocess.publication.canPublish === true ? 'publish' : 'draft' } });
         } else if (id === 'script-build-review' || id === 'script-build-platform-review') {
           outputs.set(id, { output: { title: '商品审阅确认', document: input.canonical, issues: id === 'script-build-review' ? issues : input.preview.checkErrors, allowedActions: ['publish', 'draft', 'cancel'] } });
         } else if (id === 'script-review-gate') {
           const envelope = input.envelope;
-          const mode = input.reviewMode || 'always';
+          const mode = input.reviewMode || 'off';
           const pause = mode === 'always' || (mode === 'onIssues' && envelope.issues.length > 0);
           outputs.set(id, { output: { ...envelope, reviewMode: mode, pause, decision: input.publication?.canPublish === true ? 'publish' : 'draft' } });
         } else if (id === 'script-revalidate' || id === 'script-revalidate-platform-review') {

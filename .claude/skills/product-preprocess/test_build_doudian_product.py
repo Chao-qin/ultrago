@@ -561,6 +561,17 @@ class TestBuildDoudianProduct(unittest.TestCase):
         }
         self.assertEqual(actual_with_prop, expected_with_prop)
 
+    def test_include_video_false_drops_video_from_canonical(self):
+        raw = copy.deepcopy(self.raw)
+        raw["video"] = {
+            "url": "https://cloud.video.taobao.com/play/demo.mp4",
+            "durationSeconds": 12.5,
+        }
+        kept = self._run(raw, no_project=True, download_images=False, include_video=True)
+        dropped = self._run(raw, no_project=True, download_images=False, include_video=False)
+        self.assertIn("video", kept["canonical"]["images"])
+        self.assertNotIn("video", dropped["canonical"]["images"])
+
     def test_can_skip_in_memory_images_without_passing_an_output_directory(self):
         with patch("scripts.build_doudian_product.build_canonical", return_value={}) as build:
             build_doudian_product(

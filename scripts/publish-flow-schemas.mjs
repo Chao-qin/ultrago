@@ -88,7 +88,7 @@ export const REVIEW_POLICY_INPUT_SCHEMA = {
   additionalProperties: false,
   required: ['canonical', 'publication', 'outcome'],
   properties: {
-    reviewMode: { ...REVIEW_MODE_SCHEMA, default: 'always' },
+    reviewMode: { ...REVIEW_MODE_SCHEMA, default: 'off' },
     canonical: clone(PRODUCT_PREPROCESS_OUTPUT_SCHEMA.properties.canonical),
     publication: clone(PRODUCT_PREPROCESS_OUTPUT_SCHEMA.properties.publication),
     outcome: clone(PRODUCT_PREPROCESS_OUTPUT_SCHEMA.properties.outcome),

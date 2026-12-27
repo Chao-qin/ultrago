@@ -59,6 +59,7 @@ export const PRODUCT_INPUT_SCHEMA = {
     category: CATEGORY_OVERRIDE_SCHEMA,
     persist: PERSIST_SCHEMA,
     preprocessConfig: PREPROCESS_CONFIG_SCHEMA,
+    uploadVideo: { type: "boolean", default: false },
   },
 };
 
@@ -186,6 +187,14 @@ export function syncProductPreprocessGraph(graph) {
         description: "商品预处理策略配置：从 product-preprocess-config SchemaRecord 选择；省略时使用默认策略。",
         schemaRef: { name: "product-preprocess-config", version: 3 },
       },
+      {
+        name: "uploadVideo",
+        portId: "p-upload-video",
+        required: false,
+        default: false,
+        description: "是否连同商品主图视频一起上传到抖店；默认 false，不上传视频。",
+        schema: { type: "boolean", default: false },
+      },
     ],
   };
 
@@ -215,6 +224,7 @@ export function syncProductPreprocessGraph(graph) {
     ["edge-category", "p-category", "category"],
     ["edge-persist", "p-persist", "persist"],
     ["edge-preprocess-config", "p-preprocess-config", "preprocessConfig"],
+    ["edge-upload-video", "p-upload-video", "uploadVideo"],
   ].map(([id, sourceHandle, targetHandle]) => ({
     id,
     source: input.id,

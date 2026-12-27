@@ -314,14 +314,15 @@
                 "  if (!root) return false;",
                 "  const t = root.innerText || '';",
                 "  if (root.querySelector('[class*=loading]') || /上传中/.test(t)) return false;",
-                "  if (/上传失败|格式错误|不支持|文件过大/.test(t)) return true;",
+                "  if (root.querySelector('[class*=error], [class*=fail]')) return true;",
+                "  if (/上传失败|上传出错|失败|格式错误|不支持|文件过大|网络异常|上传超时/.test(t)) return true;",
                 "  return !!root.querySelector('[class*=item-success], [class*=item-play-icon], video, img, canvas') || /删除|替换|重新上传/.test(t);",
                 "})()"
               ]
             }
           },
-          "timeoutMs": 180000,
-          "description": "主图视频上传结束（成功出现成功态封面/播放图标，或失败文案出现交给 verify 判）。抖店视频上传走 VOD，可能耗时数秒；判据只认 DOM 终态，不认固定等待时长。"
+          "timeoutMs": 90000,
+          "description": "主图视频上传结束（成功出现成功态封面/播放图标，或失败文案/错误态出现交给 verify 判）。抖店视频上传走 VOD，可能耗时数秒；判据只认 DOM 终态，不认固定等待时长；等待上限 90s，避免上传卡死时白等 3 分钟。"
         }
       }
     }
