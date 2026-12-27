@@ -1,5 +1,7 @@
 import type { ParamSchemaFragment } from './param-runtime.js';
 import { readPath } from './flow-branch.js';
+import { portOutputKey } from './flow-ports.js';
+import type { FlowNode } from './flow-types.js';
 
 export type BusinessOutcomeStatus = string;
 
@@ -35,6 +37,7 @@ export const BUSINESS_OUTCOME_SCHEMA: ParamSchemaFragment = {
 interface NodeRow {
   nodeId: string;
   status: string;
+  inputJson?: unknown;
   outputJson?: unknown;
   runId?: string | null;
   startedAt?: string | Date | null;
@@ -132,6 +135,29 @@ export function summarizeFlowRun(run: OutcomeRun): BusinessOutcome | null {
   ) && (row.status === 'success' || row.status === 'running' || !!row.startedAt || !!row.runId));
   if (!outputs.length && !protectedRows.length) return null;
 
+  type EdgeValueState = 'defined' | 'undefined' | 'no-output' | 'unknown';
+  const edgeValueState = (edge: Record<string, unknown>): EdgeValueState => {
+    const source = nodes.find((candidate) => candidate.id === edge.source);
+    if (!source || typeof edge.sourceHandle !== 'string') return 'no-output';
+    const sourceRows = rows.filter((candidate) => candidate.nodeId === edge.source && candidate.status === 'success');
+    if (sourceRows.length === 0) return 'no-output';
+    let sawUnknown = false;
+    for (const row of sourceRows) {
+      let parsed: unknown = row.outputJson ?? '{}';
+      if (typeof parsed === 'string') {
+        if (parsed.length > 1_000_000) { sawUnknown = true; continue; }
+        try { parsed = JSON.parse(parsed); } catch { sawUnknown = true; continue; }
+      }
+      const output = object(parsed);
+      if (!output) { sawUnknown = true; continue; }
+      if ('$ref' in output) { sawUnknown = true; continue; }
+      const raw = output[portOutputKey(source as unknown as FlowNode, edge.sourceHandle)];
+      const value = typeof edge.srcPath === 'string' ? readPath(raw, edge.srcPath) : raw;
+      if (value !== undefined) return 'defined';
+    }
+    return sawUnknown ? 'unknown' : 'undefined';
+  };
+
   const found: Array<{ outcome: BusinessOutcome; row: NodeRow }> = [];
   const visit = (nodeId: unknown, handle: unknown, path: unknown, seen: Set<unknown>): boolean => {
     if (typeof nodeId !== 'string' || typeof handle !== 'string' || seen.has(nodeId)) return false;
@@ -140,16 +166,85 @@ export function summarizeFlowRun(run: OutcomeRun): BusinessOutcome | null {
     const next = new Set(seen).add(nodeId);
     let hasEvidence = false;
     // 汇合和出参只转交数据；沿连线保留原始生产者，才能关联正确的运行回执。
-    if (node.type === 'flowOutput' || node.type === 'merge') {
+    if (node.type === 'flowOutput') {
       for (const edge of edges.filter((candidate) => candidate.target === nodeId && candidate.kind !== 'order')) {
         const upstream = typeof edge.srcPath === 'string' ? edge.srcPath : '$';
         const downstream = typeof path === 'string' ? path : '$';
         hasEvidence = visit(edge.source, edge.sourceHandle, `${upstream}${downstream.slice(1)}`, next) || hasEvidence;
       }
+    } else if (node.type === 'merge') {
+      // mergeValue picks the first declared input whose resolved value is not
+      // undefined; follow only that producer so inactive ports cannot leak a
+      // second business outcome into the summary.
+      const config = object(node.config);
+      const declared = Array.isArray(config?.inputs) && config.inputs.length > 0 ? config.inputs : null;
+      const ports = declared
+        ? declared.map((input) => object(input)?.id).filter((id): id is string => typeof id === 'string')
+        : ['a', 'b'];
+      const byPort = new Map(ports.flatMap((portId) => {
+        const edge = edges.find((candidate) =>
+          candidate.target === nodeId && candidate.targetHandle === portId && candidate.kind !== 'order');
+        return edge ? [[portId, edge] as const] : [];
+      }));
+      const constants = object(config?.constants);
+      const traverse = (edge: Record<string, unknown>) => {
+        const upstream = typeof edge.srcPath === 'string' ? edge.srcPath : '$';
+        const downstream = typeof path === 'string' ? path : '$';
+        hasEvidence = visit(edge.source, edge.sourceHandle, `${upstream}${downstream.slice(1)}`, next) || hasEvidence;
+      };
+      let selectedPort: string | null | undefined;
+      for (const row of rows.filter((candidate) => candidate.nodeId === nodeId && candidate.status === 'success')) {
+        if (row.inputJson === undefined || row.inputJson === null) continue;
+        let inputs: unknown = row.inputJson;
+        if (typeof inputs === 'string') {
+          if (inputs.length > 1_000_000) continue;
+          try { inputs = JSON.parse(inputs); } catch { continue; }
+        }
+        const parsedInputs = object(inputs);
+        if (!parsedInputs) continue;
+        // The runner persisted the exact resolved inputs; replay mergeValue's
+        // first-defined-port rule instead of guessing from upstream rows.
+        selectedPort = ports.find((portId) => parsedInputs[portId] !== undefined) ?? null;
+        break;
+      }
+      if (selectedPort !== undefined) {
+        const edge = selectedPort === null ? undefined : byPort.get(selectedPort);
+        // A skipped/failed direct upstream had no output to overwrite a same-port
+        // constant; leave the outcome on the merge's own product instead of
+        // attributing it to an ancestor along an inactive wire.
+        const upstreamRan = edge && rows.some((row) => row.nodeId === edge.source && row.status === 'success');
+        if (edge && upstreamRan) traverse(edge);
+      } else if (declared || byPort.size > 0) {
+        for (const portId of ports) {
+          const edge = byPort.get(portId);
+          const constant = constants?.[portId];
+          if (edge) {
+            const state = edgeValueState(edge);
+            if (state === 'defined') {
+              traverse(edge);
+              break;
+            }
+            // A successful upstream (even with an undefined projection) still
+            // overwrites a same-port constant in resolveInputs; only a skipped/
+            // failed upstream lets the constant stand.
+            if (state === 'unknown') break;
+            if (state === 'no-output' && constant !== undefined) break;
+            continue;
+          }
+          if (constant !== undefined) break;
+        }
+      } else {
+        // Older graphs/contract fixtures may use arbitrary merge port names
+        // without a declared inputs list; preserve wire-order relay there.
+        for (const edge of edges.filter((candidate) => candidate.target === nodeId && candidate.kind !== 'order')) {
+          traverse(edge);
+        }
+      }
     }
     if (hasEvidence) return true;
     for (const row of rows.filter((candidate) => candidate.nodeId === nodeId && candidate.status === 'success')) {
-      const value = parseObject(row.outputJson)?.[handle];
+      const outputKey = portOutputKey(node as unknown as FlowNode, handle);
+      const value = parseObject(row.outputJson)?.[outputKey];
       const result = readOutcome(typeof path === 'string' ? readPath(value, path) : value);
       if (result) {
         hasEvidence = true;
@@ -161,7 +256,7 @@ export function summarizeFlowRun(run: OutcomeRun): BusinessOutcome | null {
     }
     return hasEvidence;
   };
-  for (const output of outputs) visit(output.id, object(output.config)?.portId ?? 'value', undefined, new Set());
+  for (const output of outputs) visit(output.id, 'value', undefined, new Set());
 
   const unverified = protectedRows.find((row) => !found.some((candidate) => candidate.row === row));
   if (unverified) return uncertain('操作可能已发生，但缺少可读取的业务结果；重试前请核验外部状态', unverified);

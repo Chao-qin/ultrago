@@ -54,6 +54,9 @@ function harness() {
   const cancelled: string[] = [];
   const runner = new FlowRunnerService(prisma as never, null as never, null as never, null as never, null as never, null as never, null as never);
   Object.assign(runner, { reconciled: true, runs: { cancel: async (id: string) => { cancelled.push(id); return { ok: true }; } } });
+  // Existing cancellation tests exercise other node types; give the fixture
+  // script a handle for an already-exited process unless the test overrides it.
+  (runner as any).scriptProcs.set('script', Object.assign(new EventEmitter(), { pid: 999999, exitCode: 0, signalCode: null }));
   return { runner, parents, nodes, cancelled, prisma, snapshot };
 }
 
@@ -70,6 +73,31 @@ test('script cancellation is not settled until its owned process closes', async 
     await pending;
     assert.equal(nodes.find((row) => row.id === 'script')!.status, 'cancelled');
   } finally { kill.mock.restore(); }
+});
+
+test('a running script owned by another process is not reported as cleanly cancelled', async () => {
+  const { runner, nodes } = harness();
+  (runner as any).scriptProcs.delete('script');
+  await assert.rejects(runner.cancelRun('child'), /Flow cancellation incomplete/);
+  const script = nodes.find((row) => row.id === 'script')!;
+  assert.equal(script.status, 'running');
+  assert.match(script.errorMessage, /脚本进程句柄/);
+});
+
+test('an unconfirmed script cancellation stays incomplete across a restart', async () => {
+  const { runner, parents, nodes } = harness();
+  (runner as any).scriptProcs.delete('script');
+  await assert.rejects(runner.cancelRun('child'), /Flow cancellation incomplete/);
+  assert.equal(parents.get('child')?.status, 'cancelled');
+
+  // Next Console boot reclaims the orphaned script row; it cannot claim the
+  // process terminated, so a cancel retry must keep reporting incomplete.
+  await (runner as any).reconcile();
+  const script = nodes.find((row) => row.id === 'script')!;
+  assert.equal(script.status, 'cancelled');
+  assert.match(script.errorMessage, /取消未确认/);
+  await assert.rejects(runner.cancelRun('child'), /Flow cancellation incomplete/);
+  assert.match((parents.get('child') as { errorMessage?: string } | undefined)?.errorMessage ?? '', /取消未确认/);
 });
 
 test('cancellation recursively settles map instances and passive nodes, preserving completed work', async () => {

@@ -144,7 +144,10 @@ function isDuplicateName(e: unknown): boolean {
 export class FlowsService {
   private readonly logger = new Logger(FlowsService.name);
   private cancellationHandler?: (id: string) => Promise<void>;
-  private readonly resumes = new Map<string, Promise<Awaited<ReturnType<FlowsService['resumeRunLocked']>>>>();
+  private readonly resumes = new Map<string, {
+    trigger: "manual" | "api";
+    promise: Promise<Awaited<ReturnType<FlowsService['resumeRunLocked']>>>;
+  }>();
 
   registerCancellationHandler(handler: (id: string) => Promise<void>): void {
     this.cancellationHandler = handler;
@@ -638,9 +641,15 @@ export class FlowsService {
   }
 
   /** Public API trigger with optional caller-supplied idempotency key.
-   *  Returns `deduped: true` when an existing run owns the key. */
+   *  Returns `deduped: true` when an existing run owns the key. The key is
+   *  namespaced server-side so it can never collide with internal schedule or
+   *  resume keys sharing the (flowId, dedupeKey) unique index. */
   async triggerApi(id: string, params: ParamMap = {}, mode?: string, dedupeKey?: string) {
-    return this.triggerInternal(id, params, "api", mode, undefined, undefined, dedupeKey);
+    if (dedupeKey !== undefined && dedupeKey.trim() === "") {
+      throw new BadRequestException("dedupeKey must be a non-empty string");
+    }
+    const namespaced = dedupeKey === undefined ? undefined : `public:${dedupeKey}`;
+    return this.triggerInternal(id, params, "api", mode, undefined, undefined, namespaced);
   }
 
   private async triggerInternal(
@@ -1141,18 +1150,24 @@ export class FlowsService {
    * rows minted under the old ones, and the mismatch would show up as nodes
    * mysteriously starting from scratch — or not at all.
    */
-  resumeRun(id: string) {
+  resumeRun(id: string, trigger: "manual" | "api" = "manual") {
     const active = this.resumes.get(id);
-    if (active) return active;
-    // 仅协调本进程内的并发请求；跨进程仍需持久化约束才能保证唯一性。
-    const operation = this.resumeRunLocked(id).finally(() => {
-      if (this.resumes.get(id) === operation) this.resumes.delete(id);
+    if (active) {
+      if (active.trigger !== trigger) {
+        throw new BadRequestException(`该运行正在由 ${active.trigger} 入口续跑，请稍后查看子运行。`);
+      }
+      return active.promise;
+    }
+    // In-process calls coalesce on the Map; the stable resume dedupeKey below is
+    // the database backstop when two Console processes resume at once.
+    const operation = this.resumeRunLocked(id, trigger).finally(() => {
+      if (this.resumes.get(id)?.promise === operation) this.resumes.delete(id);
     });
-    this.resumes.set(id, operation);
+    this.resumes.set(id, { trigger, promise: operation });
     return operation;
   }
 
-  private async resumeRunLocked(id: string) {
+  private async resumeRunLocked(id: string, trigger: "manual" | "api") {
     const old = await this.getRun(id);
     if (old.status !== "failed") {
       // `cancelled` is deliberately not resumable: someone stopped this on
@@ -1169,30 +1184,26 @@ export class FlowsService {
     if (!flow.enabled) throw new BadRequestException(`flow "${flow.name}" is disabled`);
 
     // 终态与软删除都不能证明外部操作未提交，旧父运行不能另开恢复链。
-    const child = await this.prisma.flowRun.findFirst({
-      where: { parentFlowRunId: old.id, trigger: 'manual' },
-      orderBy: [{ queuedAt: 'desc' }, { id: 'desc' }],
-      include: { nodes: true },
-    });
-    if (child) {
-      if (!child.deletedAt && ['pending', 'running'].includes(child.status)) return child;
-      throw new BadRequestException(`该运行已续跑，请查看最新子运行 ${child.id} 并核验结果，不能从旧父运行再次续跑。`);
-    }
-
+    // 子流程节点也复用 parentFlowRunId，但 trigger=flow；恢复链只认 manual/api。
+    const resumeChild = await this.findResumeChild(old.id);
+    if (resumeChild) return this.settleExistingResumeChild(resumeChild, trigger);
     const graph = parseFlowGraph(old.graphSnapshot);
     const { seeded, before, carriedIterations, resumeBlockReason } = selectResumeRows(graph, old.nodes);
     if (resumeBlockReason) throw new BadRequestException(resumeBlockReason);
 
-    return this.prisma.flowRun.create({
+    try {
+      return await this.prisma.flowRun.create({
       data: {
         flowId: old.flowId,
         graphSnapshot: old.graphSnapshot,
-        trigger: "manual",
+        trigger,
         mode: old.mode,
         status: "pending",
         paramsJson: old.paramsJson,
         parentFlowRunId: old.id,
-        dedupeKey: `resume:${old.id}:${Date.now()}`,
+        // Stable per parent run: the (flowId, dedupeKey) index is the
+        // cross-process backstop against two consoles resuming at once.
+        dedupeKey: `resume:${old.id}`,
         nodes: {
           create: [
             ...carriedIterations.map((r) => ({
@@ -1232,7 +1243,36 @@ export class FlowsService {
         },
       },
       include: { nodes: true },
+      });
+    } catch (error) {
+      if (!isUniqueViolation(error)) throw error;
+      const existing = await this.findResumeChild(old.id);
+      if (existing) return this.settleExistingResumeChild(existing, trigger);
+      throw error;
+    }
+  }
+
+  private findResumeChild(parentId: string) {
+    return this.prisma.flowRun.findFirst({
+      where: { parentFlowRunId: parentId, trigger: { in: ["manual", "api"] } },
+      orderBy: [{ queuedAt: "desc" }, { id: "desc" }],
+      include: { nodes: true },
     });
+  }
+
+  private settleExistingResumeChild<Row extends {
+    id: string;
+    status: string;
+    trigger: string;
+    deletedAt: Date | null;
+  }>(child: Row, trigger: "manual" | "api"): Row {
+    if (!child.deletedAt && ["pending", "running"].includes(child.status)) {
+      if (child.trigger !== trigger) {
+        throw new BadRequestException(`该运行已由 ${child.trigger} 入口续跑，请查看最新子运行 ${child.id} 并核验结果。`);
+      }
+      return child;
+    }
+    throw new BadRequestException(`该运行已续跑，请查看最新子运行 ${child.id} 并核验结果，不能从旧父运行再次续跑。`);
   }
 }
 

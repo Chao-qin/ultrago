@@ -10,6 +10,7 @@ import { PublicApiGuard } from "./public-api.guard.js";
 import { PublicApiKeysController } from "./public-api.controller.js";
 import { LoopbackGuard } from "../settings/loopback.guard.js";
 import { RecordsService } from "../records/records.service.js";
+import { FlowCancellationIncompleteError } from "../flows/flow-cancellation.js";
 
 function matches(row: Record<string, unknown>, where: Record<string, unknown> = {}): boolean {
   return Object.entries(where).every(([key, expected]) => {
@@ -29,7 +30,7 @@ function setup(seed: {
   flows?: Array<Record<string, unknown>>;
   flowRuns?: Array<Record<string, unknown>>;
   schemaRecords?: Array<Record<string, unknown>>;
-} = {}, records: RecordsService = new RecordsService()) {
+} = {}, records: RecordsService = new RecordsService(), behavior: { cancelIncomplete?: string[] } = {}) {
   const keys: Array<Record<string, unknown>> = [];
   const books = seed.books ?? [];
   const runs = seed.runs ?? [];
@@ -41,7 +42,7 @@ function setup(seed: {
     triggerApi: [] as Array<Record<string, unknown>>,
     triggerFlow: [] as unknown[][],
     submitForm: [] as unknown[][],
-    resumeFlow: [] as string[],
+    resumeFlow: [] as unknown[][],
     keyUpdates: 0,
   };
   const prisma = {
@@ -139,13 +140,24 @@ function setup(seed: {
           : pendingForm,
       };
     },
-    cancelRun: async (id: string) => ({
-      ...(await flowsService.getRun(id)),
-      status: "cancelled",
-    }),
-    resumeRun: async (id: string) => {
-      calls.resumeFlow.push(id);
-      return { id: "flow-run-child", status: "pending" };
+    cancelRun: async (id: string) => {
+      if (behavior.cancelIncomplete?.includes(id)) {
+        const seeded = flowRunById.get(id);
+        if (seeded) Object.assign(seeded, { status: "cancelled", errorMessage: "取消未完成：book busy" });
+        throw new FlowCancellationIncompleteError(["book busy"]);
+      }
+      return {
+        ...(await flowsService.getRun(id)),
+        status: "cancelled",
+      };
+    },
+    resumeRun: async (id: string, trigger: "manual" | "api" = "manual") => {
+      calls.resumeFlow.push([id, trigger]);
+      const seeded = flowRunById.get(id);
+      if (seeded && seeded.status !== "failed") {
+        throw new BadRequestException(`flow run ${id} is ${String(seeded.status)} — 只有失败的运行可以续跑`);
+      }
+      return { id: "flow-run-child", status: "pending", trigger };
     },
     submitForm: async (...args: unknown[]) => {
       calls.submitForm.push(args);
@@ -321,10 +333,10 @@ test("public flow runs expose the final business outcome and failed node label",
       {
         id: "flow-run-success", flowId: "flow-1", deletedAt: null, status: "success",
         flow: { deletedAt: null, exposed: true },
-        graphSnapshot: JSON.stringify({ nodes: [{ id: "done", type: "flowOutput", config: { portId: "result", schema: outcomeSchema } }], edges: [] }),
+        graphSnapshot: JSON.stringify({ nodes: [{ id: "done", type: "flowOutput", config: { portId: "flowOutput-done", schema: outcomeSchema } }], edges: [] }),
         nodes: [{
           nodeId: "done", status: "success", iteration: null, runId: null, startedAt: new Date("2026-12-26T00:00:01Z"),
-          outputJson: JSON.stringify({ result: {
+          outputJson: JSON.stringify({ value: {
             status: "draft_saved", label: "已存草稿", level: "success", reason: "保存到草稿箱",
             missingRequired: [], resourceId: "3861911316549730594", receiptUrl: "https://fxg.jinritemai.com/ffa/g/draft",
           } }),
@@ -356,26 +368,49 @@ test("public flow runs expose the final business outcome and failed node label",
   assert.equal(failed.outcome, null);
 });
 
-test("public flow runs can be cancelled and failed runs resumed within the exposed scope", async () => {
+test("public cancel/resume only control API-triggered runs and report cancellation completeness", async () => {
   const { api, calls } = setup({
     flows: [FLOW],
     flowRuns: [
-      { id: "flow-run-live", flowId: "flow-1", deletedAt: null, status: "running", flow: { deletedAt: null, exposed: true } },
-      { id: "flow-run-child", flowId: "flow-1", deletedAt: null, status: "pending", flow: { deletedAt: null, exposed: true } },
-      { id: "flow-run-hidden", flowId: "flow-1", deletedAt: null, status: "running", flow: { deletedAt: null, exposed: false } },
+      { id: "flow-run-live", flowId: "flow-1", deletedAt: null, status: "running", trigger: "api", flow: { deletedAt: null, exposed: true } },
+      { id: "flow-run-failed", flowId: "flow-1", deletedAt: null, status: "failed", trigger: "api", flow: { deletedAt: null, exposed: true } },
+      { id: "flow-run-child", flowId: "flow-1", deletedAt: null, status: "pending", trigger: "api", flow: { deletedAt: null, exposed: true } },
+      { id: "flow-run-cancelled", flowId: "flow-1", deletedAt: null, status: "cancelled", trigger: "api", flow: { deletedAt: null, exposed: true } },
+      { id: "flow-run-internal", flowId: "flow-1", deletedAt: null, status: "failed", trigger: "schedule", flow: { deletedAt: null, exposed: true } },
+      { id: "flow-run-hidden", flowId: "flow-1", deletedAt: null, status: "running", trigger: "api", flow: { deletedAt: null, exposed: false } },
     ],
   });
 
   const cancelled = await api.cancelFlowRun("flow-run-live");
   assert.equal(cancelled.id, "flow-run-live");
   assert.equal(cancelled.status, "cancelled");
+  assert.deepEqual(cancelled.cancellation, { complete: true, retryable: false, error: null });
   await assert.rejects(() => api.cancelFlowRun("flow-run-hidden"), NotFoundException);
+  await assert.rejects(() => api.cancelFlowRun("flow-run-internal"), NotFoundException);
 
-  const resumed = await api.resumeFlowRun("flow-run-live");
+  const resumed = await api.resumeFlowRun("flow-run-failed");
   assert.equal(resumed.id, "flow-run-child");
   assert.equal(resumed.status, "pending");
-  assert.deepEqual(calls.resumeFlow, ["flow-run-live"]);
+  assert.equal(resumed.trigger, "api");
+  assert.deepEqual(calls.resumeFlow, [["flow-run-failed", "api"]]);
+  await assert.rejects(() => api.resumeFlowRun("flow-run-cancelled"), /只有失败的运行可以续跑/);
   await assert.rejects(() => api.resumeFlowRun("flow-run-hidden"), NotFoundException);
+  await assert.rejects(() => api.resumeFlowRun("flow-run-internal"), NotFoundException);
+
+  const incomplete = setup({
+    flows: [FLOW],
+    flowRuns: [
+      { id: "flow-run-stuck", flowId: "flow-1", deletedAt: null, status: "running", trigger: "api", flow: { deletedAt: null, exposed: true } },
+    ],
+  }, new RecordsService(), { cancelIncomplete: ["flow-run-stuck"] });
+  const partial = await incomplete.api.cancelFlowRun("flow-run-stuck");
+  assert.equal(partial.status, "cancelled");
+  assert.equal(partial.errorMessage, "取消未完成：book busy");
+  assert.deepEqual(partial.cancellation, {
+    complete: false,
+    retryable: true,
+    error: "取消未完成：book busy",
+  });
 });
 
 test("public schema-record endpoints expose only records owned by exposed book/flow runs", async () => {

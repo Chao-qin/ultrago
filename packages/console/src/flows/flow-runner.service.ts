@@ -10,6 +10,7 @@
  * 东西必须被驱动到终态，否则它会卡住后续所有运行。
  */
 import { BadRequestException, Inject, Injectable, Logger, forwardRef, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
+import { FlowCancellationIncompleteError } from './flow-cancellation.js';
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -246,7 +247,16 @@ export class FlowRunnerService implements OnModuleInit, OnModuleDestroy {
       },
       script: async (row) => {
         const proc = this.scriptProcs.get(row.id);
-        if (!proc?.pid || proc.exitCode !== null || proc.signalCode !== null) return;
+        if (!proc?.pid) {
+          // Another Console process may own the child, or the handle was lost
+          // across a restart. A running script cannot be declared terminated
+          // without a live handle; leave it running and report cleanup pending.
+          if (row.status === "running") {
+            throw new Error("脚本进程句柄不在本进程，无法确认已终止，请核验残留进程后重试取消");
+          }
+          return;
+        }
+        if (proc.exitCode !== null || proc.signalCode !== null) return;
         let closed: () => void;
         const stopped = new Promise<void>((done) => { closed = done; proc.once('close', closed); });
         try { terminateScriptTree(proc); await stopped; }
@@ -265,7 +275,12 @@ export class FlowRunnerService implements OnModuleInit, OnModuleDestroy {
     };
     await Promise.all(rows.map(async (row) => {
       const activeMap = row.nodeType === 'map' && row.status === 'success' && !mapIsDone(readMapState(safeJson(row.outputJson)) ?? initialMapState([]));
-      if (!['pending', 'running'].includes(row.status) && !activeMap) return;
+      if (!['pending', 'running'].includes(row.status) && !activeMap) {
+        const unconfirmed = row.status === 'cancelled' && typeof row.errorMessage === 'string'
+          && (row.errorMessage.startsWith('取消未完成') || row.errorMessage.startsWith('取消未确认'));
+        if (unconfirmed) failures.push(`${row.id}: ${row.errorMessage}`);
+        return;
+      }
       try {
         if (this.starting.has(row.id) && ((row.nodeType === 'book' && !row.runId) || (row.nodeType === 'flow' && !row.childFlowRunId))) {
           throw new Error('startup cleanup pending; cancellation will retry after attachment');
@@ -297,7 +312,7 @@ export class FlowRunnerService implements OnModuleInit, OnModuleDestroy {
       where: { id, status: 'cancelled' },
       data: { errorMessage: failures.length ? `取消未完成：${failures.join('; ')}` : null },
     });
-    if (failures.length) throw new Error(`Flow cancellation incomplete: ${failures.join('; ')}`);
+    if (failures.length) throw new FlowCancellationIncompleteError(failures);
   }
 
   /** Called from the dispatcher's tick. Never throws into the caller: a broken
@@ -379,7 +394,7 @@ export class FlowRunnerService implements OnModuleInit, OnModuleDestroy {
         data: {
           status: 'cancelled',
           finishedAt: new Date(),
-          errorMessage: 'console 重启后脚本进程句柄丢失，无法确认终止结果，请检查残留进程',
+          errorMessage: '取消未确认：console 重启后脚本进程句柄丢失，无法确认终止结果，请检查残留进程',
         },
       });
       if (cancelled.count) continue;

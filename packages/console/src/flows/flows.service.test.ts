@@ -376,9 +376,18 @@ function resumeOver(parent: Record<string, unknown>, opts: {
       findFirst: async ({ where }: { where: Record<string, unknown> }) => {
         if (where.parentFlowRunId !== undefined) {
           const statuses = (where.status as { in?: string[] } | undefined)?.in;
+          const trigger = where.trigger;
+          const triggerMatches = (actual: unknown) => {
+            if (trigger === undefined) return true;
+            if (typeof trigger === "string") return actual === trigger;
+            if (trigger && typeof trigger === "object" && Array.isArray((trigger as { in?: unknown[] }).in)) {
+              return (trigger as { in: unknown[] }).in.includes(actual);
+            }
+            return false;
+          };
           const found = children.find((child) =>
             child.parentFlowRunId === where.parentFlowRunId &&
-            (where.trigger === undefined || child.trigger === where.trigger) &&
+            triggerMatches(child.trigger) &&
             (!statuses || statuses.includes(String(child.status))) &&
             (where.deletedAt !== null || child.deletedAt == null),
           ) ?? null;
@@ -541,14 +550,35 @@ test("a disabled flow cannot be resumed either, because resuming starts a run", 
 test("resuming twice returns the run already in flight instead of starting a second one", async () => {
   // A double click would otherwise mint two runs that each redo the same
   // unfinished nodes — and those nodes are the ones that drive a browser.
-  // `dedupeKey` cannot help: it carries a timestamp, so it is unique per call
-  // by construction and the index can never fire.
+  // The in-process Map coalesces callers; the stable `resume:<parentId>` key is
+  // the cross-process backstop enforced by the (flowId, dedupeKey) index.
   const inFlight = { id: "child-1", status: "running", parentFlowRunId: "r1" };
   const { svc, created } = resumeOver(parentRun([row("in", "success"), row("t", "failed")]), { liveChild: inFlight });
 
   const result = await svc.resumeRun("r1");
   assert.equal((result as { id: string }).id, "child-1", "拿到的是已经在跑的那条,不是新的");
   assert.deepEqual(created, [], "没有建第二条");
+});
+
+test("API resume records api provenance and ignores flow-triggered subflow children", async () => {
+  const { svc, created } = resumeOver(
+    parentRun([row("in", "success"), row("t", "failed")]),
+    { liveChild: { id: "subflow-child", trigger: "flow", status: "running", parentFlowRunId: "r1" } },
+  );
+  const result = await svc.resumeRun("r1", "api");
+  assert.equal((result as { id: string }).id, "child-1");
+  assert.equal(created.length, 1);
+  assert.equal(created[0].trigger, "api");
+  assert.equal(created[0].dedupeKey, "resume:r1");
+});
+
+test("manual and API resume entries do not adopt each other's live child", async () => {
+  const { svc, created } = resumeOver(
+    parentRun([row("in", "success"), row("t", "failed")]),
+    { liveChild: { id: "manual-child", trigger: "manual", status: "running", parentFlowRunId: "r1" } },
+  );
+  await assert.rejects(() => svc.resumeRun("r1", "api"), /已由 manual 入口续跑/);
+  assert.deepEqual(created, []);
 });
 
 const bookResumeParent = (

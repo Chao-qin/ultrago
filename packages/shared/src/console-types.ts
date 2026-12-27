@@ -1130,6 +1130,19 @@ export interface PublicFlowRun {
   pendingReview?: FlowPendingReview | null;
 }
 
+/** Cancellation may have marked the run `cancelled` while a node cleanup is
+ *  still pending; `complete:false` means retry cancel, not that the run is
+ *  still running normally. */
+export interface PublicFlowCancellation {
+  complete: boolean;
+  retryable: boolean;
+  error: string | null;
+}
+
+export interface PublicFlowCancelResult extends PublicFlowRun {
+  cancellation: PublicFlowCancellation;
+}
+
 export interface PublicRunAccepted {
   id: string;
   status: string;
