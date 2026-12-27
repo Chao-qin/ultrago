@@ -126,15 +126,15 @@ export function registerTabsTools({ server, call, resolvedTarget, claimFor, setC
       url: z.string().optional(), focused: looseBool.optional(), minimized: looseBool.optional(),
       left: z.coerce.number().optional(), top: z.coerce.number().optional(),
       width: z.coerce.number().optional(), height: z.coerce.number().optional(),
-      restoreFocus: looseBool.optional(),
+      restoreFocus: looseBool.optional(), restoreSystemFocus: looseBool.optional(),
     },
-    async ({ url, focused, minimized, left, top, width, height, restoreFocus }) => {
+    async ({ url, focused, minimized, left, top, width, height, restoreFocus, restoreSystemFocus }) => {
       try {
         if (url) {
           const d = domainAllowed(url);
           if (!d.ok) return fail(d.reason);
         }
-        const r = await call(RpcMethod.NewWindow, { url, focused, minimized, left, top, width, height, restoreFocus });
+        const r = await call(RpcMethod.NewWindow, { url, focused, minimized, left, top, width, height, restoreFocus, restoreSystemFocus });
         const b = r.bounds;
         // Report where it ACTUALLY landed: Chrome clamps off-screen coordinates
         // on some platforms, and asking is the only way to find out.
