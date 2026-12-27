@@ -70,3 +70,31 @@ test("preview readback labels native and custom controls and reports completenes
   assert.equal(result.formSnapshot.complete, true);
   assert.ok(Array.isArray(result.formSnapshot.limitations) && result.formSnapshot.limitations.length > 0);
 });
+
+test("3:4 crop tracks the same section when the prompt disappears, never a detached section", async () => {
+  const book = JSON.parse(await readFile(new URL("../resource/playbooks/doudian-publish-canonical.json", import.meta.url), "utf8"));
+  const code = book.steps.find(s => s.goal.startsWith("填充「主图3:4」")).action.params.code.join("\n");
+  const run = new Function("document", "bcpDom", "Date", "setTimeout", "bcpDeadline", "return " + code);
+  for (const mode of ["stable", "detached", "empty", "existing"]) {
+    let now = 0, clicks = 0;
+    const section = {
+      innerText: "主图3:4 从1:1主图智能裁剪",
+      isConnected: true,
+      contains: el => el === label && label.parentElement === section,
+      querySelectorAll: () => Array.from({ length: mode === "existing" ? 1 : mode === "empty" ? 0 : Math.min(2, now / 1500) }, () => ({})),
+    };
+    const label = { textContent: "主图3:4", children: [], parentElement: section };
+    const button = { textContent: "从1:1主图智能裁剪", children: [] };
+    const result = await run({ querySelectorAll: () => [label, button] }, {
+      visible: () => true,
+      press: () => {
+        clicks++;
+        section.innerText = "主图3:4";
+        if (mode === "detached") section.isConnected = false;
+      },
+    }, { now: () => now }, (resolve, ms) => { now += ms; resolve(); }, 72000);
+    assert.equal(clicks, mode === "existing" ? 0 : 1);
+    assert.equal(now, mode === "existing" ? 0 : mode === "stable" ? 6000 : 72000);
+    assert.equal(result.ok, mode === "stable" || mode === "existing");
+  }
+});

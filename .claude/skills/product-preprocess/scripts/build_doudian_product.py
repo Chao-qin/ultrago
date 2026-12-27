@@ -2472,7 +2472,7 @@ def build_doudian_product(
     # [4/4] canonical + overlay 合并 + SKU 剔除 + addv2 投影
     image_assets: dict[str, bytes] | None = {} if download_images else None
     image_scope = timings.stage('llm_image_work') if download_images else nullcontext()
-    with image_scope:
+    with image_scope, (timings.stage("canonical_image_preparation") if download_images else nullcontext()):
         canonical = build_canonical(
             raw,
             profile,
@@ -2611,7 +2611,7 @@ def build_doudian_product(
     detection_complete = False
     if not no_project:
         try:
-            with timings.stage('llm_image_work'):
+            with timings.stage('llm_image_work'), timings.stage('image_text_detection'):
                 print('  开始图片与文案检测', file=sys.stderr, flush=True)
                 findings = collect_findings(canonical, image_assets, no_llm, deadline=_LLM_DEADLINE)
         except DetectorUnavailable as exc:
@@ -2631,7 +2631,7 @@ def build_doudian_product(
         projection_verdict = verdict(canonical)
 
     if image_assets and projection_error is None:
-        with timings.stage('llm_image_work'):
+        with timings.stage('llm_image_work'), timings.stage('image_bed_upload'):
             upload_canonical_images(
                 canonical,
                 image_assets,

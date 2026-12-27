@@ -700,9 +700,8 @@ def _inspect_image_bytes(role: str, idx: int, img: dict, data: bytes, report) ->
         return
     try:
         with Image.open(io.BytesIO(data)) as im:
-            im.verify()
-        with Image.open(io.BytesIO(data)) as im:
             w, h = im.size
+            im.verify()
     except Exception as exc:
         report.warnings.append(finding(
             "image_inspect_failed",
