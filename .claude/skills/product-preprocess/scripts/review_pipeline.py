@@ -178,14 +178,30 @@ def _image_detection_complete(canonical):
     images = canonical.get("images") or {}
     pairs = []
     for role in ("main", "detail"):
-        for image in images.get(role) or []:
+        for index, image in enumerate(images.get(role) or []):
             if isinstance(image, dict):
-                pairs.append(image)
+                pairs.append((role, index, image))
     if not pairs:
         return False, "商品没有主图或详情图，无法确认检测状态"
-    for index, image in enumerate(pairs):
-        if image.get("checked") is not True:
-            return False, f"第 {index + 1} 张图片未通过检测检查（checked != true），请先重新预处理或移除该图片"
+    report = canonical.get("qualityReport") or {}
+    flagged_paths = {
+        item.get("field")
+        for item in (report.get("risks") or [])
+        if isinstance(item, dict) and isinstance(item.get("field"), str)
+    }
+    for role, index, image in pairs:
+        if image.get("checked") is True:
+            continue
+        path = f"/images/{role}/{index}"
+        # Preprocessing leaves checked=false for images that produced a finding
+        # (the risk is recorded at the same field). Those images WERE inspected;
+        # only an unchecked image with no recorded finding is an unknown state.
+        if path in flagged_paths:
+            continue
+        return False, (
+            f"canonical.images.{role}[{index}] 未检测（checked != true 且 qualityReport 无对应风险记录），"
+            "请先重新预处理或移除该图片"
+        )
     return True, None
 
 

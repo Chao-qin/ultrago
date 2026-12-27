@@ -155,3 +155,15 @@ test('receipt refresh is an explicit reload and readback has no navigation side 
   assert.doesNotMatch(receiptCode, /location\.reload\(\)/);
   assert.match(receiptCollect.action.params.code.join('\n'), /missing submit receipt/);
 });
+
+test('category wait gate and action accept the same clickable entry elements', () => {
+  const categoryStep = book.steps.find((step) => step.goal?.startsWith('等抖店的自动类目匹配落定'));
+  assert.ok(categoryStep, 'missing category prefill step');
+  const actionCode = categoryStep.action.params.code.join('\n');
+  const gateCode = book.pages.doudian.signals.categoryPrefillSettled.condition.script.code.join('\n');
+  assert.match(actionCode, /querySelectorAll\('span,a,button,div'\)/);
+  assert.match(actionCode, /const deadline = Math\.min\(DL, Date\.now\(\) \+ 25000\)/);
+  assert.match(actionCode, /body: \(document\.body\.innerText/);
+  assert.doesNotMatch(gateCode, /更多推荐/, 'gate must not pass on an entry the action cannot click');
+  assert.match(gateCode, /\^\(手动选择类目\|修改\)\$/);
+});

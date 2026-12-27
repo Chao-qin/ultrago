@@ -406,6 +406,7 @@ SchemaRecord 只返回 `source` 属于已暴露且未删除的 Book 运行（`ru
 `{ document, issues?, title?, description?, allowedActions?, meta? }`，运行详情页展示字段级问题标记与可编辑 JSON；
 用户选择节点配置的动作（默认 `publish` / `draft` / `cancel`）并可附带 `note` 与编辑后的 `document`。
 提交时服务端校验动作合法性（`allowedActions` 与节点配置无交集时 fail-closed，不提供任何动作）、不可变路径与 `documentSchema` 契约，重复提交被拒绝。
+图片检测状态按「`checked=true` 或 qualityReport 记录该图片路径的风险」判定为已检测：检测命中图片会保留 `checked=false` 并落风险，重校验允许保存草稿；只有 `checked!=true` 且无风险记录的图片才视为未检测并拒绝。
 节点产出 `{ result, decision, document, edited, edits, note, reviewId, reviewedAt, ...hash }`，其中 `edits` 是 JSON Pointer 级 diff。
 发布流程入参 `reviewMode`（默认 `always`）控制审阅策略，且不与 `mode` 并存（组合 flow 不暴露 `mode`，最终落点唯一由 revalidate 决定）：
 - `always`：填表预检 + 每次暂停审阅（当前默认）；

@@ -283,6 +283,26 @@ class RevalidateTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             revalidate_canonical(doc, decision="draft", schema=SCHEMA_FIXTURE, props_by_leaf=PROPS)
 
+    def test_flagged_image_with_recorded_risk_is_considered_detected(self):
+        doc = canonical()
+        doc["images"]["detail"][0]["checked"] = False
+        doc["qualityReport"]["risks"] = [{
+            "code": "infringing_trademark",
+            "message": "疑似他人商标",
+            "field": "/images/detail/0",
+            "evidence": "实拍拍摄",
+        }]
+        result = revalidate_canonical(doc, decision="draft", schema=SCHEMA_FIXTURE, props_by_leaf=PROPS)
+        self.assertEqual(result["mode"], "draft")
+        self.assertTrue(result["publication"]["canDraft"])
+        self.assertEqual(doc["images"]["detail"][0]["checked"], False)
+
+    def test_unchecked_image_without_recorded_risk_is_rejected_with_pointer(self):
+        doc = canonical()
+        doc["images"]["detail"][0]["checked"] = False
+        with self.assertRaisesRegex(ValueError, r"images\.detail\[0\]"):
+            revalidate_canonical(doc, decision="draft", schema=SCHEMA_FIXTURE, props_by_leaf=PROPS)
+
     def test_revalidate_does_not_mutate_input_document(self):
         doc = canonical()
         doc["title"]["text"] = "最好的玩具挂件"
