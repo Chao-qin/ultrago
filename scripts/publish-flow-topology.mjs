@@ -53,8 +53,16 @@ export function applyTopology(graph, { capture, publish, preview, resolveCategor
   const cancelOutcome = ensureNode(graph, 'script-cancel-outcome', 'script', { x: 3400, y: 120 });
   const revalidate = ensureNode(graph, 'script-revalidate', 'script', { x: 3400, y: -200 });
   const publishNode = ensureNode(graph, 'book-publish', 'book', { x: 3700, y: -100 });
-  const merge = ensureNode(graph, 'merge-business-outcome', 'merge', { x: 4000, y: 0 });
-  const output = ensureNode(graph, 'flow-business-outcome', 'flowOutput', { x: 4300, y: 0 });
+  const packageResult = ensureNode(graph, 'script-route-platform-result', 'script', { x: 4000, y: -100 });
+  const lateCheckBranch = ensureNode(graph, 'branch-platform-check', 'branch', { x: 4250, y: -100 });
+  const lateBuild = ensureNode(graph, 'script-build-platform-review', 'script', { x: 4400, y: -420 });
+  const lateReview = ensureNode(graph, 'review-platform-check', 'review', { x: 4600, y: -300 });
+  const lateDecision = ensureNode(graph, 'branch-platform-decision', 'branch', { x: 4900, y: -300 });
+  const lateCancel = ensureNode(graph, 'script-cancel-platform-review', 'script', { x: 5200, y: 80 });
+  const lateRevalidate = ensureNode(graph, 'script-revalidate-platform-review', 'script', { x: 5200, y: -300 });
+  const latePublish = ensureNode(graph, 'book-publish-after-platform-review', 'book', { x: 5500, y: -300 });
+  const merge = ensureNode(graph, 'merge-business-outcome', 'merge', { x: 5800, y: 0 });
+  const output = ensureNode(graph, 'flow-business-outcome', 'flowOutput', { x: 6100, y: 0 });
 
   input.label = '商品预处理与发布入参';
   input.config = {
@@ -141,9 +149,9 @@ export function applyTopology(graph, { capture, publish, preview, resolveCategor
   reviewNode.label = '人工审阅确认';
   reviewNode.config = {
     title: '商品审阅确认',
-    description: '核对表单预检问题；可修改标题、SKU 价格/库存和类目属性，图片/类目/质量报告/来源资质/店铺配置不可修改。确认后会重新校验并重跑发布 book（不重做采集与预处理）；不满足发布条件会自动降级为草稿。',
+    description: '核对表单预检问题；可修改标题、SKU 价格/库存和类目属性，图片/类目/质量报告/来源资质/店铺配置不可修改。继续发布前会校验当前内容。仅保存草稿时请选择「保存草稿」。',
     documentSchemaRef: { name: 'canonical-product', version: 10 },
-    documentValidator: 'canonical-product',
+    validatorNodeId: revalidate.id,
     immutablePaths: [
       '/category',
       '/images',
@@ -185,8 +193,44 @@ export function applyTopology(graph, { capture, publish, preview, resolveCategor
   mergeReviewDecision.config = { inputs: [{ id: 'reviewed', label: '人工审阅' }, { id: 'auto', label: '自动落点' }] };
   publishNode.label = '抖店发布或存草稿';
   publishNode.config = { bookId: publish.id, mode: 'auto', resumePolicy: 'verify-before-retry' };
+  packageResult.label = '关联填写检查结果与本次商品';
+  packageResult.config = {
+    language: 'ts',
+    source: 'return { ...params, needsReview: params.receipt.needsReview === true };',
+    inputSchema: {
+      type: 'object', required: ['canonical', 'publication', 'receipt'],
+      properties: {
+        canonical: clone(REVIEW_REVALIDATE_OUTPUT_SCHEMA.properties.canonical),
+        publication: clone(REVIEW_REVALIDATE_OUTPUT_SCHEMA.properties.publication),
+        receipt: { type: 'object', properties: { needsReview: { type: 'boolean' }, outcome: clone(BUSINESS_OUTCOME_SCHEMA) } },
+      },
+    },
+    outputSchema: { type: 'object' },
+  };
+  lateCheckBranch.label = '提交前检查是否要求补填';
+  lateCheckBranch.config = {
+    cases: [{ id: 'review', label: '返回人工补填', left: '$.needsReview', op: 'isTrue' }],
+    otherwise: true,
+  };
+  lateBuild.label = '整理抖店检查结果';
+  lateBuild.config = clone(buildReview.config);
+  lateReview.label = '抖店检查补填';
+  lateReview.config = {
+    ...clone(reviewNode.config),
+    title: '抖店检查补填',
+    description: '商品还未发布或保存草稿。请处理下方问题，再选择继续发布、保存草稿或取消。',
+    validatorNodeId: lateRevalidate.id,
+  };
+  lateDecision.label = '补填后是否取消';
+  lateDecision.config = clone(decisionBranch.config);
+  lateCancel.label = '取消本次发布';
+  lateCancel.config = clone(cancelOutcome.config);
+  lateRevalidate.label = '校验补填后的商品';
+  lateRevalidate.config = clone(revalidate.config);
+  latePublish.label = '提交补填后的商品';
+  latePublish.config = { ...publishNode.config, constants: { checkErrorPolicy: 'review' } };
   merge.label = '业务结果';
-  merge.config = { inputs: [{ id: 'completed' }, { id: 'stopped' }, { id: 'cancelled' }] };
+  merge.config = { inputs: [{ id: 'completed' }, { id: 'stopped' }, { id: 'cancelled' }, { id: 'afterPlatformReview' }, { id: 'platformCancelled' }] };
   output.label = '业务结果';
   output.config = { portId: 'value', schema: clone(BUSINESS_OUTCOME_SCHEMA) };
 
@@ -194,14 +238,16 @@ export function applyTopology(graph, { capture, publish, preview, resolveCategor
     captureNode.id, resolveNode.id, categoryBranch.id, resolvedTransform.id, mergeCategory.id,
     preprocess.id, branch.id, reviewPolicy.id, reviewModeBranch.id, previewNode.id, buildReview.id,
     reviewGate.id, reviewPauseBranch.id, reviewNode.id, decisionBranch.id, mergeAutoDecision.id,
-    mergeReviewDecision.id, cancelOutcome.id, revalidate.id, publishNode.id, merge.id, output.id,
+    mergeReviewDecision.id, cancelOutcome.id, revalidate.id, publishNode.id, packageResult.id, lateCheckBranch.id, lateBuild.id, lateReview.id,
+    lateDecision.id, lateCancel.id, lateRevalidate.id, latePublish.id, merge.id, output.id,
   ]);
   return {
     nodes: {
       input, captureNode, resolveNode, categoryBranch, resolvedTransform, mergeCategory,
       preprocess, branch, reviewPolicy, reviewModeBranch, previewNode, buildReview, reviewGate,
       reviewPauseBranch, reviewNode, decisionBranch, mergeAutoDecision, mergeReviewDecision,
-      cancelOutcome, revalidate, publishNode, merge, output,
+      cancelOutcome, revalidate, publishNode, packageResult, lateCheckBranch, lateBuild, lateReview,
+      lateDecision, lateCancel, lateRevalidate, latePublish, merge, output,
     },
     managedTargets,
   };
@@ -212,7 +258,8 @@ export function appendTopologyEdges(graph, nodes) {
     input, captureNode, resolveNode, categoryBranch, resolvedTransform, mergeCategory,
     preprocess, branch, reviewPolicy, reviewModeBranch, previewNode, buildReview, reviewGate,
     reviewPauseBranch, reviewNode, decisionBranch, mergeAutoDecision, mergeReviewDecision,
-    cancelOutcome, revalidate, publishNode, merge, output,
+    cancelOutcome, revalidate, publishNode, packageResult, lateCheckBranch, lateBuild, lateReview,
+    lateDecision, lateCancel, lateRevalidate, latePublish, merge, output,
   } = nodes;
   const wire = (id, source, sourceHandle, target, targetHandle, srcPath) => ({
     id, source: source.id, sourceHandle, target: target.id, targetHandle, kind: 'data', ...(srcPath ? { srcPath } : {}),
@@ -258,7 +305,26 @@ export function appendTopologyEdges(graph, nodes) {
     wire('edge-revalidate-publication', revalidate, 'output', publishNode, 'publication', '$.publication'),
     wire('edge-revalidate-mode', revalidate, 'output', publishNode, 'mode', '$.mode'),
     wire('edge-cancelled', cancelOutcome, 'output', merge, 'cancelled'),
-    wire('edge-completed', publishNode, 'outputs', merge, 'completed', '$.outcome'),
+    wire('edge-revalidate-review-mode', mergeReviewDecision, 'output', revalidate, 'reviewMode', '$.reviewMode'),
+    wire('edge-publish-check-policy', revalidate, 'output', publishNode, 'checkErrorPolicy', '$.checkErrorPolicy'),
+    wire('edge-publish-platform-result', publishNode, 'outputs', packageResult, 'receipt'),
+    wire('edge-platform-result-product', revalidate, 'output', packageResult, 'canonical', '$.canonical'),
+    wire('edge-platform-result-eligibility', revalidate, 'output', packageResult, 'publication', '$.publication'),
+    wire('edge-platform-check-branch', packageResult, 'output', lateCheckBranch, 'input'),
+    wire('edge-completed', lateCheckBranch, 'otherwise', merge, 'completed', '$.receipt.outcome'),
+    wire('edge-late-review-preview', lateCheckBranch, 'review', lateBuild, 'preview', '$.receipt'),
+    wire('edge-late-review-product', lateCheckBranch, 'review', lateBuild, 'canonical', '$.canonical'),
+    wire('edge-late-review-publication', lateCheckBranch, 'review', lateBuild, 'publication', '$.publication'),
+    wire('edge-late-review-envelope', lateBuild, 'output', lateReview, 'input'),
+    wire('edge-late-decision', lateReview, 'result', lateDecision, 'input'),
+    wire('edge-late-cancel', lateDecision, 'cancel', lateCancel, 'note', '$.note'),
+    wire('edge-late-document', lateDecision, 'otherwise', lateRevalidate, 'document', '$.document'),
+    wire('edge-late-revalidate-decision', lateDecision, 'otherwise', lateRevalidate, 'decision', '$.decision'),
+    wire('edge-late-publish-product', lateRevalidate, 'output', latePublish, 'product', '$.canonical'),
+    wire('edge-late-publish-publication', lateRevalidate, 'output', latePublish, 'publication', '$.publication'),
+    wire('edge-late-publish-mode', lateRevalidate, 'output', latePublish, 'mode', '$.mode'),
+    wire('edge-late-completed', latePublish, 'outputs', merge, 'afterPlatformReview', '$.outcome'),
+    wire('edge-late-cancelled', lateCancel, 'output', merge, 'platformCancelled'),
     wire('edge-stopped', branch, 'otherwise', merge, 'stopped', '$.outcome'),
     wire('edge-business-outcome', merge, 'output', output, 'value'),
   );

@@ -198,7 +198,8 @@ export function SchemaField({
   const resolver = schemaResolver ?? autoResolver;
   const root = rootSchema ?? asJsSchema(schemaInput);
   const schema = resolvedSchema(asJsSchema(schemaInput), resolver, root);
-  const type = schema.type;
+  const types = Array.isArray(schema.type) ? schema.type.filter((value) => value !== "null") : null;
+  const type = types?.length === 1 ? types[0] : schema.type;
   const description = schema.description;
 
   if (type === "object" && schema.properties) {
@@ -211,7 +212,7 @@ export function SchemaField({
             key={key}
             schema={child}
             name={[...name, key]}
-            label={key}
+            label={typeof child.title === "string" ? child.title : key}
             required={requiredChildren.has(key)}
             schemaResolver={resolver}
             rootSchema={root}
@@ -239,7 +240,7 @@ export function SchemaField({
                     <Typography.Text type="secondary">第 {index + 1} 项</Typography.Text>
                     {!readOnly ? <Button type="text" danger size="small" icon={<DeleteOutlined />} onClick={() => remove(field.name)} title="删除此项" /> : null}
                   </div>
-                  <SchemaField schema={itemSchema} name={[...name, field.name]} schemaResolver={resolver} rootSchema={root} readOnly={readOnly} />
+                  <SchemaField schema={itemSchema} name={[field.name]} schemaResolver={resolver} rootSchema={root} readOnly={readOnly} />
                 </div>
               ))}
             </>

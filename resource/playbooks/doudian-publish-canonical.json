@@ -1,8 +1,8 @@
 {
   "name": "doudian-publish-canonical",
   "goal": "根据 canonical 商品资料填写抖店表单：填写检查通过后按期望落点发布或存草稿；填写检查有错误时保存草稿，回传实际落点与待补内容。",
-  "paramSchemaRef": "book-input-doudian-publish-canonical@9",
-  "outputSchemaRef": "book-output-doudian-publish-canonical@3",
+  "paramSchemaRef": "book-input-doudian-publish-canonical@10",
+  "outputSchemaRef": "book-output-doudian-publish-canonical@4",
   "schemaVersion": 2,
   "params": [
     {
@@ -57,6 +57,19 @@
             }
           }
         }
+      }
+    },
+    {
+      "name": "checkErrorPolicy",
+      "required": false,
+      "description": "填写检查拦住发布时的处理方式",
+      "default": "draft",
+      "schema": {
+        "type": "string",
+        "enum": [
+          "draft",
+          "review"
+        ]
       }
     }
   ],
@@ -3729,6 +3742,39 @@
       }
     },
     {
+      "goal": "填写检查阻断发布时按策略交还 Flow 处理",
+      "page": "doudian",
+      "gate": {
+        "all": [
+          "createReady"
+        ]
+      },
+      "finishOnOutput": true,
+      "verify": {
+        "actionSucceeded": true
+      },
+      "onFail": "escalate",
+      "action": {
+        "method": "local.eval",
+        "params": {
+          "code": [
+            "if ('{{checkErrorPolicy}}' !== 'review') return null;",
+            "const row = results.at(-1);",
+            "const raw = row?.value;",
+            "const checked = raw?.value ?? raw;",
+            "if (checked?.checked !== true || !Array.isArray(checked.checkErrors)) throw new Error('缺少已验证的填写检查结果');",
+            "if (checked.intendedMode !== 'publish' || checked.checkErrors.length === 0) return null;",
+            "return {",
+            "  ok: false, productId: null, status: null, needsReview: true,",
+            "  checkErrors: checked.checkErrors, missingRequired: checked.missingRequired, formSnapshot: null,",
+            "  outcome: { status: 'needs_input', label: '待补填', level: 'warning',",
+            "    reason: '抖店填写检查仍有缺项，尚未提交商品', missingRequired: checked.missingRequired },",
+            "};"
+          ]
+        }
+      }
+    },
+    {
       "goal": "按填写检查后的实际落点提交：检查通过且期望 publish 时点「发布商品」，有填写错误或期望 draft 时点「保存草稿」。成功后导航到对应回执页。提交失败必须 escalate，不能重复点击造成重复提交。",
       "verify": {
         "evalCheck": {
@@ -3782,7 +3828,6 @@
             "  if (!el) return { ok: false, reason: '没找到落点按钮', want, mode };",
             "  el.scrollIntoView({ block: 'center' });",
             "  press(el);",
-            "  const DL2 = bcpDeadline;",
             "  const success = () => {",
             "    const dlg = [...document.querySelectorAll('[class*=modal],[role=dialog]')]",
             "      .filter(vis)",
@@ -3791,10 +3836,7 @@
             "    const left = !/\\/ffa\\/g\\/create/.test(location.href);",
             "    return dlg || toast || left;",
             "  };",
-            "  while (Date.now() < DL2) {",
-            "    await bcpWait.sleep(800);",
-            "    if (success()) break;",
-            "  }",
+            "  await bcpWait.until(success, Math.max(0, bcpDeadline - Date.now()), 800);",
             "  if (success()) {",
             "    const path = mode === 'publish' ? '/ffa/g/list' : '/ffa/g/draft';",
             "    /* 成功凭据已拿到，顺手发起去回执页的导航。为什么并进这一步而不是独立成步：    赋值 location.href 只是【发起】导航，新文档提交前旧文档里读到的仍是旧 URL，    所以独立步的 verify 第一次必然为假；而框架重试会连动作一起重跑，    等于每次都重新导航、把时钟归零，永远追不上自己（实测连挂 4 次，页面其实早就到了）。    并进来之后：本步的 verify 仍是【保存成功凭据】(可证伪)，导航的落地交给    下一步 receiptReady 门(urlIncludes draft|list + settled，30s 超时会明确报错)。 */ if (",
@@ -4127,6 +4169,24 @@
           "null"
         ],
         "description": "productUrl 的来源：record=取自行数据；anchor=取自行内锚点；null=没取到"
+      },
+      "needsReview": {
+        "type": "boolean"
+      },
+      "checkErrors": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "missingRequired": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "formSnapshot": {
+        "type": "null"
       }
     }
   }

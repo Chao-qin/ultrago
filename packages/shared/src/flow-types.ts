@@ -243,11 +243,37 @@ export interface ReviewNodeConfig {
    *  documentSchemaRef, matching script/flowOutput contracts. */
   documentSchema?: ParamSchemaFragment | null;
   documentSchemaRef?: SchemaCitationInput;
-  /** Built-in semantic validation before a reviewer can leave the pause. */
-  documentValidator?: "canonical-product";
+  /** Editable fields, keyed by JSON Pointer into the document. If omitted the
+   * upstream envelope may provide fields. Omit both for the JSON editor. */
+  fields?: ParamSpec[];
+  /** Script node in this graph called before accepting a non-cancel decision.
+   * It receives { document, decision } and should perform read-only checks. */
+  validatorNodeId?: string;
   /** JSON Pointers that the edit UI is not allowed to change (e.g. /category). */
   immutablePaths?: string[];
   constants?: Record<string, unknown>;
+}
+
+/** Parse an editable JSON Pointer. Paths are data and never walk prototypes. */
+export function reviewFieldPath(pointer: string): string[] | null {
+  if (!pointer.startsWith("/") || pointer === "/" || /~(?![01])/.test(pointer)) return null;
+  const parts = pointer.slice(1).split("/").map((part) => part.replaceAll("~1", "/").replaceAll("~0", "~"));
+  return parts.some((part) => ["__proto__", "prototype", "constructor"].includes(part)) ? null : parts;
+}
+
+export function reviewPathContains(parent: string, path: string): boolean {
+  return parent === path || path.startsWith(`${parent}/`);
+}
+
+export function validReviewFields(value: unknown): value is ParamSpec[] {
+  if (!Array.isArray(value)) return false;
+  const paths: string[] = [];
+  for (const field of value) {
+    if (!field || typeof field.name !== "string" || !reviewFieldPath(field.name)
+      || paths.some((path) => reviewPathContains(path, field.name) || reviewPathContains(field.name, path))) return false;
+    paths.push(field.name);
+  }
+  return true;
 }
 
 /**
@@ -669,8 +695,11 @@ export function validateGraphShape(graph: FlowGraph): FlowProblem[] {
           seen.add(id);
         }
       }
-      if (reviewConfig.documentValidator !== undefined && reviewConfig.documentValidator !== "canonical-product") {
-        problems.push({ level: "error", at: node.id, message: `${node.label ?? node.id}：未知的审阅文档校验器` });
+      if (reviewConfig.validatorNodeId !== undefined && !graph.nodes.some((candidate) => candidate.id === reviewConfig.validatorNodeId && candidate.type === "script")) {
+        problems.push({ level: "error", at: node.id, message: `${node.label ?? node.id}：审阅校验必须引用当前流程里的脚本节点` });
+      }
+      if (reviewConfig.fields !== undefined && !validReviewFields(reviewConfig.fields)) {
+        problems.push({ level: "error", at: node.id, message: `${node.label ?? node.id}：审阅字段必须使用互不重叠的 JSON Pointer` });
       }
       const locked = reviewConfig.immutablePaths ?? [];
       if (!Array.isArray(locked) || locked.some((path) => typeof path !== "string" || !path.startsWith("/"))) {
@@ -827,7 +856,7 @@ export const FLOW_NODE_TYPE_HINTS: Record<FlowNodeType, string> = {
   book: "要操作网页时用：打开、点击、填表、抓数据",
   script: "要算一算或调接口时用，代码就地写，跑在沙箱里",
   form: "流程走到这里暂停，等用户手填表单后继续",
-  review: "流程走到这里暂停，让人查看/修改数据后选择继续、存草稿或取消",
+  review: "暂停流程，让人查看或修改数据，再选择流程配置的动作",
   transform: "字段改名、取子字段、拼成新形状，不跑进程",
   branch: "同一份数据要分情况走不同的路时用",
   merge: "几条分支各跑各的，之后要合回一条时用",

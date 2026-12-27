@@ -250,7 +250,7 @@ export function buildPreviewBook(canonicalBook) {
 
   // Preview does not submit, so auto publish eligibility does not belong in
   // its contract: the flow passes explicit draft.
-  clone.params = clone.params.map((param) => {
+  clone.params = clone.params.filter((param) => param.name !== "checkErrorPolicy").map((param) => {
     if (param.name === "mode") {
       return {
         ...param,

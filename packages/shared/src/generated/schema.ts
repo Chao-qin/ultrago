@@ -495,6 +495,19 @@ export const BOOK_PARAM_SCHEMAS = {
           }
         }
       }
+    },
+    {
+      "name": "checkErrorPolicy",
+      "required": false,
+      "description": "填写检查拦住发布时的处理方式",
+      "default": "draft",
+      "schema": {
+        "type": "string",
+        "enum": [
+          "draft",
+          "review"
+        ]
+      }
     }
   ] as BookParamSchema[],
   "doudian-publish-preview": [
@@ -982,6 +995,24 @@ export const BOOK_OUTPUT_SCHEMAS = {
           "null"
         ],
         "description": "productUrl 的来源：record=取自行数据；anchor=取自行内锚点；null=没取到"
+      },
+      "needsReview": {
+        "type": "boolean"
+      },
+      "checkErrors": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "missingRequired": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "formSnapshot": {
+        "type": "null"
       }
     }
   } as ParamSchemaFragment | null,

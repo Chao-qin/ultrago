@@ -87,7 +87,7 @@ export function newNodeConfig(type: FlowNode["type"]): FlowNode["config"] {
   if (type === "transform") return { outputs: [{ id: mintPortId(), label: "out1", expr: "$" }] } as FlowNode["config"];
   if (type === "flowInput") return { params: [{ name: "param1", portId: mintPortId(), required: false, schema: { type: "string" } }] } as FlowNode["config"];
   if (type === "form") return { title: "人工表单", fields: [{ name: "field1", portId: mintPortId(), required: true, schema: { type: "string" } }] } as FlowNode["config"];
-  if (type === "review") return { title: "审阅确认", immutablePaths: [] } as FlowNode["config"];
+  if (type === "review") return { title: "审阅确认", actions: [{ id: "continue", label: "确认并继续" }, { id: "cancel", label: "取消" }] } as FlowNode["config"];
   // A branch with no case has one input and no outputs, which is the "cannot be
   // connected to anything" shape this function exists to avoid.
   if (type === "branch") return { cases: [{ id: mintPortId(), left: "$", op: "isNotEmpty" }], otherwise: true } as FlowNode["config"];

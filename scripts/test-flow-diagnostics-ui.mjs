@@ -59,7 +59,7 @@ function fixture(state = 'needs_input') {
   return { id: 'fixture-run', flowId: 'diagnostic-fixture', flow: { name: '诊断测试' }, graphSnapshot: JSON.stringify(graph), paramsJson: '{"password":"diagnostic-secret"}', trigger: 'manual', mode: 'auto', status: state === 'failed' ? 'failed' : state === 'active' ? 'running' : 'success', queuedAt: now, startedAt: now, finishedAt: now, durationMs: 2000, errorMessage: null, failedNodeId: null, resumeBlockReason: null, nodes };
 }
 
-async function withPage(run, exercise, { width = 1440, height = 900, mode = 'light', editor = false, allowCancel = false, failRun = false } = {}) {
+async function withPage(run, exercise, { width = 1440, height = 900, mode = 'light', editor = false, allowCancel = false, failRun = false, submitReview } = {}) {
   const page = await browser.newPage({ viewport: { width, height }, acceptDownloads: true });
   page.setDefaultTimeout(5000);
   await page.addInitScript(value => localStorage.setItem('bcp-console-mode', value), mode);
@@ -80,6 +80,9 @@ async function withPage(run, exercise, { width = 1440, height = 900, mode = 'lig
   const flow = { id: run.flowId, name: '诊断测试', graphJson: JSON.stringify({ ...graph, nodes: graph.nodes.map(node => ({ ...node, label: '当前编辑过的判断' })) }), inputSchema: '[]', outputSchema: null, enabled: true, deletedAt: null, createdAt: now, updatedAt: now };
   await page.route('**/api/**', async route => {
     if (route.request().method() !== 'GET') {
+      if (submitReview && route.request().method() === 'POST' && new URL(route.request().url()).pathname === '/api/flow-runs/fixture-run/review') {
+        return submitReview(route, run);
+      }
       if (allowCancel && route.request().method() === 'POST' && new URL(route.request().url()).pathname === '/api/flow-runs/fixture-run/cancel') {
         run.status = 'cancelled';
         return route.fulfill({ json: run });
@@ -376,4 +379,48 @@ test('switching runs resets a manually closed node selection', async () => {
     await page.locator('.frd-detail-head button').waitFor();
     assert.equal(await page.getByRole('region', { name: '运行结果与诊断' }).count(), 0);
   });
+});
+
+test('a structured review keeps nested edits after a rejected submission and can continue', async () => {
+  const run = fixture();
+  run.status = 'paused';
+  run.pendingReview = {
+    runId: run.id, nodeId: 'review', label: '核对订单', title: '核对订单',
+    document: { title: '原标题', orderId: 'ORDER-1', items: [{ name: '原商品' }] },
+    fields: [
+      { name: '/title', required: true, schema: { type: 'string', title: '订单标题' } },
+      { name: '/items', schema: { type: 'array', title: '商品', items: {
+        type: 'object', properties: { name: { type: 'string', title: '商品名称' } },
+      } } },
+    ],
+    actions: [{ id: 'continue', label: '确认并继续' }, { id: 'cancel', label: '取消' }],
+    issues: [], meta: null, immutablePaths: ['/orderId'],
+  };
+  const submitted = [];
+  await withPage(run, async page => {
+    const title = page.getByRole('textbox', { name: /订单标题/ });
+    const item = page.getByRole('textbox', { name: /商品名称/ });
+    const button = page.getByRole('button', { name: '确认并继续' });
+    await title.fill('试填错误');
+    assert.equal(await item.inputValue(), '原商品');
+    await item.fill('补填商品');
+    await button.click();
+    await page.getByRole('alert').filter({ hasText: '请核对订单标题' }).first().waitFor();
+    assert.equal(await title.inputValue(), '试填错误');
+    assert.equal(await item.inputValue(), '补填商品');
+    await title.fill('正确标题');
+    await button.click();
+    await title.waitFor({ state: 'hidden' });
+    assert.equal(submitted.length, 2);
+    assert.deepEqual(submitted.at(-1), {
+      nodeId: 'review', action: 'continue',
+      document: { title: '正确标题', orderId: 'ORDER-1', items: [{ name: '补填商品' }] },
+    });
+  }, { submitReview: (route) => {
+    submitted.push(route.request().postDataJSON());
+    if (submitted.length === 1) return route.fulfill({ status: 400, json: { message: '请核对订单标题' } });
+    run.status = 'success';
+    run.pendingReview = null;
+    return route.fulfill({ json: run });
+  } });
 });

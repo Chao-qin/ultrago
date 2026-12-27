@@ -98,6 +98,31 @@ def parse_doudian_check_error(line):
     }
 
 
+def review_fields(canonical):
+    schema = json.loads((Path(__file__).resolve().parents[1] / "canonical.schema.json").read_text("utf-8"))
+    properties = schema["properties"]
+    fields = [{
+        "name": "/title/text",
+        "required": True,
+        "schema": {**properties["title"]["properties"]["text"], "title": "商品标题"},
+    }]
+    sku_properties = properties["skus"]["items"]["properties"]
+    for index, sku in enumerate(canonical.get("skus") or []):
+        specs = " / ".join(item["value"] for item in sku.get("specs") or [] if item.get("value"))
+        label = specs or f"SKU {index + 1}"
+        for key, title in (("price", "售价（元）"), ("stock", "库存")):
+            fields.append({
+                "name": f"/skus/{index}/{key}",
+                "required": True,
+                "schema": {**sku_properties[key], "title": f"{label} · {title}"},
+            })
+    fields.append({
+        "name": "/attributes",
+        "schema": {**properties["attributes"], "title": "类目属性"},
+    })
+    return fields
+
+
 def build_review(canonical, publication=None, preview=None):
     """Build the review envelope consumed by the `review` flow node."""
     if not isinstance(canonical, dict):
@@ -150,10 +175,9 @@ def build_review(canonical, publication=None, preview=None):
     can_draft = pub.get("canDraft")
     description = (
         f"预处理发布条件：可发布={bool(can_publish)}，可存草稿={bool(can_draft)}，"
-        f"阻断/风险/提示 {len(issues)} 条。可修改标题、SKU 价格/库存和类目属性；"
-        "类目、图片、质量报告、来源/资质与店铺配置不可修改。"
-        "本步骤尚未提交，确认后会重新校验并重跑发布 book；选择发布但不满足发布条件会自动降级为草稿，"
-        "提交前抖店填写检查若仍有错误也会退回落草稿。"
+        f"阻断、风险和提示共 {len(issues)} 条。可以修改下方列出的字段。"
+        "继续发布前会校验当前内容。仅保存草稿时请选择「保存草稿」。"
+        "提交前抖店检查发现新问题时可以再次补填。"
     )
     meta = {
         "publication": copy.deepcopy(pub),
@@ -169,6 +193,7 @@ def build_review(canonical, publication=None, preview=None):
         "title": "商品审阅确认",
         "description": description,
         "document": copy.deepcopy(canonical),
+        "fields": review_fields(canonical),
         "issues": issues,
         "allowedActions": ["publish", "draft", "cancel"],
         "meta": meta,
@@ -523,19 +548,21 @@ def cancel_outcome(note=None):
 def _dispatch(action, request):
     if action == "build":
         return build_review(request.get("canonical"), request.get("publication"), request.get("preview"))
-    if action == "validate-review":
-        validate_review_document(request.get("document"))
-        return {"ok": True}
     if action == "revalidate":
         document = request.get("document")
-        return revalidate_canonical(document, decision=request.get("decision", "publish"))
+        result = revalidate_canonical(document, decision=request.get("decision", "publish"))
+        result["checkErrorPolicy"] = "draft" if request.get("reviewMode") == "off" else "review"
+        if result["downgraded"]:
+            missing = result["publication"]["missingRequired"][1:]
+            return {**result, "ok": False, "message": "；".join(missing) or "当前数据仅满足存草稿条件"}
+        return {**result, "ok": True}
     if action == "cancel":
         return cancel_outcome(request.get("note"))
     if action == "prepare":
         return prepare_review_policy(request)
     if action == "gate":
         return gate_review(request)
-    raise ValueError(f"未知动作: {action!r}（支持 build / prepare / gate / validate-review / revalidate / cancel）")
+    raise ValueError(f"未知动作: {action!r}（支持 build / prepare / gate / revalidate / cancel）")
 
 
 def main():

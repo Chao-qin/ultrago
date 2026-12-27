@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { DEFAULT_REVIEW_ACTIONS, type ReviewAction, type ReviewIssue, type ReviewNodeConfig } from "@bcp/shared";
+import { DEFAULT_REVIEW_ACTIONS, validReviewFields, type ParamSpec, type ReviewAction, type ReviewIssue, type ReviewNodeConfig } from "@bcp/shared";
 
 export interface ReviewEnvelope {
   title?: string;
@@ -8,6 +8,7 @@ export interface ReviewEnvelope {
   issues: ReviewIssue[];
   meta: Record<string, unknown> | null;
   allowedActions: string[] | null;
+  fields?: ParamSpec[];
 }
 
 export interface ReviewEdit {
@@ -50,7 +51,8 @@ export function normalizeReviewEnvelope(input: unknown): ReviewEnvelope {
       Object.prototype.hasOwnProperty.call(input, "allowedActions") ||
       Object.prototype.hasOwnProperty.call(input, "meta") ||
       Object.prototype.hasOwnProperty.call(input, "title") ||
-      Object.prototype.hasOwnProperty.call(input, "description"));
+      Object.prototype.hasOwnProperty.call(input, "description") ||
+      Object.prototype.hasOwnProperty.call(input, "fields"));
   if (!looksLikeEnvelope) {
     return { document: input, issues: [], meta: null, allowedActions: null };
   }
@@ -67,6 +69,9 @@ export function normalizeReviewEnvelope(input: unknown): ReviewEnvelope {
     issues,
     meta: isPlainObject(input.meta) ? input.meta : null,
     allowedActions,
+    ...(Object.prototype.hasOwnProperty.call(input, "fields")
+      ? { fields: validReviewFields(input.fields) ? input.fields : [] }
+      : {}),
   };
 }
 
@@ -156,7 +161,7 @@ export function readPointer(root: unknown, path: string): unknown {
     if (Array.isArray(current)) {
       if (!/^\d+$/.test(part) || Number(part) >= current.length) return undefined;
       current = current[Number(part)];
-    } else if (isPlainObject(current)) {
+    } else if (isPlainObject(current) && Object.hasOwn(current, part)) {
       current = current[part];
     } else {
       return undefined;

@@ -141,3 +141,21 @@ for (const [label, text] of [
     assert.equal(Object.hasOwn(output, 'status'), true);
   });
 }
+
+test('a verified final check can return the platform errors before the submit step', () => {
+  const step = book.steps[checkIndex + 1];
+  const runPolicy = (policy: string, intendedMode: string, errors: string[]) => {
+    const params = fillSlots(step.action.params, { checkErrorPolicy: policy }) as { code: string[] };
+    const checked = { checked: true, intendedMode, checkErrors: errors, missingRequired: errors };
+    return runLocalEval(params.code.join('\n'), [result(checkIndex, 'browser.eval', book.steps[checkIndex].goal, { value: checked })]);
+  };
+  const errors = ['玩具类型 | 错误 | 必填'];
+  assert.equal(step.finishOnOutput, true);
+  assert.ok(checkIndex + 1 < submitIndex);
+  const output = runPolicy('review', 'publish', errors) as { needsReview: boolean; outcome: { status: string } };
+  assert.equal(output.needsReview, true);
+  assert.equal(output.outcome.status, 'needs_input');
+  assert.equal(runPolicy('draft', 'publish', errors), null);
+  assert.equal(runPolicy('review', 'draft', errors), null);
+  assert.equal(runPolicy('review', 'publish', []), null);
+});

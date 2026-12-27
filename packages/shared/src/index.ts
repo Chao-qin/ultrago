@@ -1021,6 +1021,9 @@ export interface PlanStep {
    * 不标它的步骤仍然 fail-closed：槽位缺失是 instantiateSteps 抛错，整本书拒绝
    * 起跑 —— 缺主图第 0 张、缺标题这种就该炸在那里。 */
   optional?: boolean;
+  /** A verified local.eval can return a structured output to complete the
+   * Book before its remaining steps. Returning null keeps running. */
+  finishOnOutput?: true;
   /** What this step DOES, for playback. Absent = a plain check-only step
    * (matches existing P0 plans, unaffected). */
   action?: PlaybookStepAction;
