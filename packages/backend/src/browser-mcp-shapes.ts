@@ -69,7 +69,6 @@ export const stepShape = z.object({
   goal: z.string().describe("What this step achieves"),
   verify: verifyShape,
   onFail: z.enum(["retry", "rescan", "escalate"]).optional().describe('On a failed verify: "retry" redoes the step, "rescan" re-reads the page and redoes it (both within maxRetries), "escalate" (default) stops and reports'),
-  finishOnOutput: z.literal(true).optional().describe("Complete the Book if this verified local.eval returns a non-empty object"),
   maxRetries: z.coerce.number().optional().describe("Retries or rescans before escalating (default 1)"),
   risk: z.enum(["confirm"]).optional().describe('"confirm" marks an irreversible step (submit, delete, pay, send, publish); in a recorded playbook, auto mode always pauses before it'),
 });
