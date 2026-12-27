@@ -1,15 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { syncProductPreprocessPublishGraph } from './sync-product-preprocess-publish-flow.mjs';
+import { syncProductPreprocessPublishFlow, syncProductPreprocessPublishGraph } from './sync-product-preprocess-publish-flow.mjs';
+import { buildProductReviewGraph } from './publish-review-flow-topology.mjs';
 import { PRODUCT_PREPROCESS_OUTPUT_SCHEMA } from './sync-product-preprocess-flow.mjs';
 
-const books = { capture: { id: 'capture' }, resolveCategory: { id: 'resolve-category' }, publish: { id: 'publish' }, preview: { id: 'preview' } };
+const books = { capture: { id: 'capture' }, resolveCategory: { id: 'resolve-category' }, publish: { id: 'publish' }, preview: { id: 'preview' }, reviewFlow: { id: 'review-flow' } };
 
-test('listing graph reuses the publishing book after a second review and exposes only the final output', () => {
+test('listing graph embeds the shared review subflow twice and exposes only the final output', () => {
   const graph = syncProductPreprocessPublishGraph({ nodes: [], edges: [] }, books);
-  assert.equal(graph.nodes.length, 31);
-  assert.equal(graph.nodes.filter((node) => node.type === 'script').length, 10);
-  assert.equal(graph.nodes.filter((node) => node.type === 'review').length, 2);
+  assert.equal(graph.nodes.length, 21);
+  assert.equal(graph.nodes.filter((node) => node.type === 'script').length, 3);
+  assert.equal(graph.nodes.filter((node) => node.type === 'review').length, 0);
+  assert.equal(graph.nodes.filter((node) => node.type === 'flow').length, 2);
   assert.equal(graph.nodes.filter((node) => node.type === 'flowOutput').length, 1);
   assert.deepEqual(graph.nodes.filter((node) => node.type === 'book').map((node) => node.config.bookId), ['capture', 'resolve-category', 'preview', 'publish', 'publish']);
   const input = graph.nodes.find((node) => node.type === 'flowInput');
@@ -19,22 +21,28 @@ test('listing graph reuses the publishing book after a second review and exposes
   assert.equal(reviewMode.default, 'always');
   assert.ok(graph.nodes.some((node) => node.id === 'script-review-policy'));
   assert.ok(graph.nodes.some((node) => node.id === 'branch-review-mode'));
-  assert.ok(graph.nodes.some((node) => node.id === 'script-review-gate'));
   assert.ok(graph.edges.some((edge) => edge.source === 'branch-ready' && edge.sourceHandle === 'draftable' && edge.target === 'branch-review-mode'));
   assert.ok(graph.edges.some((edge) => edge.source === 'script-review-policy' && edge.target === 'branch-ready'));
   const publish = graph.nodes.find((node) => node.config.bookId === 'publish');
   assert.equal(publish.config.mode, 'auto');
   assert.equal(publish.config.resumePolicy, 'verify-before-retry');
   assert.equal(graph.edges.find((edge) => edge.target === publish.id && edge.targetHandle === 'publication').srcPath, '$.publication');
-  for (const review of graph.nodes.filter((node) => node.type === 'review')) {
-    assert.ok(review.config.immutablePaths.includes('/category'));
-    assert.ok(review.config.immutablePaths.includes('/images'));
-    assert.ok(review.config.immutablePaths.includes('/qualityReport'));
+  for (const subflow of graph.nodes.filter((node) => node.type === 'flow')) {
+    assert.equal(subflow.config.flowId, 'review-flow');
   }
   assert.ok(graph.edges.some((edge) => edge.source === 'branch-platform-check'
-    && edge.sourceHandle === 'review' && edge.target === 'script-build-platform-review'));
-  assert.ok(graph.edges.some((edge) => edge.source === 'script-revalidate-platform-review'
-    && edge.target === 'book-publish-after-platform-review'));
+    && edge.sourceHandle === 'review' && edge.target === 'late-review-subflow'));
+  assert.ok(graph.edges.some((edge) => edge.source === 'branch-late-review-outcome'
+    && edge.sourceHandle === 'otherwise' && edge.target === 'book-publish-after-platform-review'));
+
+  const reviewGraph = buildProductReviewGraph();
+  assert.equal(reviewGraph.nodes.filter((node) => node.type === 'review').length, 1);
+  assert.equal(reviewGraph.nodes.filter((node) => node.type === 'script').length, 4);
+  const review = reviewGraph.nodes.find((node) => node.type === 'review');
+  for (const path of ['/category', '/images', '/qualityReport']) {
+    assert.ok(review.config.immutablePaths.includes(path));
+  }
+  assert.equal(review.config.validatorNodeId, 'script-revalidate');
 });
 
 test('preprocess output contains one product and references the existing canonical contract', () => {
@@ -55,7 +63,7 @@ test('sync retires the former outcome scripts and stays idempotent', () => {
       { id: 'custom', type: 'transform', config: { expression: '$' } },
     ], edges: [],
   }, books);
-  assert.equal(graph.nodes.length, 32);
+  assert.equal(graph.nodes.length, 22);
   assert.deepEqual(graph.nodes.find((node) => node.id === 'custom').config, { expression: '$' });
   assert.deepEqual(syncProductPreprocessPublishGraph(graph, books), graph);
 });
@@ -102,4 +110,34 @@ test('managed nodes are laid out in columns without collisions while custom node
         `${previous.id} and ${current.id} collide in column x=${current.position.x}`);
     }
   }
+});
+
+test('sync refuses an ambiguous parent flow before touching the review subflow', async () => {
+  const original = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, init) => {
+    const path = new URL(String(url)).pathname;
+    calls.push(`${init?.method ?? 'GET'} ${path}`);
+    if (path === '/api/flows') {
+      return Response.json([
+        { id: 'p1', name: '商品预处理与发布', graphJson: '{"nodes":[],"edges":[]}' },
+        { id: 'p2', name: '商品预处理与发布', graphJson: '{"nodes":[],"edges":[]}' },
+      ]);
+    }
+    if (path === '/api/books') {
+      return Response.json([
+        { id: 'b1', name: '1688-offer-snatch' },
+        { id: 'b2', name: 'doudian-resolve-category' },
+        { id: 'b3', name: 'doudian-publish-canonical' },
+        { id: 'b4', name: 'doudian-publish-preview' },
+      ]);
+    }
+    return Response.json({ message: 'unexpected write' }, { status: 500 });
+  };
+  try {
+    await assert.rejects(() => syncProductPreprocessPublishFlow({ baseUrl: 'http://console.test' }), /找到 2 个/);
+  } finally {
+    globalThis.fetch = original;
+  }
+  assert.deepEqual(calls.sort(), ['GET /api/books', 'GET /api/flows']);
 });

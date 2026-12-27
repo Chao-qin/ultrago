@@ -85,6 +85,24 @@ class ReviewBuildTests(unittest.TestCase):
         self.assertEqual(parsed["severity"], "warning")
         self.assertEqual(parsed["message"], "随便一段没有分隔符的话")
 
+    def test_build_review_accepts_subflow_copy_overrides_and_omitted_preview(self):
+        publication = {"canPublish": True, "canDraft": True, "missingRequired": []}
+        review = build_review(
+            canonical(),
+            publication,
+            preview=None,
+            title="抖店检查补填",
+            description="商品还未发布或保存草稿。请处理下方问题，再选择继续发布、保存草稿或取消。",
+        )
+        self.assertEqual(review["title"], "抖店检查补填")
+        self.assertEqual(
+            review["description"],
+            "商品还未发布或保存草稿。请处理下方问题，再选择继续发布、保存草稿或取消。",
+        )
+        defaulted = build_review(canonical(), publication)
+        self.assertEqual(defaulted["title"], "商品审阅确认")
+        self.assertIn("预处理发布条件", defaulted["description"])
+
 
 class ReviewModePolicyTests(unittest.TestCase):
     def test_prepare_policy_normalizes_mode_and_auto_decision(self):

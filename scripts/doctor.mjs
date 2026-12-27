@@ -79,6 +79,28 @@ async function fetchJson(url, ms = 3000) {
 
 const list = (b) => (Array.isArray(b) ? b : (b?.items ?? []));
 
+/** Flow nodes that reference a deleted/disabled/missing child flow. The seed
+ *  keeps respecting deliberate deletions, so doctor surfaces these dangling
+ *  references separately instead of silently calling the workbench complete. */
+export function brokenSubflowReferences(flows) {
+  const rows = list(flows).filter((flow) => flow && typeof flow === "object");
+  const active = new Map(rows.filter((flow) => !flow.deletedAt && flow.enabled !== false).map((flow) => [flow.id, flow]));
+  const broken = new Set();
+  for (const flow of rows) {
+    if (flow.deletedAt || typeof flow.graphJson !== "string") continue;
+    let graph;
+    try { graph = JSON.parse(flow.graphJson); } catch { continue; }
+    for (const node of Array.isArray(graph?.nodes) ? graph.nodes : []) {
+      if (node?.type !== "flow") continue;
+      const childId = node.config?.flowId;
+      if (typeof childId === "string" && childId && !active.has(childId)) {
+        broken.add(`流程「${flow.name}」的子流程「${node.label ?? node.id}」不存在、已删除或已停用`);
+      }
+    }
+  }
+  return [...broken];
+}
+
 export async function runDoctor({ fix = false, log = console.log } = {}) {
   const results = [];
   const add = (level, title, detail = "", fixHint = "") => results.push({ level, title, detail, fixHint });
@@ -136,6 +158,10 @@ export async function runDoctor({ fix = false, log = console.log } = {}) {
       const r = await seedConsole(consoleUrl, { log });
       add(r.failed ? "fail" : "ok", r.failed ? "工作台数据补齐失败" : "已补齐工作台数据", gaps.join("；"), r.failed ? "查看上面的 [seed] 行" : "");
     } else add("warn", "工作台数据不完整", gaps.join("；"), "pnpm doctor --fix");
+    const brokenSubflows = brokenSubflowReferences(flows.body);
+    if (brokenSubflows.length) {
+      add("warn", "存在不可用的子流程引用", brokenSubflows.join("；"), "重新创建并启用对应子流程，再运行 node scripts/sync-product-review-flow.mjs");
+    }
   } else add(backendUp ? "fail" : "warn", "工作台（console）没有运行", "", "pnpm start");
 
   // ── Browser ──

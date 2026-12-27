@@ -9,12 +9,14 @@ import {
   parseContractCheckArgs,
 } from './check-product-flow-contract.mjs';
 import { syncProductPreprocessPublishGraph } from './sync-product-preprocess-publish-flow.mjs';
+import { buildProductReviewGraph } from './publish-review-flow-topology.mjs';
 
 const books = {
   capture: { id: 'capture-id', name: '1688-offer-snatch' },
   resolveCategory: { id: 'resolve-category-id', name: 'doudian-resolve-category' },
   publish: { id: 'publish-id', name: 'doudian-publish-canonical' },
   preview: { id: 'preview-id', name: 'doudian-publish-preview' },
+  reviewFlow: { id: 'review-flow-id' },
 };
 
 function sourceGraph() {
@@ -130,12 +132,28 @@ function jsonResponse(body, { ok = true, status = 200 } = {}) {
   };
 }
 
-test('saved-flow check performs GET only and accepts explicit flow id', async () => {
+function reviewFlowResponse(overrides = {}) {
+  return {
+    id: 'review-flow-id',
+    name: '商品审阅补填',
+    enabled: true,
+    graphJson: JSON.stringify(buildProductReviewGraph()),
+    ...overrides,
+  };
+}
+
+test('saved-flow check performs GET only and checks the referenced review subflow', async () => {
   const requests = [];
   const fetchImpl = async (url, init) => {
     if (init?.method !== 'GET') throw new Error(`write attempted: ${init?.method}`);
     requests.push({ url: String(url), method: init.method });
-    return jsonResponse({ id: 'flow-1', name: '商品预处理与发布', graphJson: JSON.stringify(sourceGraph()) });
+    if (String(url) === 'http://console.test/api/flows/flow-1') {
+      return jsonResponse({ id: 'flow-1', name: '商品预处理与发布', graphJson: JSON.stringify(sourceGraph()) });
+    }
+    if (String(url) === 'http://console.test/api/flows/review-flow-id') {
+      return jsonResponse(reviewFlowResponse());
+    }
+    return jsonResponse({ message: 'not found' }, { ok: false, status: 404 });
   };
 
   const result = await checkSavedProductFlowContract({
@@ -144,7 +162,59 @@ test('saved-flow check performs GET only and accepts explicit flow id', async ()
     fetchImpl,
   });
   assert.equal(result.ok, true);
-  assert.deepEqual(requests, [{ url: 'http://console.test/api/flows/flow-1', method: 'GET' }]);
+  assert.deepEqual(requests, [
+    { url: 'http://console.test/api/flows/flow-1', method: 'GET' },
+    { url: 'http://console.test/api/flows/review-flow-id', method: 'GET' },
+  ]);
+});
+
+test('saved-flow check rejects a deleted or disabled review subflow', async () => {
+  const deletedGraph = sourceGraph();
+  for (const node of deletedGraph.nodes.filter((candidate) => candidate.type === 'flow')) {
+    node.config.flowId = 'totally-wrong-deleted-id';
+  }
+  const fetchDeleted = async (url, init) => {
+    if (init?.method !== 'GET') throw new Error(`write attempted: ${init?.method}`);
+    if (String(url) === 'http://console.test/api/flows/flow-1') {
+      return jsonResponse({ id: 'flow-1', name: '商品预处理与发布', graphJson: JSON.stringify(deletedGraph) });
+    }
+    return jsonResponse({ message: 'not found' }, { ok: false, status: 404 });
+  };
+  const deleted = await checkSavedProductFlowContract({ baseUrl: 'http://console.test', flowId: 'flow-1', fetchImpl: fetchDeleted });
+  assert.equal(deleted.ok, false);
+  assert.ok(deleted.differences.some((difference) =>
+    difference.nodeId === 'review-subflow' && difference.path === '/config/flowId' && /不存在或已删除/.test(difference.message)));
+
+  const fetchDisabled = async (url, init) => {
+    if (init?.method !== 'GET') throw new Error(`write attempted: ${init?.method}`);
+    if (String(url) === 'http://console.test/api/flows/flow-1') {
+      return jsonResponse({ id: 'flow-1', name: '商品预处理与发布', graphJson: JSON.stringify(sourceGraph()) });
+    }
+    return jsonResponse(reviewFlowResponse({ enabled: false }));
+  };
+  const disabled = await checkSavedProductFlowContract({ baseUrl: 'http://console.test', flowId: 'flow-1', fetchImpl: fetchDisabled });
+  assert.equal(disabled.ok, false);
+  assert.ok(disabled.differences.some((difference) =>
+    difference.nodeId === 'review-subflow' && difference.path === '/enabled'));
+});
+
+test('saved-flow check detects drift inside the review subflow', async () => {
+  const driftedGraph = buildProductReviewGraph();
+  driftedGraph.nodes.find((node) => node.id === 'review-confirm').config.immutablePaths = [];
+  driftedGraph.edges = driftedGraph.edges.filter((edge) => edge.id !== 'review-edge-proceed-result');
+  const fetchImpl = async (url, init) => {
+    if (init?.method !== 'GET') throw new Error(`write attempted: ${init?.method}`);
+    if (String(url) === 'http://console.test/api/flows/flow-1') {
+      return jsonResponse({ id: 'flow-1', name: '商品预处理与发布', graphJson: JSON.stringify(sourceGraph()) });
+    }
+    return jsonResponse(reviewFlowResponse({ graphJson: JSON.stringify(driftedGraph) }));
+  };
+  const result = await checkSavedProductFlowContract({ baseUrl: 'http://console.test', flowId: 'flow-1', fetchImpl });
+  assert.equal(result.ok, false);
+  assert.ok(result.differences.some((difference) =>
+    difference.nodeId === 'review-confirm' && difference.path === '/config/immutablePaths'));
+  assert.ok(result.differences.some((difference) =>
+    difference.nodeId === 'merge-result' && difference.path === '/edges/review-edge-proceed-result'));
 });
 
 test('duplicate flow names fail safely without choosing or writing either flow', async () => {

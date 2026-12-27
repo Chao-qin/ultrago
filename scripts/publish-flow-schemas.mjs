@@ -46,11 +46,15 @@ export const REVIEW_BUILD_INPUT_SCHEMA = {
   properties: {
     canonical: { 'x-bcp-schema-ref': { name: 'canonical-product', version: 10 } },
     publication: clone(PRODUCT_PREPROCESS_OUTPUT_SCHEMA.properties.publication),
+    // `preview` comes from the pre-publish book when a review is gated; a flow
+    // that skips the preview still builds a review envelope from the canonical
+    // document alone, so only the object shape is required.
     preview: {
       type: 'object',
       additionalProperties: true,
-      required: ['ok', 'checkErrors', 'missingRequired', 'formSnapshot'],
     },
+    title: { type: 'string' },
+    description: { type: 'string' },
   },
 };
 
@@ -136,4 +140,26 @@ export const REVIEW_CANCEL_INPUT_SCHEMA = {
   type: 'object',
   additionalProperties: false,
   properties: { note: { type: 'string' } },
+};
+
+/** Output of the shared review subflow: a cancelled business outcome, or the
+ *  revalidated publish inputs (`canonical` / `publication` / `mode` / policy). */
+export const REVIEW_RESULT_SCHEMA = {
+  type: 'object',
+  additionalProperties: true,
+  properties: {
+    status: { type: 'string' },
+    label: { type: 'string' },
+    level: { type: 'string' },
+    reason: { type: 'string' },
+    missingRequired: { type: 'array', items: { type: 'string' } },
+    canonical: clone(PRODUCT_PREPROCESS_OUTPUT_SCHEMA.properties.canonical),
+    publication: clone(PRODUCT_PREPROCESS_OUTPUT_SCHEMA.properties.publication),
+    mode: { type: 'string', enum: ['publish', 'draft'] },
+    downgraded: { type: 'boolean' },
+    checkErrorPolicy: { enum: ['draft', 'review'] },
+    ok: { type: 'boolean' },
+    message: { type: 'string' },
+    validation: { type: 'object', additionalProperties: true },
+  },
 };
