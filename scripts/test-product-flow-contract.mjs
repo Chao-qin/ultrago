@@ -15,6 +15,7 @@ const books = {
   resolveCategory: { id: 'resolve-category-id', name: 'doudian-resolve-category' },
   publish: { id: 'publish-id', name: 'doudian-publish-canonical' },
   preview: { id: 'preview-id', name: 'doudian-publish-preview' },
+  reviewFlow: { id: 'review-flow-id' },
 };
 
 function sourceGraph() {
