@@ -353,3 +353,28 @@ test("动作抛出的非可恢复错误必须带上是哪一步 —— 否则 35
     },
   );
 });
+
+test("verified early output skips submission and only closes the Book's work tab", async () => {
+  const runner = new PlanRunner(makeEvidence());
+  const steps: PlanStep[] = [
+    { goal: "打开", verify: { actionSucceeded: true }, action: { method: RpcMethod.NewWindow, params: { url: "https://example.com" } } },
+    { goal: "返回结果", verify: { actionSucceeded: true }, finishOnOutput: true, action: { method: "local.eval", params: { code: "" } } },
+    { goal: "提交", verify: { actionSucceeded: true }, action: { method: RpcMethod.Click, params: {} } },
+    { goal: "关闭", verify: { actionSucceeded: true }, action: { method: RpcMethod.CloseTab, params: { tabId: 999 } } },
+  ];
+  const { planId } = await runner.create("early-output", steps);
+  const calls: Array<[string, unknown]> = [];
+  const output = { needsReview: true };
+  const result = await runAutoPlayback(runner, planId, async (method, params, _prior, opts) => {
+    calls.push([method, params.tabId]);
+    const value = method === RpcMethod.NewWindow ? { tabId: 404 } : method === "local.eval" ? output : { closed: true };
+    if (!opts?.cleanup) runner.noteAction({ method: method as "local.eval", params }, value);
+    return value;
+  }, steps);
+  assert.deepEqual(calls, [[RpcMethod.NewWindow, undefined], ["local.eval", undefined], [RpcMethod.CloseTab, 404]]);
+  assert.equal(result.kind, "complete");
+  if (result.kind !== "complete") throw new Error("missing terminal output");
+  assert.equal(result.ranSteps, 2);
+  assert.deepEqual(result.results.at(-1)?.value, output);
+  assert.equal(runner.status(planId).done, true);
+});

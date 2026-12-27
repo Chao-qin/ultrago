@@ -1,8 +1,8 @@
 {
   "name": "doudian-publish-canonical",
   "goal": "根据 canonical 商品资料填写抖店表单：填写检查通过后按期望落点发布或存草稿；填写检查有错误时保存草稿，回传实际落点与待补内容。",
-  "paramSchemaRef": "book-input-doudian-publish-canonical@9",
-  "outputSchemaRef": "book-output-doudian-publish-canonical@3",
+  "paramSchemaRef": "book-input-doudian-publish-canonical@10",
+  "outputSchemaRef": "book-output-doudian-publish-canonical@4",
   "schemaVersion": 2,
   "params": [
     {
@@ -57,6 +57,19 @@
             }
           }
         }
+      }
+    },
+    {
+      "name": "checkErrorPolicy",
+      "required": false,
+      "description": "填写检查拦住发布时的处理方式",
+      "default": "draft",
+      "schema": {
+        "type": "string",
+        "enum": [
+          "draft",
+          "review"
+        ]
       }
     }
   ],
@@ -3653,6 +3666,7 @@
         "params": {
           "code": [
             "(async () => {",
+            "  sessionStorage.removeItem('bcp:doudian:submission');",
             "  const vis = bcpDom.visible;",
             "  const press = bcpDom.press;",
             "  const btn = [...document.querySelectorAll('button')]",
@@ -3661,18 +3675,20 @@
             "  if (!btn) return { ok: false, reason: '找不到「填写检查」按钮' };",
             "  /* 填写检查是服务端校验 + 结果面板渲染，不能用固定 sleep：先握住点击前的网络/标签计数，",
             "     等到【新请求完成或结果标签增加】这个完成信号，再等网络空闲与 DOM 稳住；结果面板晚于 3 秒返回也不会漏读错误。 */",
-            "  const netList = Array.isArray(window.__bcpNet) ? window.__bcpNet : null;",
-            "  const netBefore = netList ? netList.length : -1;",
             "  const tagCountBefore = [...document.querySelectorAll('.sp-tag-content')].filter(vis).length;",
+            "  const clickedAt = performance.now();",
             "  press(btn);",
             "  await bcpWait.sleep(300);",
-            "  await bcpWait.until(() => {",
-            "    const grew = netBefore >= 0 && Array.isArray(window.__bcpNet) && window.__bcpNet.length > netBefore;",
+            "  const responded = await bcpWait.until(() => {",
+            "    const requestFinished = performance.getEntriesByType('resource').some(entry =>",
+            "      entry.startTime >= clickedAt && entry.responseEnd > 0 && ['fetch', 'xmlhttprequest'].includes(entry.initiatorType)",
+            "    );",
             "    const tags = [...document.querySelectorAll('.sp-tag-content')].filter(vis).length;",
-            "    return grew || tags > tagCountBefore;",
+            "    return requestFinished || tags > tagCountBefore;",
             "  }, 15000);",
-            "  await bcpWait.netIdle(800, 8000);",
-            "  await bcpWait.domQuiet(500, 5000);",
+            "  if (!responded || !await bcpWait.netIdle(800, 8000) || !await bcpWait.domQuiet(500, 5000)) {",
+            "    return { ok: false, reason: '未确认抖店填写检查已完成，停止提交' };",
+            "  }",
             "  /* 抖店把每条结论渲染成 .sp-tag-content（错误 / 建议 / 推荐）。只拦【错误】：",
             "     建议和推荐是加分项，拦了等于替平台把标准提高。往上爬到能同时看见字段名和",
             "     原文那一层（实测第 6 层：「商品标题 | 智能生成 | 错误 | 最长不能超过30个汉字」），",
@@ -3721,6 +3737,39 @@
             "    t => vis(t) && (t.textContent || '').trim() === '错误'",
             "  );",
             "})()"
+          ]
+        }
+      }
+    },
+    {
+      "goal": "填写检查阻断发布时按策略交还 Flow 处理",
+      "page": "doudian",
+      "gate": {
+        "all": [
+          "createReady"
+        ]
+      },
+      "finishOnOutput": true,
+      "verify": {
+        "actionSucceeded": true
+      },
+      "onFail": "escalate",
+      "action": {
+        "method": "local.eval",
+        "params": {
+          "code": [
+            "if ('{{checkErrorPolicy}}' !== 'review') return null;",
+            "const row = results.at(-1);",
+            "const raw = row?.value;",
+            "const checked = raw?.value ?? raw;",
+            "if (checked?.checked !== true || !Array.isArray(checked.checkErrors)) throw new Error('缺少已验证的填写检查结果');",
+            "if (checked.intendedMode !== 'publish' || checked.checkErrors.length === 0) return null;",
+            "return {",
+            "  ok: false, productId: null, status: null, needsReview: true,",
+            "  checkErrors: checked.checkErrors, missingRequired: checked.missingRequired, formSnapshot: null,",
+            "  outcome: { status: 'needs_input', label: '待补填', level: 'warning',",
+            "    reason: '抖店填写检查仍有缺项，尚未提交商品', missingRequired: checked.missingRequired },",
+            "};"
           ]
         }
       }
@@ -3779,7 +3828,6 @@
             "  if (!el) return { ok: false, reason: '没找到落点按钮', want, mode };",
             "  el.scrollIntoView({ block: 'center' });",
             "  press(el);",
-            "  const DL2 = bcpDeadline;",
             "  const success = () => {",
             "    const dlg = [...document.querySelectorAll('[class*=modal],[role=dialog]')]",
             "      .filter(vis)",
@@ -3788,10 +3836,7 @@
             "    const left = !/\\/ffa\\/g\\/create/.test(location.href);",
             "    return dlg || toast || left;",
             "  };",
-            "  while (Date.now() < DL2) {",
-            "    await bcpWait.sleep(800);",
-            "    if (success()) break;",
-            "  }",
+            "  await bcpWait.until(success, Math.max(0, bcpDeadline - Date.now()), 800);",
             "  if (success()) {",
             "    const path = mode === 'publish' ? '/ffa/g/list' : '/ffa/g/draft';",
             "    /* 成功凭据已拿到，顺手发起去回执页的导航。为什么并进这一步而不是独立成步：    赋值 location.href 只是【发起】导航，新文档提交前旧文档里读到的仍是旧 URL，    所以独立步的 verify 第一次必然为假；而框架重试会连动作一起重跑，    等于每次都重新导航、把时钟归零，永远追不上自己（实测连挂 4 次，页面其实早就到了）。    并进来之后：本步的 verify 仍是【保存成功凭据】(可证伪)，导航的落地交给    下一步 receiptReady 门(urlIncludes draft|list + settled，30s 超时会明确报错)。 */ if (",
@@ -4124,6 +4169,24 @@
           "null"
         ],
         "description": "productUrl 的来源：record=取自行数据；anchor=取自行内锚点；null=没取到"
+      },
+      "needsReview": {
+        "type": "boolean"
+      },
+      "checkErrors": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "missingRequired": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "formSnapshot": {
+        "type": "null"
       }
     }
   }

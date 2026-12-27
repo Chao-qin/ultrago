@@ -19,7 +19,7 @@ test('publish-eligibility mode logic lives only in the compatibility intent step
   assert.doesNotMatch(submit.action.params.code.join('\n'), /publication|canPublish/);
 });
 
-function harness(errors, requestedMode = 'publish', publication = { canPublish: false, canDraft: false, missingRequired: [] }) {
+function harness(errors, requestedMode = 'publish', publication = { canPublish: false, canDraft: false, missingRequired: [] }, { hasResponse = true } = {}) {
   const storage = new Map();
   const clicks = [];
   const product = { title: { text: '测试商品标题' } };
@@ -56,6 +56,13 @@ function harness(errors, requestedMode = 'publish', publication = { canPublish: 
   };
   const context = {
     document, location, bcpDeadline: Date.now() + 60_000,
+    performance: {
+      now: () => 20,
+      getEntriesByType: () => [
+        { startTime: 10, responseEnd: 15, initiatorType: 'fetch' },
+        ...(hasResponse && clicks.includes('填写检查') ? [{ startTime: 21, responseEnd: 25, initiatorType: 'xmlhttprequest' }] : []),
+      ],
+    },
     bcpWait: {
       sleep: async () => {},
       until: async (fn) => { for (let i = 0; i < 5; i += 1) { const value = await fn(); if (value) return value; } return null; },
@@ -67,7 +74,11 @@ function harness(errors, requestedMode = 'publish', publication = { canPublish: 
       visible: () => true,
       press: (target) => { target.dispatchEvent({ type: 'click' }); return true; },
     },
-    sessionStorage: { getItem: (key) => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) },
+    sessionStorage: {
+      getItem: (key) => storage.get(key) ?? null,
+      setItem: (key, value) => storage.set(key, value),
+      removeItem: (key) => storage.delete(key),
+    },
     getComputedStyle: () => ({ display: 'block', visibility: 'visible' }),
     MouseEvent: class { constructor(type) { this.type = type; } },
     PointerEvent: class { constructor(type) { this.type = type; } },
@@ -79,7 +90,7 @@ function harness(errors, requestedMode = 'publish', publication = { canPublish: 
     .replaceAll('{{publication}}', JSON.stringify(publication))
     .replaceAll('{{product.title.text}}', product.title.text)
     .replaceAll('{{product}}', JSON.stringify(product)), context);
-  return { run, clicks, location };
+  return { run, clicks, location, storage };
 }
 
 test('publish falls back to draft after platform validation errors and keeps error text', async () => {
@@ -138,6 +149,19 @@ test('check step rejects auto without an intent and preview rejects auto entirel
   const checked = await h.run(validation.action.params.code);
   assert.equal(checked.ok, false);
   assert.match(checked.reason, /发布落点解析结果/);
+});
+
+test('a check timeout clears stale evidence and prevents submitting', async () => {
+  const h = harness([], 'publish', undefined, { hasResponse: false });
+  h.storage.set('bcp:doudian:submission', JSON.stringify({
+    checked: true, requestedMode: 'publish', mode: 'publish', checkErrors: [],
+  }));
+  const checked = await h.run(validation.action.params.code);
+  assert.equal(checked.ok, false);
+  assert.match(checked.reason, /未确认抖店填写检查已完成/);
+  assert.equal(await h.run(validation.verify.evalCheck.code), false);
+  assert.equal((await h.run(submit.action.params.code)).ok, false);
+  assert.deepEqual(h.clicks, ['填写检查']);
 });
 
 test('submission requires a completed validation result', async () => {

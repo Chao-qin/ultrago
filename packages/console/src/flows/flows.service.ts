@@ -1,10 +1,10 @@
 import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { createHash, randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
-import { EMPTY_GRAPH, FLOW_NODE_TYPE_LABELS, bookOutputPorts, branchPorts, collectPorts, deriveInputSchema, flowInputParams, flowInputPortId, flowOutputKey, formPorts, reviewPorts, isParamMap, mapPorts, mergePorts, normalizeParams, paramsToInputPorts, parseFlowGraph, parseParamSpecs, propagateRouterSchemas, resolveEmbeddedSchemaRefs, resolveParamDefaults, resolveParamSchema, scriptInputPorts, subflowPorts, transformOutputKey, type BranchNodeConfig, type FlowGraph, type FlowNode, type FlowPort, type FlowProblem, type FormNodeConfig, type MergeNodeConfig, type ParamMap, type ParamSchemaFragment, type ParamSchemaResolver, type ParamSpec, type PortMap, type SchemaRefResolver, type ReviewNodeConfig, type ScriptNodeConfig, validateGraphShape, validateParams, validateOutput, validatePorts, splitOutputProblems } from "@bcp/shared";
+import { EMPTY_GRAPH, FLOW_NODE_TYPE_LABELS, bookOutputPorts, branchPorts, collectPorts, deriveInputSchema, flowInputParams, flowInputPortId, flowOutputKey, formPorts, reviewPorts, isParamMap, mapPorts, mergePorts, normalizeParams, paramsToInputPorts, parseFlowGraph, parseParamSpecs, propagateRouterSchemas, resolveEmbeddedSchemaRefs, resolveParamDefaults, resolveParamSchema, scriptInputPorts, subflowPorts, transformOutputKey, type BranchNodeConfig, type FlowGraph, type FlowNode, type FlowPort, type FlowProblem, type FormNodeConfig, type MergeNodeConfig, type ParamMap, type ParamSchemaFragment, type ParamSchemaResolver, type ParamSpec, type PortMap, type SchemaRefResolver, type ReviewNodeConfig, type SchemaCitationInput, type ScriptNodeConfig, validateGraphShape, validateParams, validateOutput, validatePorts, splitOutputProblems } from "@bcp/shared";
 import type { FlowPendingForm, FlowPendingReview, SubflowNodeConfig } from "@bcp/shared";
-import { availableReviewActions, computeReviewEdits, firstImmutableViolation, normalizeReviewEnvelope } from "./flow-review.js";
-import { getResumeBlockReason } from '@bcp/shared';
+import { availableReviewActions, computeReviewEdits, firstImmutableViolation, normalizeReviewEnvelope, readPointer } from "./flow-review.js";
+import { getResumeBlockReason, reviewPathContains, validReviewFields } from '@bcp/shared';
 import type { ResumeRunRow } from '@bcp/shared';
 import { mapOwners, mapScope } from "./flow-exec.js";
 import { storeNodeOutput } from "./flow-output-storage.js";
@@ -864,6 +864,9 @@ export class FlowsService {
         meta: envelope.meta,
         actions: availableReviewActions(config, envelope),
         immutablePaths: config.immutablePaths ?? [],
+        ...((config.fields ?? envelope.fields) !== undefined
+          ? { fields: await this.resolveFormFields(config.fields ?? envelope.fields ?? []) }
+          : {}),
       };
     }
     const subflow = nodes.find((node) => node.nodeType === "flow" && node.status === "running" && node.childFlowRunId);
@@ -938,20 +941,61 @@ export class FlowsService {
       if (!action || !actions.some((candidate) => candidate.id === action)) {
         throw new BadRequestException(`action 必须是以下之一：${actions.map((candidate) => candidate.id).join(", ")}`);
       }
-      const hasDocument = Object.prototype.hasOwnProperty.call(input, "document") && input.document !== undefined;
+      if (input.note !== undefined && typeof input.note !== "string") throw new BadRequestException("note 必须是字符串");
+      const hasDocument = action !== "cancel" && Object.prototype.hasOwnProperty.call(input, "document") && input.document !== undefined;
       const document = hasDocument ? input.document : envelope.document;
-      const edits = computeReviewEdits(envelope.document, document);
-      const locked = firstImmutableViolation(edits, config.immutablePaths);
-      if (locked) throw new BadRequestException(`字段 ${locked} 不可修改（immutablePaths 保护）`);
-      const schema = config.documentSchema ?? (config.documentSchemaRef ? await this.schemaFor(config.documentSchemaRef) : null);
-      if (schema) {
-        const resolved = await resolveEmbeddedSchemaRefs(schema, (ref) => this.schemaFor(ref));
-        const { violations } = splitOutputProblems(validateOutput(resolved, document));
-        if (violations.length > 0) {
-          throw new BadRequestException(`编辑后的数据不符合声明契约：${violations.slice(0, 5).join("; ")}`);
+      const edits = hasDocument ? computeReviewEdits(envelope.document, document) : [];
+      if (action !== "cancel") {
+        const locked = firstImmutableViolation(edits, config.immutablePaths);
+        if (locked) throw new BadRequestException(`字段 ${locked} 不可修改（immutablePaths 保护）`);
+        const schema = config.documentSchema ?? (config.documentSchemaRef ? await this.schemaFor(config.documentSchemaRef) : null);
+        if (schema) {
+          const resolved = await resolveEmbeddedSchemaRefs(schema, (ref) => this.schemaFor(ref));
+          const { violations } = splitOutputProblems(validateOutput(resolved, document));
+          if (violations.length > 0) {
+            throw new BadRequestException(`编辑后的数据不符合声明契约：${violations.slice(0, 5).join("; ")}`);
+          }
+        }
+        const fields = config.fields ?? envelope.fields;
+        if (fields !== undefined) {
+          if (!validReviewFields(fields)) throw new BadRequestException("审阅字段配置无效");
+          const unlisted = edits.find((edit) => !fields.some((field) => reviewPathContains(field.name, edit.path)));
+          if (unlisted) throw new BadRequestException(`字段 ${unlisted.path} 不在本次可填写范围内`);
+          const resolvedFields = await this.resolveFormFields(fields);
+          const fieldValues = Object.fromEntries(fields.map((field) => [field.name, readPointer(document, field.name)]));
+          const fieldErrors = validateParams(resolvedFields, fieldValues);
+          if (fieldErrors.length) throw new BadRequestException(fieldErrors.slice(0, 5).join("；"));
+        }
+        if (config.validatorNodeId !== undefined) {
+          const validator = graph.nodes.find((candidate) => candidate.id === config.validatorNodeId && candidate.type === "script");
+          if (!validator) throw new BadRequestException("找不到审阅校验脚本");
+          const script = validator.config as ScriptNodeConfig;
+          const resolve = (ref: SchemaCitationInput) => this.schemaFor(ref);
+          const inputSchema = script.inputSchema ?? (script.inputSchemaRef ? await this.schemaFor(script.inputSchemaRef) : null);
+          const outputSchema = script.outputSchema ?? (script.outputSchemaRef ? await this.schemaFor(script.outputSchemaRef) : null);
+          if ((script.inputSchemaRef && !inputSchema) || (script.outputSchemaRef && !outputSchema)) {
+            throw new BadRequestException("审阅校验脚本所引用的契约不可用");
+          }
+          const contracts = {
+            input: inputSchema ? await resolveEmbeddedSchemaRefs(inputSchema, resolve) : null,
+            output: outputSchema ? await resolveEmbeddedSchemaRefs(outputSchema, resolve) : null,
+          };
+          const values = { document, decision: action };
+          const { violations } = splitOutputProblems(validateOutput(contracts.input, values));
+          if (violations.length) throw new BadRequestException(violations.slice(0, 5).join("；"));
+          const { runScriptProcess } = await import("./flow-runner.service.js");
+          const checked = await runScriptProcess({ ...script, timeoutMs: Math.min(script.timeoutMs ?? 30_000, 30_000) }, values, contracts);
+          if (!checked.ok) throw new BadRequestException(`审阅校验失败：${checked.error}`);
+          const verdict = checked.output;
+          if (!isParamMap(verdict) || typeof verdict.ok !== "boolean") {
+            throw new BadRequestException("审阅校验脚本必须返回布尔值字段 ok");
+          }
+          if (!verdict.ok) {
+            const reason = typeof verdict.message === "string" ? verdict.message : "请修改后重试";
+            throw new BadRequestException(`审阅校验未通过：${reason}`);
+          }
         }
       }
-      if (input.note !== undefined && typeof input.note !== "string") throw new BadRequestException("note 必须是字符串");
       const note = typeof input.note === "string" ? input.note.trim().slice(0, 4000) : "";
       const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value ?? null)).digest("hex");
       const reviewedAt = new Date().toISOString();

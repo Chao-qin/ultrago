@@ -225,6 +225,7 @@ export interface FlowPendingReview {
   meta: Record<string, unknown> | null;
   actions: ReviewAction[];
   immutablePaths: string[];
+  fields?: ParamSpec[];
 }
 
 export interface RunSummary {

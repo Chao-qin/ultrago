@@ -117,6 +117,7 @@ import {
   schemaForCitation,
   schemaSummary,
 } from "../components/SchemaSelect";
+import { DEFAULT_REVIEW_ACTIONS } from "@bcp/shared";
 import type { FlowInputNodeConfig, FlowOutputNodeConfig, FormNodeConfig, ParamMap, ParamSchemaFragment, ParamSpec, ReviewNodeConfig, SchemaKind, TransformOutput } from "@bcp/shared";
 import { constantProblems, constantsOf, paramsOfSchema, subtitleOf, toReactFlowEdge, withConfig, withConstant } from "../lib/flow-editor-model";
 import { getLevelColor, LegendDash, PortType, edgeTypes, nodeTypes } from '../components/FlowCanvasNodes';
@@ -1146,6 +1147,67 @@ export function FlowEditor() {
                     });
                   }}
                 />
+                <div>
+                  <Typography.Text type="secondary">审阅文档契约</Typography.Text>
+                  <SchemaRefSelect
+                    schemas={schemas.data ?? []}
+                    value={(selectedNode.flowNode.config as ReviewNodeConfig).documentSchemaRef}
+                    onChange={(documentSchemaRef) => patchNodeConfig(selectedNode.flowNode, {
+                      ...selectedNode.flowNode.config,
+                      documentSchema: documentSchemaRef ? undefined : (selectedNode.flowNode.config as ReviewNodeConfig).documentSchema,
+                      documentSchemaRef,
+                    } as FlowNode["config"])}
+                  />
+                </div>
+                <div>
+                  <Typography.Text type="secondary">提交前校验脚本</Typography.Text>
+                  <BcpSelect
+                    aria-label="提交前校验脚本"
+                    style={{ width: "100%" }}
+                    allowClear
+                    placeholder="选择一段只读校验脚本"
+                    value={(selectedNode.flowNode.config as ReviewNodeConfig).validatorNodeId}
+                    options={graph.nodes.filter((node) => node.type === "script").map((node) => ({ label: node.label || node.id, value: node.id }))}
+                    onChange={(nodeId) => patchNode(selectedNode.flowNode.id, {
+                      config: withConfig(selectedNode.flowNode.config, "validatorNodeId", nodeId || undefined),
+                    })}
+                  />
+                  <Typography.Text type="secondary">脚本接收 document 和 decision，返回布尔值 ok。校验失败时保留当前审阅，可用 message 提示修改。</Typography.Text>
+                </div>
+                <ParamListEditor
+                  schemas={schemas.data ?? []}
+                  params={(selectedNode.flowNode.config as ReviewNodeConfig).fields ?? []}
+                  title="可填写字段"
+                  namePlaceholder="文档路径，例如 /title/text"
+                  addLabel="添加可填写字段"
+                  hint="按文档路径填写。留空时使用上游提供的字段，或显示 JSON 编辑器。"
+                  onChange={(fields) => patchNode(selectedNode.flowNode.id, {
+                    config: withConfig(selectedNode.flowNode.config, "fields", fields.length ? fields : undefined),
+                  })}
+                />
+                <div>
+                  <Typography.Text type="secondary">审阅动作</Typography.Text>
+                  {((selectedNode.flowNode.config as ReviewNodeConfig).actions ?? DEFAULT_REVIEW_ACTIONS).map((action, index, actions) => (
+                    <Space.Compact key={index} block>
+                      <Input aria-label="动作值" placeholder="动作值" value={action.id} onChange={(event) =>
+                        patchNode(selectedNode.flowNode.id, { config: withConfig(selectedNode.flowNode.config, "actions",
+                          actions.map((item, i) => i === index ? { ...item, id: event.target.value } : item)) })}
+                      />
+                      <Input aria-label="按钮名称" placeholder="按钮名称" value={action.label} onChange={(event) =>
+                        patchNode(selectedNode.flowNode.id, { config: withConfig(selectedNode.flowNode.config, "actions",
+                          actions.map((item, i) => i === index ? { ...item, label: event.target.value } : item)) })}
+                      />
+                      <Button aria-label="删除动作" disabled={actions.length === 1} onClick={() =>
+                        patchNode(selectedNode.flowNode.id, { config: withConfig(selectedNode.flowNode.config, "actions",
+                          actions.filter((_, i) => i !== index)) })}>删除</Button>
+                    </Space.Compact>
+                  ))}
+                  <Button onClick={() => patchNode(selectedNode.flowNode.id, {
+                    config: withConfig(selectedNode.flowNode.config, "actions", [
+                      ...((selectedNode.flowNode.config as ReviewNodeConfig).actions ?? DEFAULT_REVIEW_ACTIONS), { id: "", label: "" },
+                    ]),
+                  })}>添加动作</Button>
+                </div>
               </>
             )}
 

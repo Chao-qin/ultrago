@@ -18,6 +18,7 @@ export const REVIEW_DOCUMENT_SCHEMA = {
     title: { type: 'string' },
     description: { type: 'string' },
     document: { type: 'object' },
+    fields: { type: 'array', items: { type: 'object', required: ['name', 'schema'] } },
     issues: {
       type: 'array',
       items: {
@@ -60,6 +61,7 @@ export const REVIEW_REVALIDATE_INPUT_SCHEMA = {
   properties: {
     document: { 'x-bcp-schema-ref': { name: 'canonical-product', version: 10 } },
     decision: { type: 'string', enum: ['publish', 'draft'] },
+    reviewMode: { type: 'string', enum: ['always', 'onIssues', 'off'] },
   },
 };
 
@@ -72,6 +74,9 @@ export const REVIEW_REVALIDATE_OUTPUT_SCHEMA = {
     publication: clone(PRODUCT_PREPROCESS_OUTPUT_SCHEMA.properties.publication),
     mode: { type: 'string', enum: ['publish', 'draft'] },
     downgraded: { type: 'boolean' },
+    checkErrorPolicy: { enum: ['draft', 'review'] },
+    ok: { type: 'boolean' },
+    message: { type: 'string' },
     validation: { type: 'object', additionalProperties: true },
   },
 };

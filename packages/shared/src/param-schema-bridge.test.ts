@@ -58,7 +58,8 @@ test("每本书的 ParamSpec[] 往返后深度相等", () => {
   //
   // 2026-12-27: 34 → 37 for doudian-publish-preview, which mirrors the publish
   // book's three params (product / mode / publication); all three round-trip.
-  assert.equal(total, 37, `期望 37 个 ParamSpec，实际 ${total}`);
+  // 37 → 38 adds checkErrorPolicy to the submit book only; the preview has no submit action.
+  assert.equal(total, 38, `期望 38 个 ParamSpec，实际 ${total}`);
 });
 
 test("defaultTemplate 被保留（实测 2/32 在用）", () => {

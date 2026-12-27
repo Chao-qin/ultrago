@@ -17,7 +17,7 @@ import { FLOW_NODE_TYPE_LABELS, flowProductSource, parseFlowGraph } from "../lib
 import { ContractTag, PayloadView } from "../components/PayloadView";
 import type { FlowNodeRunRow, FlowNodeType, FlowPendingForm, FlowPendingReview, FlowRunRow } from "../lib/types";
 import { JsonEditor } from "../components/JsonEditorLazy";
-import { ParamFields, paramInitialValues } from "../components/ParamForm";
+import { ParamFields, SchemaField, paramInitialValues } from "../components/ParamForm";
 import { RunStatusTag } from "../components/RunStatusTag";
 import { formatBytes, formatDuration } from "../lib/format";
 import { PageTable } from "../components/PageTable";
@@ -27,6 +27,7 @@ import { ContentView } from '../components/content-view';
 import { BranchConditions, FlowRunDiagnosisPanel, PhaseTimings, RunErrorNote } from '../components/flow-run-summary';
 import { deriveFlowDiagnostics, diagnosticRun } from '../lib/flow-diagnostics';
 import { DetailHeader, DetailId } from '../components/detail-header';
+import { applyReviewFields, initialReviewFields } from "../lib/review-fields";
 import { useBackTarget } from '../lib/use-back-to';
 
 const NODE_STATUS_COLOR: Record<string, string> = {
@@ -675,6 +676,15 @@ function FlowPendingReviewCard({
 }) {
   const initialJson = useMemo(() => JSON.stringify(review.document ?? null, null, 2), [review]);
   const [draft, setDraft] = useState(initialJson);
+  const [fieldForm] = Form.useForm();
+  const fieldSetup = useMemo(() => {
+    if (review.fields === undefined) return null;
+    try {
+      return { values: initialReviewFields(review.document, review.fields), error: null };
+    } catch (error) {
+      return { values: [], error: error instanceof Error ? error.message : String(error) };
+    }
+  }, [review.document, review.fields]);
   const [note, setNote] = useState('');
   const [localError, setLocalError] = useState<string | null>(null);
   const parsed = useMemo(() => {
@@ -683,15 +693,28 @@ function FlowPendingReviewCard({
   }, [draft]);
   const edited = draft !== initialJson;
 
-  const submit = (action: string) => {
+  const submit = async (action: string) => {
     setLocalError(null);
+    if (action === 'cancel') {
+      onSubmit({ action, ...(note.trim() ? { note: note.trim() } : {}) });
+      return;
+    }
+    if (review.fields !== undefined) {
+      if (fieldSetup?.error) return;
+      let values: { values?: unknown[] };
+      try { values = await fieldForm.validateFields(); }
+      catch { return; }
+      try {
+        const document = applyReviewFields(review.document, review.fields, values.values ?? []);
+        onSubmit({ action, document, ...(note.trim() ? { note: note.trim() } : {}) });
+      } catch (error) {
+        setLocalError(error instanceof Error ? error.message : String(error));
+      }
+      return;
+    }
     if (!parsed.ok) {
       setLocalError(`JSON 格式无效：${parsed.message}`);
       return;
-    }
-    if (action === 'publish' && review.issues.some((issue) => issue.severity === 'error')) {
-      const ok = window.confirm('当前审阅还有「错误」级问题，仍要选择继续发布吗？（抖店填写检查有错误时仍会退回落草稿）');
-      if (!ok) return;
     }
     onSubmit({ action, ...(edited ? { document: parsed.value } : {}), ...(note.trim() ? { note: note.trim() } : {}) });
   };
@@ -712,7 +735,7 @@ function FlowPendingReviewCard({
           type="warning"
           showIcon
           style={{ marginBottom: 12 }}
-          message="预检副作用提醒"
+          message="执行记录"
           description={(review.meta.sideEffects as unknown[]).filter((item): item is string => typeof item === 'string').join('；')}
         />
       )}
@@ -753,7 +776,7 @@ function FlowPendingReviewCard({
           type="info"
           showIcon
           style={{ marginBottom: 12 }}
-          message="已修改数据：上方检查发现是原始文档的快照；提交继续发布/保存草稿时服务端会重新校验并重算发布条件，不满足发布条件会自动降级为草稿，严重问题会阻断。"
+          message="已修改数据：上方检查发现是原始文档的快照；提交时会校验当前修改。"
         />
       )}
 
@@ -761,7 +784,7 @@ function FlowPendingReviewCard({
 
       <div style={{ marginBottom: 12 }}>
         <Space size={8} style={{ marginBottom: 6 }}>
-          <Typography.Text strong>待发布数据</Typography.Text>
+          <Typography.Text strong>审阅数据</Typography.Text>
           {edited && <Tag color="blue">已修改</Tag>}
           {review.immutablePaths.length > 0 && (
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
@@ -769,13 +792,25 @@ function FlowPendingReviewCard({
             </Typography.Text>
           )}
         </Space>
-        <JsonEditor
-          value={draft}
-          onChange={setDraft}
-          expected="object"
-          height={360}
-          ariaLabel="待审阅数据 JSON"
-        />
+        {review.fields === undefined ? (
+          <JsonEditor value={draft} onChange={setDraft} expected="object" height={360} ariaLabel="待审阅数据 JSON" />
+        ) : fieldSetup?.error ? (
+          <Alert type="error" showIcon message={fieldSetup.error} />
+        ) : review.fields.length === 0 ? (
+          <pre style={{ overflow: "auto" }}>{initialJson}</pre>
+        ) : (
+          <Form form={fieldForm} layout="vertical" initialValues={fieldSetup ?? undefined} disabled={pending} component={false}>
+            {review.fields.map((field, index) => (
+              <SchemaField
+                key={field.name}
+                schema={{ ...field.schema, description: field.description ?? field.schema?.description }}
+                name={["values", index]}
+                label={typeof field.schema?.title === "string" ? field.schema.title : field.name}
+                required={field.required}
+              />
+            ))}
+          </Form>
+        )}
       </div>
 
       <div style={{ marginBottom: 12 }}>
@@ -784,7 +819,7 @@ function FlowPendingReviewCard({
           value={note}
           onChange={(e) => setNote(e.target.value)}
           autoSize={{ minRows: 1, maxRows: 4 }}
-          placeholder="例如：已核对生产企业信息"
+          placeholder="记录本次审阅的补充说明"
           disabled={pending}
         />
       </div>
@@ -793,9 +828,10 @@ function FlowPendingReviewCard({
         {review.actions.map((action) => (
           <Button
             key={action.id}
-            type={action.id === 'publish' ? 'primary' : action.id === 'cancel' ? 'default' : 'default'}
+            type={action.id === review.actions[0]?.id && action.id !== 'cancel' ? 'primary' : 'default'}
             danger={action.id === 'cancel'}
             loading={pending}
+            disabled={pending || (action.id !== 'cancel' && !!fieldSetup?.error)}
             title={action.description}
             onClick={() => submit(action.id)}
           >

@@ -98,6 +98,31 @@ def parse_doudian_check_error(line):
     }
 
 
+def review_fields(canonical):
+    schema = json.loads((Path(__file__).resolve().parents[1] / "canonical.schema.json").read_text("utf-8"))
+    properties = schema["properties"]
+    fields = [{
+        "name": "/title/text",
+        "required": True,
+        "schema": {**properties["title"]["properties"]["text"], "title": "商品标题"},
+    }]
+    sku_properties = properties["skus"]["items"]["properties"]
+    for index, sku in enumerate(canonical.get("skus") or []):
+        specs = " / ".join(item["value"] for item in sku.get("specs") or [] if item.get("value"))
+        label = specs or f"SKU {index + 1}"
+        for key, title in (("price", "售价（元）"), ("stock", "库存")):
+            fields.append({
+                "name": f"/skus/{index}/{key}",
+                "required": True,
+                "schema": {**sku_properties[key], "title": f"{label} · {title}"},
+            })
+    fields.append({
+        "name": "/attributes",
+        "schema": {**properties["attributes"], "title": "类目属性"},
+    })
+    return fields
+
+
 def build_review(canonical, publication=None, preview=None):
     """Build the review envelope consumed by the `review` flow node."""
     if not isinstance(canonical, dict):
@@ -129,13 +154,13 @@ def build_review(canonical, publication=None, preview=None):
                 "message": message.strip(),
             })
     preview = preview if isinstance(preview, dict) else {}
+    seen_messages = {issue["message"] for issue in issues}
     for line in preview.get("checkErrors") or []:
         issue = parse_doudian_check_error(line)
         if issue:
             issues.append(issue)
-    # Preview missingRequired is the union of publication + check errors; only
-    # add entries that were neither in publication nor parsed from check rows.
-    seen_messages = {issue["message"] for issue in issues}
+            # Preview also includes the original row, with its label and severity.
+            seen_messages.update((line.strip(), issue["message"]))
     for message in preview.get("missingRequired") or []:
         if isinstance(message, str) and message.strip() and message.strip() not in seen_messages:
             issues.append({
@@ -145,14 +170,14 @@ def build_review(canonical, publication=None, preview=None):
                 "source": "doudian_preview",
                 "message": message.strip(),
             })
+            seen_messages.add(message.strip())
     can_publish = pub.get("canPublish")
     can_draft = pub.get("canDraft")
     description = (
         f"预处理发布条件：可发布={bool(can_publish)}，可存草稿={bool(can_draft)}，"
-        f"阻断/风险/提示 {len(issues)} 条。可修改标题、SKU 价格/库存和类目属性；"
-        "类目、图片、质量报告、来源/资质与店铺配置不可修改。"
-        "本步骤尚未提交，确认后会重新校验并重跑发布 book；选择发布但不满足发布条件会自动降级为草稿，"
-        "提交前抖店填写检查若仍有错误也会退回落草稿。"
+        f"阻断、风险和提示共 {len(issues)} 条。可以修改下方列出的字段。"
+        "继续发布前会校验当前内容。仅保存草稿时请选择「保存草稿」。"
+        "提交前抖店检查发现新问题时可以再次补填。"
     )
     meta = {
         "publication": copy.deepcopy(pub),
@@ -168,6 +193,7 @@ def build_review(canonical, publication=None, preview=None):
         "title": "商品审阅确认",
         "description": description,
         "document": copy.deepcopy(canonical),
+        "fields": review_fields(canonical),
         "issues": issues,
         "allowedActions": ["publish", "draft", "cancel"],
         "meta": meta,
@@ -349,21 +375,10 @@ def validate_skus(canonical):
             raise ValueError(f"SKU 数 {len(skus)} 与规格组合数 {expected} 不一致")
 
 
-def revalidate_canonical(canonical, *, decision="publish", schema=None, props_by_leaf=None, base_url=None,
-                         tree_path=None, props_path=None):
-    """Validate an edited canonical, recompute publication and choose mode.
-
-    `decision` is the reviewer's choice (`publish` or `draft`). A publish choice
-    is honoured only when `publication.canPublish` is true; otherwise it is
-    downgraded to `draft` with an explicit reason (draft still requires
-    `publication.canDraft`). Returns
-    `{canonical, publication, mode, downgraded, validation}`.
-    """
-    if decision not in ("publish", "draft"):
-        raise ValueError("decision 必须是 publish 或 draft")
+def validate_review_document(canonical, *, props_by_leaf=None, tree_path=None, props_path=None):
+    """Check field semantics before accepting the review. This does not call the platform."""
     if not isinstance(canonical, dict):
         raise ValueError("编辑后的文档必须是 canonical JSON object")
-    canonical = copy.deepcopy(canonical)
     category = canonical.get("category")
     if not isinstance(category, dict):
         raise ValueError("canonical.category 缺失")
@@ -383,16 +398,34 @@ def revalidate_canonical(canonical, *, decision="publish", schema=None, props_by
     leaf_props = props_by_leaf.get(str(leaf_id))
     if not isinstance(leaf_props, dict):
         raise ValueError(f"类目属性快照里没有类目 {leaf_id}，无法重算发布条件")
-    if schema is None:
-        schema = fetch_schema(base_url=base_url or console_url())
-    limits = {**load_constraints(schema), **load_rule_limits(schema)}
-
     detection_complete, image_error = _image_detection_complete(canonical)
     if image_error:
         raise ValueError(image_error)
 
     validate_attributes(canonical, leaf_props)
     validate_skus(canonical)
+    return leaf_id, props_by_leaf, leaf_props, detection_complete
+
+
+def revalidate_canonical(canonical, *, decision="publish", schema=None, props_by_leaf=None, base_url=None,
+                         tree_path=None, props_path=None):
+    """Validate an edited canonical, recompute publication and choose mode.
+
+    `decision` is the reviewer's choice (`publish` or `draft`). A publish choice
+    is honoured only when `publication.canPublish` is true; otherwise it is
+    downgraded to `draft` with an explicit reason (draft still requires
+    `publication.canDraft`). Returns
+    `{canonical, publication, mode, downgraded, validation}`.
+    """
+    if decision not in ("publish", "draft"):
+        raise ValueError("decision 必须是 publish 或 draft")
+    leaf_id, props_by_leaf, leaf_props, detection_complete = validate_review_document(
+        canonical, props_by_leaf=props_by_leaf, tree_path=tree_path, props_path=props_path,
+    )
+    canonical = copy.deepcopy(canonical)
+    if schema is None:
+        schema = fetch_schema(base_url=base_url or console_url())
+    limits = {**load_constraints(schema), **load_rule_limits(schema)}
     new_risks = recompute_quality_risks(canonical, limits)
 
     validation = validate_publication(canonical, limits, props_by_leaf, leaf_id)
@@ -517,7 +550,12 @@ def _dispatch(action, request):
         return build_review(request.get("canonical"), request.get("publication"), request.get("preview"))
     if action == "revalidate":
         document = request.get("document")
-        return revalidate_canonical(document, decision=request.get("decision", "publish"))
+        result = revalidate_canonical(document, decision=request.get("decision", "publish"))
+        result["checkErrorPolicy"] = "draft" if request.get("reviewMode") == "off" else "review"
+        if result["downgraded"]:
+            missing = result["publication"]["missingRequired"][1:]
+            return {**result, "ok": False, "message": "；".join(missing) or "当前数据仅满足存草稿条件"}
+        return {**result, "ok": True}
     if action == "cancel":
         return cancel_outcome(request.get("note"))
     if action == "prepare":

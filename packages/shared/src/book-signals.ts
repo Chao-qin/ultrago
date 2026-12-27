@@ -311,6 +311,9 @@ export function validateBookV2(book: unknown): BookV2 {
 
     const action = step.action as Record<string, unknown> | undefined;
     const method = action?.method;
+    if (step.finishOnOutput !== undefined && (step.finishOnOutput !== true || method !== "local.eval")) {
+      fail(`${path}.finishOnOutput: requires a local.eval action`);
+    }
     const isBootstrap =
       typeof method === "string" && (method === RpcMethod.NewWindow || method === RpcMethod.NewTab);
 

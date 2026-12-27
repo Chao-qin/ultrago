@@ -687,11 +687,15 @@ export class PlanRunner {
     if (p.pendingActions.length === 1) {
       p.results.push({ index: p.cursor, goal: step.goal, method: p.pendingActions[0].method, value: p.pendingValues[0] });
     }
+    const value = p.pendingValues[0];
+    const finishOnOutput = step.finishOnOutput && p.pendingActions.length === 1
+      && p.pendingActions[0].method === "local.eval" && value !== null
+      && typeof value === "object" && !Array.isArray(value) && Object.keys(value).length > 0;
     p.pendingActions = [];
     p.pendingValues = [];
 
     p.cursor++;
-    if (p.cursor >= p.steps.length) {
+    if (finishOnOutput || p.cursor >= p.steps.length) {
       p.done = true;
       return { kind: "complete", total: p.steps.length, recording: note, notes: outcome.notes };
     }

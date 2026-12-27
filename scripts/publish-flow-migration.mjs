@@ -24,8 +24,8 @@ export const LEGACY_POSITIONS = {
   'script-preprocess': [{ x: 600, y: 0 }, { x: 1600, y: 0 }],
   'branch-ready': [{ x: 900, y: 0 }, { x: 1900, y: 0 }],
   'book-publish': [{ x: 1200, y: -100 }, { x: 2200, y: -100 }],
-  'merge-business-outcome': [{ x: 1500, y: 0 }, { x: 2500, y: 0 }],
-  'flow-business-outcome': [{ x: 1800, y: 0 }, { x: 2800, y: 0 }],
+  'merge-business-outcome': [{ x: 1500, y: 0 }, { x: 5800, y: 0 }],
+  'flow-business-outcome': [{ x: 1800, y: 0 }, { x: 6100, y: 0 }],
 };
 
 export function removeRetiredNodes(graph) {
@@ -33,9 +33,10 @@ export function removeRetiredNodes(graph) {
 }
 
 export function migrateLegacyPositions(graph) {
+  const oldBusinessOutput = { 'merge-business-outcome': 4000, 'flow-business-outcome': 4300 };
   for (const node of graph.nodes) {
     const legacy = LEGACY_POSITIONS[node.id];
-    if (legacy && node.position?.x === legacy[0].x && node.position?.y === legacy[0].y) {
+    if (legacy && (node.position?.x === legacy[0].x || node.position?.x === oldBusinessOutput[node.id]) && node.position?.y === legacy[0].y) {
       node.position = clone(legacy[1]);
     }
   }

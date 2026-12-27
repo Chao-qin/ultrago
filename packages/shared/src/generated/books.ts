@@ -58,6 +58,7 @@ export interface DoudianPublishCanonicalParams {
   product: Record<string, unknown> // canonical 商品中间层（符合 canonical-product 契约）。图片 url 为预处理后图床 CDN URL。
   mode: "draft" | "publish" | "auto" // draft 保存草稿；publish 请求发布；auto 仅兼容直接调用 book：按 publication 解析发布或草稿。流程路径由 revalidate 传入显式 mode；填写检查有错误时保存草稿。
   publication?: { canPublish: boolean; canDraft: boolean; missingRequired: string[] } // 预处理发布条件；仅兼容 auto 模式使用（流程路径由 revalidate 解析落点），auto 时必须具备可存草稿条件。
+  checkErrorPolicy?: "draft" | "review" // 填写检查拦住发布时的处理方式
 }
 
 export interface DoudianPublishPreviewParams {
@@ -99,7 +100,7 @@ export type DoudianAfterWatchConfigOutputs = { ok: boolean; itemId: string; comm
 export type DoudianCategorySchemaOutputs = unknown;
 export type DoudianFreightTemplatesOutputs = { source: string; capturedAt: string; stats: { totalCards: number; userTemplates: number; systemTemplates: number }; templates: { templateId: string; name: string; shipFrom: string; freightType: string; boundProductCount: string; lastModified: string; isSystemTemplate: boolean; isReadOnly: boolean }[] };
 export type DoudianImageTextPublishOutputs = { ok: boolean; mode: string; requestedMode?: string; commit: string; published: boolean; publishedAt?: string; publishApiSeen?: boolean; itemId?: string; status?: string; productId?: string; quota?: string; preflight?: string; note?: string; reason?: string; rowPreview?: string };
-export type DoudianPublishCanonicalOutputs = { outcome: { status: string; label?: string; level?: "success" | "warning" | "error" | "info"; reason: string; missingRequired: string[]; resourceId?: string; resourceUrl?: string; receiptUrl?: string }; ok: boolean; productId: string; status: string; createdAt?: string; title?: string; reason?: string; mode?: string; receiptUrl?: string; productUrl?: string; productUrlNote?: string; productUrlSource?: string };
+export type DoudianPublishCanonicalOutputs = { outcome: { status: string; label?: string; level?: "success" | "warning" | "error" | "info"; reason: string; missingRequired: string[]; resourceId?: string; resourceUrl?: string; receiptUrl?: string }; ok: boolean; productId: string; status: string; createdAt?: string; title?: string; reason?: string; mode?: string; receiptUrl?: string; productUrl?: string; productUrlNote?: string; productUrlSource?: string; needsReview?: boolean; checkErrors?: string[]; missingRequired?: string[]; formSnapshot?: string };
 export type DoudianPublishPreviewOutputs = { ok: boolean; requestedMode: "auto" | "draft" | "publish" | null; mode: "draft" | "publish" | null; checkErrors: string[]; missingRequired: string[]; formSnapshot: { url: string; title: string; fields: { label: string; value: string; kind: string }[]; capturedAt: string; complete?: boolean; truncated?: number; limitations?: string[] } };
 export type DoudianResolveCategoryOutputs = { ok: boolean; reason: string; message: string; leafId: number; path: string[]; pathText: string; domPath: string; title: string; candidates: { leafId: number; path: string[]; pathText: string; rawPath: string }[]; selectCategoryLimit: string; recommendRecordId: string; source: string; category?: { kind: "fixed"; leafId: number } };
 export type DoudianShopprofileOutputs = Record<string, unknown>;

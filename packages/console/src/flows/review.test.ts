@@ -191,6 +191,40 @@ test("invalid action, immutable path and schema violations keep the run paused",
   }
 });
 
+test("a configurable validator rejects an order review in place and accepts the corrected data", async () => {
+  const { service, run, nodeWrites, runWrites, document } = fixture();
+  const config = JSON.parse(run.graphSnapshot);
+  config.nodes.find((node: { id: string }) => node.id === "review").config.validatorNodeId = "check-order";
+  config.nodes.push({ id: "check-order", type: "script", position: { x: 0, y: 0 }, config: {
+    language: "ts",
+    inputSchema: { type: "object", properties: { document: { type: "object" }, decision: { type: "string" } } },
+    outputSchema: { type: "object", properties: { ok: { type: "boolean" }, message: { type: "string" } } },
+    source: 'return { ok: params.document.title.text === "已核对订单", message: "请确认订单标题" };',
+  } });
+  run.graphSnapshot = JSON.stringify(config);
+  await assert.rejects(() => service.submitReview("run-1", "review", { action: "publish" }), /请确认订单标题/);
+  assert.equal(run.status, "paused");
+  assert.equal(nodeWrites.length, 0);
+  assert.equal(runWrites.length, 0);
+
+  await service.submitReview("run-1", "review", { action: "publish", document: { ...document, title: { text: "已核对订单" } } });
+  assert.equal(run.status, "running");
+  assert.equal(JSON.parse(String(nodeWrites[0].outputJson)).document.title.text, "已核对订单");
+});
+
+test("an upstream field list is visible and only permits edits inside the declared fields", async () => {
+  const { service, run, document } = fixture();
+  const envelope = JSON.parse(run.nodes[0].inputJson);
+  envelope.input.fields = [{ name: "/title/text", required: true, schema: { type: "string", minLength: 4 } }];
+  run.nodes[0].inputJson = JSON.stringify(envelope);
+  assert.deepEqual((await service.getRun("run-1")).pendingReview?.fields, envelope.input.fields);
+  await assert.rejects(() => service.submitReview("run-1", "review", { action: "publish", document: { ...document, extra: true } }), /不在本次可填写范围/);
+  await assert.rejects(() => service.submitReview("run-1", "review", { action: "publish", document: { ...document, title: { text: "太短" } } }), /length must be >= 4/);
+  assert.equal(run.status, "paused");
+  await service.submitReview("run-1", "review", { action: "publish", document: { ...document, title: { text: "已核对订单" } } });
+  assert.equal(run.status, "running");
+});
+
 test("an explicit undefined document falls back to the original envelope document", async () => {
   const { service, nodeWrites, document } = fixture();
   await service.submitReview("run-1", "review", { action: "cancel", document: undefined, note: "取消" });
@@ -201,11 +235,24 @@ test("an explicit undefined document falls back to the original envelope documen
   assert.deepEqual(output.edits, []);
 });
 
+test("cancel ignores unsaved edits and the original document can violate the schema", async () => {
+  const { service, run, nodeWrites } = fixture();
+  const inputs = JSON.parse(run.nodes[0].inputJson);
+  inputs.input.document.title.text = "x";
+  run.nodes[0].inputJson = JSON.stringify(inputs);
+  await service.submitReview("run-1", "review", { action: "cancel", document: null, note: "取消" });
+  const output = JSON.parse(String(nodeWrites[0].outputJson));
+  assert.equal(output.decision, "cancel");
+  assert.deepEqual(output.document, inputs.input.document);
+  assert.deepEqual(output.edits, []);
+  assert.equal(run.status, "running");
+});
+
 test("schema-check notices (unsupported keywords) do not block a valid review submit", async () => {
   const { service, nodeWrites } = fixture();
-  await service.submitReview("run-1", "review", { action: "cancel" });
+  await service.submitReview("run-1", "review", { action: "publish" });
   assert.equal(nodeWrites.length, 1);
-  assert.equal(JSON.parse(String(nodeWrites[0].outputJson)).decision, "cancel");
+  assert.equal(JSON.parse(String(nodeWrites[0].outputJson)).decision, "publish");
 });
 
 test("an envelope with no matching allowed actions fails closed", async () => {

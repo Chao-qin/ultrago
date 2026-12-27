@@ -304,6 +304,10 @@ export async function runAutoPlayback(
       await finish({ planId, status: "cancelled", ranSteps: result.index, totalSteps: steps.length, results: [] });
     }
   } else if (result.kind === "complete") {
+    if (planAlive() && runner.status(planId).index < steps.length) {
+      // Intentional early completion skips the tail. Close only this run's tabs.
+      await closeTrackedTabs(trackedCall, context, false);
+    }
     await finish({
       planId,
       status: "success",
@@ -505,13 +509,13 @@ async function cleanupStaleTabs(
  * cleaning up after). Iterates a snapshot: a successful tracked CloseTab prunes
  * `tabs`, and pruning the array we're iterating would skip elements.
  */
-async function closeTrackedTabs(call: CallFn, context: RunBrowserContext): Promise<void> {
+async function closeTrackedTabs(call: CallFn, context: RunBrowserContext, debuggingFailure = true): Promise<void> {
   // Opt-out for debugging a book: on a terminal failure the run's window is the
   // ONLY record of where it actually stopped — the tool result names the failing
   // step, but not the page state that made it fail. Closing it forces a full
   // re-run just to look, and a re-run of a publishing book is not free. Off by
   // default: leaked windows pile up fast when nobody is watching.
-  if (keepFailedTabs()) {
+  if (debuggingFailure && keepFailedTabs()) {
     const kept = context.ownedTabIds();
     if (kept.length) console.warn(`[playback] BCP_KEEP_FAILED_TABS=1 — leaving ${kept.length} tab(s) open for inspection: ${kept.join(", ")}`);
     return;
