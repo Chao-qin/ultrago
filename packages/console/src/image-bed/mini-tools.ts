@@ -1,4 +1,5 @@
 import { BadGatewayException, BadRequestException, NotFoundException } from "@nestjs/common";
+import { createHash } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import type { ImageBed, UploadOptions, UploadResult, FileEntry } from "./image-bed.types.js";
@@ -115,7 +116,12 @@ export class MiniToolsImageBed implements ImageBed {
 
   async uploadBatch(files: string[], options: UploadOptions = {}) {
     const results = [];
-    for (const file of files) results.push({ file, ...await this.uploadFile(file, options) });
+    for (const [index, file] of files.entries()) {
+      const idempotencyKey = options.idempotencyKey
+        ? createHash("sha256").update(`${options.idempotencyKey}:${index}`).digest("hex")
+        : undefined;
+      results.push({ file, ...await this.uploadFile(file, { ...options, idempotencyKey }) });
+    }
     const success = results.filter(r => r.success).length;
     return { results, summary: { total: files.length, success, failed: files.length - success } };
   }
@@ -158,6 +164,7 @@ export class MiniToolsImageBed implements ImageBed {
 
   async remove(key: string) {
     const res = await this.request("images/" + checkedKey(key), { method: "DELETE" });
-    return { success: res.ok && (await res.json() as ApiResponse).deleted?.key === key, remote_path: key };
+    const result = res.ok ? await res.json().catch(() => null) as ApiResponse | null : null;
+    return { success: result?.success === true && result.deleted?.key === key, remote_path: key };
   }
 }

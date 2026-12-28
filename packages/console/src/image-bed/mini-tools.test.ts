@@ -46,6 +46,7 @@ test("Mini Tools via Console HTTP: multipart, metadata, download, deletion and e
     }
     if (init.method === "DELETE") {
       assert.ok(input.endsWith("/images/" + key));
+      if (status === 204) return new Response(null, { status });
       return Response.json({ success: true, deleted: row });
     }
     return Response.json({ success: true, records: [row], next_cursor: null });
@@ -60,6 +61,10 @@ test("Mini Tools via Console HTTP: multipart, metadata, download, deletion and e
   assert.equal(result.remote_path, key);
   assert.equal(await (await http(base + "/download?path=" + key)).text(), "png");
   assert.equal((await json("?path=" + key, { method: "DELETE" })).success, true);
+  status = 204;
+  assert.equal((await json("?path=" + key, { method: "DELETE" })).success, false);
+  status = 207;
+  assert.equal((await upload()).success, true);
   status = 429;
   assert.equal((await upload()).error_code, "RATE_LIMITED");
   const count = calls.length;
@@ -68,4 +73,16 @@ test("Mini Tools via Console HTTP: multipart, metadata, download, deletion and e
   assert.equal((await bed.upload({ bytes: Buffer.from("x"), filename: "a.svg" })).success, false);
   await assert.rejects(bed.remove("1-day/../x"));
   assert.equal(calls.length, count);
+});
+
+test("batch retries keep a distinct stable key for each file", async t => {
+  const bed = new MiniToolsImageBed();
+  const upload = t.mock.method(bed, "uploadFile", async () => ({ success: true }));
+  const run = () => bed.uploadBatch(["a.png", "b.png"], { idempotencyKey: "batch" });
+  await run();
+  await run();
+  const keys = upload.mock.calls.map(call => call.arguments[1]?.idempotencyKey);
+  assert.ok(keys[0] && keys[1]);
+  assert.notEqual(keys[0], keys[1]);
+  assert.deepEqual(keys.slice(0, 2), keys.slice(2));
 });
