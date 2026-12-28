@@ -46,7 +46,7 @@ export const PERSIST_SCHEMA = {
 };
 
 export const PREPROCESS_CONFIG_SCHEMA = {
-  'x-bcp-schema-ref': { name: 'product-preprocess-config', version: 3 },
+  'x-bcp-schema-ref': { name: 'product-preprocess-config', version: 4 },
 };
 
 export const PRODUCT_INPUT_SCHEMA = {
@@ -69,7 +69,7 @@ export const PRODUCT_PREPROCESS_OUTPUT_SCHEMA = {
   required: ['canonical', 'publication', 'outcome'],
   properties: {
     canonical: {
-      anyOf: [{ 'x-bcp-schema-ref': { name: 'canonical-product', version: 10 } }, { type: 'object', maxProperties: 0 }],
+      anyOf: [{ 'x-bcp-schema-ref': { name: 'canonical-product', version: 11 } }, { type: 'object', maxProperties: 0 }],
     },
     publication: {
       type: 'object',
@@ -185,7 +185,7 @@ export function syncProductPreprocessGraph(graph) {
         portId: "p-preprocess-config",
         required: false,
         description: "商品预处理策略配置：从 product-preprocess-config SchemaRecord 选择；省略时使用默认策略。",
-        schemaRef: { name: "product-preprocess-config", version: 3 },
+        schemaRef: { name: "product-preprocess-config", version: 4 },
       },
       {
         name: "uploadVideo",

@@ -43,7 +43,7 @@ from category_capture import (
 from build_canonical import (build_canonical, fetch_schema, load_constraints, finding,
                              extract_images, extract_pack_metrics, extract_qualifications,
                              _download_image_bytes, doudian_char_len)
-from preprocess_config import normalize_config
+from preprocess_config import apply_regex_rules, normalize_config
 from canonical_overlay import apply_attribute_overlay, deep_merge
 from validate_doudian_rules import load_rule_limits, validate as validate_publication
 from llm_client import ask_llm
@@ -2048,7 +2048,14 @@ def apply_ai_text_policy(canonical, config, ask_fn=None):
             value = response["shortTitle"]
             if not isinstance(value, str) or not 0 < len(value.strip()) <= 20:
                 raise ValueError("AI 返回的 shortTitle 必须是 1-20 个字符")
-            canonical["title"]["shortName"] = value.strip()
+            short_name = apply_regex_rules(
+                value.strip(),
+                text_config.get("compiledReplaceRules", []),
+                target="shortName",
+            ).strip()
+            if not 0 < len(short_name) <= 20:
+                raise ValueError("替换规则后的 shortTitle 必须是 1-20 个字符")
+            canonical["title"]["shortName"] = short_name
     except Exception as exc:
         raise ValueError(f"AI 文案策略失败: {exc}") from exc
 
@@ -2069,6 +2076,7 @@ def build_doudian_product(
     download_images: bool = True,
     category_leaf_id: int | None = None,
     crop_main_images: bool = True,
+    crop_spec_images: bool | None = None,
     include_video: bool = True,
     config: dict | None = None,
     _phase_timings: PhaseTimings | None = None,
@@ -2093,6 +2101,9 @@ def build_doudian_product(
        download_images:   True 时把图片下载、裁剪、检测和上传全部留在内存；False 时
                            跳过图片资产链路。
         crop_main_images:   True 时为每张主图生成中心 1:1 内存裁剪副本。
+        crop_spec_images:   True 时为规格图生成中心 1:1 内存裁剪副本；None 表示沿用
+                           crop_main_images。传了 preprocessConfig 时以配置的
+                           images.cropMain / images.cropSpec 为准。
         include_video:      True 时 canonical 保留主图视频；False 时移除 images.video，
                            发布/预览书据此跳过视频校验与上传。
 
@@ -2482,6 +2493,7 @@ def build_doudian_product(
             limits,
             image_assets=image_assets,
             crop_main_images=crop_main_images,
+            crop_spec_images=crop_spec_images,
             preprocess_config=normalized_config,
         )
 
@@ -2808,7 +2820,9 @@ def _cli():
                    help="外部指定抖店叶子类目 id,跳过 LLM 类目判断。"
                         "用于采纳抖店自己的类目判定(它在保存草稿时会给建议)")
     p.add_argument("--no-main-image-crop", action="store_true",
-                    help="不生成主图中心 1:1 裁剪副本(默认生成)")
+                   help="禁用主图中心 1:1 裁剪（默认开启）")
+    p.add_argument("--no-spec-image-crop", action="store_true",
+                    help="禁用规格图中心 1:1 裁剪（默认开启）")
     args = p.parse_args()
 
     capture_path = Path(args.capture)
@@ -2831,6 +2845,7 @@ def _cli():
         no_project=args.no_project,
         download_images=True,
         crop_main_images=not args.no_main_image_crop,
+        crop_spec_images=not args.no_spec_image_crop,
         category_leaf_id=args.category_leaf_id,
     )
 

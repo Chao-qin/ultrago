@@ -33,7 +33,7 @@ const DEFAULT_URL = process.env.CONSOLE_URL || "http://127.0.0.1:8790";
 
 export const SCHEMA_NAME = "product-preprocess-config";
 /** 必须与 register-schemas.mjs 的 manifest 里那一行一致（有测试对拍）。 */
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 export const SOURCE_FILE = ".claude/skills/product-preprocess/product-preprocess-config.example.json";
 
 /** 比较配置时用的稳定序列化：键排序，避免「同一份配置只是键顺序不同」被当成改动。 */

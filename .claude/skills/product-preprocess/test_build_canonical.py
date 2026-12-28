@@ -953,5 +953,136 @@ class CaptureEnrichmentTests(unittest.TestCase):
             self.assertEqual(normalized[key], self._raw()[key])
 
 
+class ExplicitTextPolicyTests(unittest.TestCase):
+    def _raw(self, title="【清仓】可爱毛绒玩偶 某品牌礼物", values=("【红】A款", "蓝B款")):
+        return raw(
+            BaseInfo={"Title": title, "Attr": {"SourceAttr": []},
+                      "CommodityImage": {"ConfigList": [{"Label": "Main", "List": ["https://e.com/m.jpg"]}]},
+                      "DetailImage": {"ConfigList": [{"Label": "Detail", "List": ["https://e.com/d.jpg"]}]}},
+            PriceAndStock={
+                "SkuProperties": [{"PropertyName": "颜色分类", "Values": [{"ValueName": v} for v in values]}],
+                "Skus": [
+                    {"Price": 10, "Quantity": 5, "OuterID": f"sku-{i}",
+                     "SkuSpec": [{"PropertyName": "颜色分类", "ValueName": v}]}
+                    for i, v in enumerate(values)
+                ],
+            },
+        )
+
+    def test_replace_rules_targets_title_spec_name_and_spec_value_with_empty_removal(self):
+        config = normalize_config({
+            "text": {
+                "normalize": False,
+                "replaceRules": [
+                    {"pattern": "【清仓】", "replacement": "", "description": "去标题前缀", "targets": ["title"]},
+                    {"pattern": "颜色分类", "replacement": "颜色", "description": "规格名统一", "targets": ["specName"]},
+                    {"pattern": "[【】]", "replacement": "", "description": "去规格值括号", "targets": ["specValue"]},
+                    {"pattern": "某品牌", "description": "删除品牌词"},
+                ],
+            },
+        }, PROFILE)
+        result = build_canonical(self._raw(), PROFILE, LIMITS, preprocess_config=config)
+        self.assertEqual(result["title"]["text"], "可爱毛绒玩偶 礼物")
+        self.assertEqual(result["title"]["sourceText"], "【清仓】可爱毛绒玩偶 某品牌礼物")
+        self.assertEqual(result["specs"][0]["name"], "颜色")
+        self.assertEqual([v["value"] for v in result["specs"][0]["values"]], ["红A款", "蓝B款"])
+        self.assertEqual([s["specs"][0]["name"] for s in result["skus"]], ["颜色", "颜色"])
+        self.assertEqual([s["specs"][0]["value"] for s in result["skus"]], ["红A款", "蓝B款"])
+        self.assertEqual(result["preprocessConfig"]["effective"]["text"]["normalize"], False)
+        self.assertNotIn("sku_count_mismatch", codes(result, "warnings"))
+
+    def test_removing_whole_spec_value_drops_matching_sku_consistently(self):
+        config = normalize_config({
+            "text": {"replaceRules": [
+                {"pattern": "^蓝B款$", "replacement": "", "description": "剔除蓝色规格值", "targets": ["specValue"]},
+            ]},
+        }, PROFILE)
+        result = build_canonical(self._raw(values=("红A款", "蓝B款")), PROFILE, LIMITS, preprocess_config=config)
+        self.assertEqual([v["value"] for v in result["specs"][0]["values"]], ["红A款"])
+        self.assertEqual([s["specs"][0]["value"] for s in result["skus"]], ["红A款"])
+        self.assertIn("sku_removed_by_text_policy", codes(result, "warnings"))
+        self.assertNotIn("sku_count_mismatch", codes(result, "warnings"))
+
+    def test_normalize_false_preserves_source_text(self):
+        config = normalize_config({"text": {"normalize": False}}, PROFILE)
+        result = build_canonical(
+            self._raw(title="美容院 专供！补水面膜【新款】", values=("1号 面膜", "2号面膜")),
+            PROFILE, LIMITS, preprocess_config=config,
+        )
+        self.assertEqual(result["title"]["text"], "美容院 专供！补水面膜【新款】")
+        self.assertEqual(result["specs"][0]["name"], "颜色分类")
+        self.assertEqual([v["value"] for v in result["specs"][0]["values"]], ["1号 面膜", "2号面膜"])
+
+
+class PlatformArtifactConfigTests(unittest.TestCase):
+    def _raw(self):
+        return raw(
+            BaseInfo={"Title": "测试商品标题够长", "Attr": {"SourceAttr": []},
+                      "CommodityImage": {"ConfigList": [{"Label": "Main", "List": ["https://e.com/m.jpg"]}]}},
+            DetailImage={"ConfigList": [{"Label": "Detail", "List": [
+                "https://e.com/d.jpg",
+                "http://ma.m.1688.com/touch/code/sCode?type=offer&id=1",
+            ]}]},
+        )
+
+    def test_platform_artifacts_are_recorded_and_dropped_by_default(self):
+        result = build_canonical(self._raw(), PROFILE, LIMITS)
+        self.assertEqual([i["url"] for i in result["images"]["detail"]], ["https://e.com/d.jpg"])
+        removed = result["images"]["removed"]
+        self.assertIn("http://ma.m.1688.com/touch/code/sCode?type=offer&id=1",
+                      [r["url"] for r in removed])
+        self.assertIn("platform_artifact_images_dropped", codes(result, "warnings"))
+
+    def test_platform_artifacts_can_be_kept_explicitly(self):
+        config = normalize_config({"images": {"dropPlatformArtifacts": False}}, PROFILE)
+        result = build_canonical(self._raw(), PROFILE, LIMITS, preprocess_config=config)
+        self.assertEqual([i["url"] for i in result["images"]["detail"]], [
+            "https://e.com/d.jpg",
+            "http://ma.m.1688.com/touch/code/sCode?type=offer&id=1",
+        ])
+        self.assertNotIn("platform_artifact_images_dropped", codes(result, "warnings"))
+
+
+class ImageCropPolicyTests(unittest.TestCase):
+    def _raw(self):
+        return raw(
+            CommodityImage={"ConfigList": [{"Label": "Main", "List": ["https://e.com/m.jpg"]}]},
+            DetailImage={"ConfigList": [{"Label": "Detail", "List": ["https://e.com/d.jpg"]}]},
+            PriceAndStock={
+                "SkuProperties": [{"PropertyName": "颜色", "Values": [
+                    {"ValueName": "红", "ImgUrl": "https://e.com/spec-red.jpg"}]}],
+                "Skus": [{"Price": 10, "Quantity": 5,
+                          "SkuSpec": [{"PropertyName": "颜色", "ValueName": "红"}]}],
+            },
+        )
+
+    def _run(self, config):
+        crops = []
+        def fake_download(url, timeout=30):
+            return (f"bytes:{url}".encode(), None)
+        def fake_crop(data, label="主图"):
+            crops.append((data.decode(), label))
+            return (b"cropped", None)
+        with patch.object(bc_module, "_download_image_bytes", side_effect=fake_download), \
+             patch.object(bc_module, "_crop_square_bytes", side_effect=fake_crop), \
+             patch.object(bc_module, "_inspect_image_bytes"):
+            result = build_canonical(self._raw(), PROFILE, LIMITS, image_assets={}, preprocess_config=config)
+        return result, crops
+
+    def test_default_crops_main_and_spec_not_detail(self):
+        result, crops = self._run(None)
+        self.assertEqual([c[1] for c in crops], ["规格图", "主图"], crops)
+        self.assertIn("main_image_cropped", codes(result, "warnings"))
+
+    def test_crop_flags_can_disable_main_and_spec_crops_independently(self):
+        result, crops = self._run(normalize_config({"images": {"cropMain": False, "cropSpec": False}}, PROFILE))
+        self.assertEqual(crops, [])
+        self.assertNotIn("main_image_cropped", codes(result, "warnings"))
+
+        result, crops = self._run(normalize_config({"images": {"cropMain": False, "cropSpec": True}}, PROFILE))
+        self.assertEqual([c[1] for c in crops], ["规格图"], crops)
+        self.assertNotIn("main_image_cropped", codes(result, "warnings"))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -10,6 +10,7 @@ DEFAULT_CONFIG = {
     "configId": "default",
     "pricing": {"strategy": "fixed_amount", "markup": 10.0},
     "text": {
+        "normalize": True,
         "removeSensitiveByAi": False,
         "removeBrandByAi": False,
         "replaceRules": [],
@@ -24,14 +25,18 @@ DEFAULT_CONFIG = {
     "images": {
         "main": {"start": 1, "end": None, "shuffle": False},
         "detail": {"start": 1, "end": None, "shuffle": False},
+        "cropMain": True,
+        "cropSpec": True,
+        "dropPlatformArtifacts": True,
         "seed": None,
     },
 }
 
 _TOP_KEYS = {"configId", "shopProfile", "pricing", "text", "sku", "images"}
 _PRICING_KEYS = {"strategy", "markup", "markupPercent", "markupFixed", "minPriceYuan", "maxPriceYuan", "minMarginYuan"}
-_TEXT_KEYS = {"removeSensitiveByAi", "removeBrandByAi", "replaceRules", "enableAiShortTitle"}
-_IMAGE_KEYS = {"main", "detail", "seed"}
+_TEXT_KEYS = {"normalize", "removeSensitiveByAi", "removeBrandByAi", "replaceRules", "enableAiShortTitle"}
+_IMAGE_KEYS = {"main", "detail", "seed", "cropMain", "cropSpec", "dropPlatformArtifacts"}
+_TEXT_TARGETS = ("title", "specName", "specValue", "shortName")
 _SKU_KEYS = {"dropZeroStock", "defaultStock", "minStock", "maxStock"}
 _SELECTION_KEYS = {"start", "end", "shuffle"}
 _STRATEGIES = {"fixed_amount", "percentage", "percentage_plus_fixed", "min_max"}
@@ -42,7 +47,7 @@ _STRATEGIES = {"fixed_amount", "percentage", "percentage_plus_fixed", "min_max"}
 # test_preprocess_config.py 有一条测试直接读 canonical.schema.json 的
 # properties.preprocessConfig.properties.schemaVersion.const 与之比对，
 # 两边一旦漂移就红。改契约版本时，这里和 canonical 的 const 一起改。
-PREPROCESS_CONFIG_SCHEMA_VERSION = 3
+PREPROCESS_CONFIG_SCHEMA_VERSION = 4
 
 
 def _object(value, path):
@@ -80,37 +85,70 @@ def _selection(value, path):
     return {"start": start, "end": end, "shuffle": shuffle}
 
 
-def compile_replace_rules(rules):
+def normalize_replace_rules(rules):
+    """Validate and canonicalize text.replaceRules (replacement omitted = delete)."""
     if rules is None:
         return []
     if not isinstance(rules, list):
         raise ValueError("text.replaceRules 必须是 array")
-    compiled = []
+    normalized = []
     flag_map = {"i": re.IGNORECASE, "m": re.MULTILINE, "s": re.DOTALL}
     for index, rule in enumerate(rules):
         path = f"text.replaceRules[{index}]"
         rule = _object(rule, path)
-        _keys(rule, {"pattern", "replacement", "flags", "description"}, path)
+        _keys(rule, {"pattern", "replacement", "flags", "description", "targets"}, path)
         if not isinstance(rule.get("pattern"), str) or not rule["pattern"]:
             raise ValueError(f"{path}.pattern 必须是非空字符串")
-        if not isinstance(rule.get("replacement", ""), str):
+        replacement = rule.get("replacement", "")
+        if not isinstance(replacement, str):
             raise ValueError(f"{path}.replacement 必须是字符串")
         if not isinstance(rule.get("description"), str) or not rule["description"].strip():
             raise ValueError(f"{path}.description 必须是非空字符串")
         flags = rule.get("flags", "")
         if not isinstance(flags, str) or any(flag not in flag_map for flag in flags) or len(set(flags)) != len(flags):
             raise ValueError(f"{path}.flags 只支持不重复的 i、m、s")
+        targets = rule.get("targets")
+        if targets is None:
+            targets = list(_TEXT_TARGETS)
+        else:
+            if not isinstance(targets, list) or not targets:
+                raise ValueError(f"{path}.targets 必须是非空数组")
+            if any(not isinstance(target, str) or target not in _TEXT_TARGETS for target in targets):
+                raise ValueError(f"{path}.targets 只支持 title、specName、specValue、shortName")
+            if len(set(targets)) != len(targets):
+                raise ValueError(f"{path}.targets 不能重复")
+            targets = list(targets)
+        normalized.append({
+            "pattern": rule["pattern"],
+            "replacement": replacement,
+            "flags": flags,
+            "description": rule["description"],
+            "targets": targets,
+        })
+    return normalized
+
+
+def compile_replace_rules(rules):
+    normalized = normalize_replace_rules(rules)
+    compiled = []
+    flag_map = {"i": re.IGNORECASE, "m": re.MULTILINE, "s": re.DOTALL}
+    for index, rule in enumerate(normalized):
+        path = f"text.replaceRules[{index}]"
         try:
-            pattern = re.compile(rule["pattern"], sum(flag_map[flag] for flag in flags))
+            pattern = re.compile(rule["pattern"], sum(flag_map[flag] for flag in rule["flags"]))
         except re.error as exc:
             raise ValueError(f"{path}.pattern 不是合法正则: {exc}") from exc
-        compiled.append((pattern, rule.get("replacement", ""), rule["description"]))
+        compiled.append((pattern, rule["replacement"], rule["description"], tuple(rule["targets"])))
     return compiled
 
 
-def apply_regex_rules(text, rules):
+def apply_regex_rules(text, rules, target=None):
     result = str(text or "")
-    for pattern, replacement, _description in rules:
+    for rule in rules:
+        pattern, replacement, _description = rule[0], rule[1], rule[2]
+        targets = rule[3] if len(rule) > 3 else None
+        if target is not None and targets is not None and target not in targets:
+            continue
         result = pattern.sub(replacement, result)
     return result
 
@@ -169,7 +207,8 @@ def normalize_config(config, profile=None):
     for key in _TEXT_KEYS - {"replaceRules"}:
         if not isinstance(out["text"][key], bool):
             raise ValueError(f"preprocessConfig.text.{key} 必须是 boolean")
-    out["text"]["compiledReplaceRules"] = compile_replace_rules(out["text"].get("replaceRules"))
+    out["text"]["replaceRules"] = normalize_replace_rules(out["text"].get("replaceRules"))
+    out["text"]["compiledReplaceRules"] = compile_replace_rules(out["text"]["replaceRules"])
 
     sku = _object(config.get("sku", {}), "preprocessConfig.sku")
     _keys(sku, _SKU_KEYS, "preprocessConfig.sku")
@@ -195,6 +234,11 @@ def normalize_config(config, profile=None):
     _keys(images, _IMAGE_KEYS, "preprocessConfig.images")
     out["images"]["main"] = _selection(images.get("main", out["images"]["main"]), "preprocessConfig.images.main")
     out["images"]["detail"] = _selection(images.get("detail", out["images"]["detail"]), "preprocessConfig.images.detail")
+    for key in ("cropMain", "cropSpec", "dropPlatformArtifacts"):
+        if key in images:
+            out["images"][key] = images[key]
+        if not isinstance(out["images"][key], bool):
+            raise ValueError(f"preprocessConfig.images.{key} 必须是 boolean")
     if "seed" in images and images["seed"] is not None:
         if isinstance(images["seed"], bool) or not isinstance(images["seed"], int) or images["seed"] < 0:
             raise ValueError("preprocessConfig.images.seed 必须是非负整数或 null")

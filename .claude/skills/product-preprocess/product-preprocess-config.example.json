@@ -35,6 +35,7 @@
     "minMarginYuan": 5
   },
   "text": {
+    "normalize": true,
     "removeSensitiveByAi": false,
     "removeBrandByAi": false,
     "replaceRules": [
@@ -42,7 +43,12 @@
         "pattern": "某品牌",
         "replacement": "",
         "flags": "",
-        "description": "删除来源标题中的品牌占位词"
+        "description": "删除来源标题和规格中的品牌占位词",
+        "targets": [
+          "title",
+          "specName",
+          "specValue"
+        ]
       }
     ],
     "enableAiShortTitle": false
@@ -64,6 +70,9 @@
       "end": null,
       "shuffle": true
     },
+    "cropMain": true,
+    "cropSpec": true,
+    "dropPlatformArtifacts": true,
     "seed": 20260913
   }
 }
