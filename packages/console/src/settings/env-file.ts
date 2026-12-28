@@ -43,7 +43,7 @@ export function isSecretKey(key: string): boolean {
  *  prefixes have to come first. */
 const GROUPS: Array<[RegExp, string]> = [
   [/^BCP_LLM_/, "本地 LLM"],
-  [/^IMAGE_BED_/, "图床"],
+  [/^(IMAGE_BED_|MTU_)/, "图床"],
   [/^WECLAW_/, "weclaw"],
   [/^(CONSOLE_|DATABASE_URL$)/, "Console 管理后台"],
   [/^BCP_/, "Browser Control Protocol"],

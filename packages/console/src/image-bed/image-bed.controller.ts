@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Inject, Post, Query, Res } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Headers, Inject, Post, Query, Res } from "@nestjs/common";
 import type { Response } from "express";
 import { ImageBedService } from "./image-bed.service.js";
 import { guessMime } from "./github-image-bed.service.js";
@@ -21,6 +21,7 @@ export class ImageBedController {
   @Post("upload")
   upload(
     @Body() body: Buffer,
+    @Headers("idempotency-key") idempotencyKey?: string,
     @Query("filename") filename?: string,
     @Query("subDir") subDir?: string,
     @Query("remoteName") remoteName?: string,
@@ -28,6 +29,7 @@ export class ImageBedController {
   ) {
     return this.files.uploadBytes({
       bytes: body,
+      idempotencyKey,
       filename: filename ?? "",
       subDir,
       remoteName,

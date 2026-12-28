@@ -17,6 +17,7 @@ export interface GitHubImageBedConfig {
 }
 
 export interface UploadOptions {
+  idempotencyKey?: string;
   /** 远程文件名。不给则按 `YYYYMMDD_HHMMSS_hash.ext` 生成。 */
   remoteName?: string;
   /** 仓库内的子目录，会拼在 pathPrefix 之后。 */

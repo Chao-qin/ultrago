@@ -17,6 +17,7 @@ import os
 import re
 import sys
 import time
+import uuid
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
@@ -2711,6 +2712,7 @@ def _upload_image_bytes(upload_url: str, data: bytes) -> dict:
     duplicate image behind. Each attempt announces its own budget because the
     worst case is longer than the single-request 60s estimate.
     """
+    request_id = uuid.uuid4().hex
     last_error: Exception | None = None
     for attempt in range(1, _IMAGE_UPLOAD_ATTEMPTS + 1):
         announce_work('image-upload', _IMAGE_UPLOAD_TIMEOUT_SECONDS)
@@ -2718,7 +2720,7 @@ def _upload_image_bytes(upload_url: str, data: bytes) -> dict:
             upload_url,
             data=data,
             method="POST",
-            headers=auth_headers({"Content-Type": "application/octet-stream"}),
+            headers=auth_headers({"Content-Type": "application/octet-stream", "Idempotency-Key": request_id}),
         )
         try:
             with urlopen(request, timeout=_IMAGE_UPLOAD_TIMEOUT_SECONDS) as response:

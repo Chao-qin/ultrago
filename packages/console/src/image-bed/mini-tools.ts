@@ -55,7 +55,7 @@ export class MiniToolsImageBed implements ImageBed {
     try {
       return await fetch("https://api.mini-tools.uk/v1/" + route, {
         ...init, redirect: "error", signal: AbortSignal.timeout(30000),
-        headers: { "X-API-User-ID": this.user, Authorization: "Bearer " + this.key },
+        headers: { ...init.headers, "X-API-User-ID": this.user, Authorization: "Bearer " + this.key },
       });
     } catch {
       throw new BadGatewayException("Mini Tools 网络请求失败");
@@ -75,7 +75,10 @@ export class MiniToolsImageBed implements ImageBed {
 
   async upload({ bytes, filename }: { bytes: Buffer; filename: string }, options: UploadOptions = {}): Promise<UploadResult> {
     if (!this.user || !this.key || !durations.includes(this.duration)) return fail("BED_NOT_CONFIGURED", "请检查 Mini Tools 凭证和保留期");
-    if (options.overwrite) return fail("UNKNOWN_ERROR", "Mini Tools 不支持覆盖");
+    // Product preprocessing supplies GitHub overwrite hints. Mini Tools assigns
+    // its own paths and deduplicates retries using the logical request ID.
+    const id = options.idempotencyKey;
+    if (id && !/^[a-zA-Z0-9_-]{1,128}$/.test(id)) return fail("UNKNOWN_ERROR", "无效的幂等键");
     if (bytes.length > maxBytes) return fail("FILE_TOO_LARGE", "单图上限 5 MB");
     const type = mime.get(path.extname(filename).toLowerCase());
     if (!type || !bytes.length) return fail("INVALID_FILE_TYPE", "仅支持非空 JPG、PNG、GIF 和 WebP");
@@ -83,7 +86,7 @@ export class MiniToolsImageBed implements ImageBed {
     form.append("duration", this.duration);
     form.append("file", new Blob([new Uint8Array(bytes)], { type }), path.basename(filename));
     try {
-      const res = await this.request("upload", { method: "POST", body: form });
+      const res = await this.request("upload", { method: "POST", body: form, headers: id ? { "Idempotency-Key": id } : {} });
       if (!res.ok) {
         const code = [401, 403].includes(res.status) ? "TOKEN_INVALID" : res.status === 429 ? "RATE_LIMITED" :
           res.status >= 500 ? "NETWORK_ERROR" : "UNKNOWN_ERROR";

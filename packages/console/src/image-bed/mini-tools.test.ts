@@ -38,6 +38,7 @@ test("Mini Tools via Console HTTP: multipart, metadata, download, deletion and e
     assert.equal(headers.get("X-API-User-ID"), "test");
     assert.ok(headers.get("authorization") === "Bearer " + process.env.MTU_API_KEY);
     if (input.endsWith("/upload")) {
+      assert.equal(headers.get("idempotency-key"), "retry-1");
       const form = init.body as FormData;
       assert.equal(form.get("duration"), "1-day");
       assert.equal(await (form.get("file") as Blob).text(), "png");
@@ -52,7 +53,7 @@ test("Mini Tools via Console HTTP: multipart, metadata, download, deletion and e
   const json = async (route: string, init?: RequestInit) => JSON.parse(await (await http(base + route, init)).text());
   assert.equal((await json("/config")).provider, "mini-tools");
   assert.equal((await json("/verify")).valid, true);
-  const upload = () => json("/upload?filename=a.png", { method: "POST", body: "png" });
+  const upload = () => json("/upload?filename=a.png&overwrite=true&subDir=products", { method: "POST", body: "png", headers: { "Idempotency-Key": "retry-1" } });
   const result = await upload();
   assert.equal(result.cdn_url, url);
   assert.equal(result.expires_at, row.expires_at);

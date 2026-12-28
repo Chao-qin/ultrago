@@ -13,6 +13,7 @@ import type {
 } from "./image-bed.types.js";
 
 export interface UploadBytesInput {
+  idempotencyKey?: string;
   bytes: Buffer;
   filename: string;
   subDir?: string;
@@ -52,6 +53,7 @@ export class ImageBedService {
 
     const options: UploadOptions = {
       subDir: input.subDir,
+      idempotencyKey: input.idempotencyKey,
       remoteName: input.remoteName || generateRemoteName(filename),
       overwrite: input.overwrite,
       message: input.message,

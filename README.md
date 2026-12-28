@@ -780,4 +780,4 @@ Console 默认使用 GitHub。切换时在本地 `.env` 设置 `IMAGE_BED_PROVID
 `POST /api/files/upload?filename=a.png` 发送图片原始字节，返回 `cdn_url`、`remote_path`
 及上游提供的 `expires_at`。支持 JPG、PNG、GIF、WebP，单图最大 5 MB。
 本地批量入口逐张上传，逐项返回结果。路径由服务端生成，忽略目录、文件改名及提交信息，
-不支持覆盖。查询和删除请使用返回的完整路径。切换提供方不会迁移旧图。
+忽略覆盖标记。商品脚本在单次上传重试时复用幂等键，重新执行整个流程会产生新图片。查询和删除请使用返回的完整路径。切换提供方不会迁移旧图。
