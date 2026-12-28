@@ -17,6 +17,7 @@ export interface GitHubImageBedConfig {
 }
 
 export interface UploadOptions {
+  idempotencyKey?: string;
   /** 远程文件名。不给则按 `YYYYMMDD_HHMMSS_hash.ext` 生成。 */
   remoteName?: string;
   /** 仓库内的子目录，会拼在 pathPrefix 之后。 */
@@ -37,6 +38,7 @@ export interface UploadResult {
   html_url?: string;
   /** 回落到本服务的代理下载地址（私有仓库也能取到字节）。 */
   download_url?: string;
+  expires_at?: string | null;
   markdown?: string;
   remote_path?: string;
   sha?: string;
@@ -55,10 +57,10 @@ export interface FileEntry {
   path: string;
   name: string;
   size: number;
-  sha: string;
+  sha?: string;
   cdn_url: string;
-  github_url: string;
-  html_url: string;
+  github_url?: string;
+  html_url?: string;
   download_url: string;
 }
 
@@ -88,3 +90,18 @@ export type UploadErrorCode =
   | "NETWORK_ERROR"
   | "UNKNOWN_ERROR"
   | "BED_NOT_CONFIGURED";
+
+export const IMAGE_BED = Symbol("IMAGE_BED");
+
+export interface ImageBed {
+  limits(): { maxBytes: number; extensions: string[] };
+  describe(): object;
+  upload(input: { bytes: Buffer; filename: string }, options: UploadOptions): Promise<UploadResult>;
+  uploadFile(file: string, options: UploadOptions): Promise<UploadResult>;
+  uploadBatch(files: string[], options: UploadOptions): Promise<BatchUploadResult>;
+  download(key: string): Promise<DownloadedFile>;
+  stat(key: string): Promise<FileEntry | null>;
+  list(prefix?: string): Promise<FileEntry[]>;
+  remove(key: string): Promise<{ success: boolean; remote_path: string }>;
+  verify(): Promise<VerifyResult>;
+}

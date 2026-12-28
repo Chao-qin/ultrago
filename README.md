@@ -768,3 +768,16 @@ service worker 的 DOM_OP + `runRpc` case → backend 注册工具 →（必要�
 ## 开源协议
 
 本项目基于 [MIT License](LICENSE) 开源。
+
+### Mini Tools 图床
+
+Console 默认使用 GitHub。切换时在本地 `.env` 设置 `IMAGE_BED_PROVIDER=mini-tools`，
+按 [Mini Tools API 文档](https://mini-tools.uk/image-api?lang=zh-CN) 申请并填写
+`MTU_API_USER_ID` 和 `MTU_API_KEY`，重启后检查 `GET /api/files/verify`。
+`MTU_DURATION` 默认 `7-day`，也可设 `1-day`、`30-day` 或已获授权的 `permanent`。
+直链公开，限时图片过期会失效，请勿上传私密图片。删除不会返还额度。
+
+`POST /api/files/upload?filename=a.png` 发送图片原始字节，返回 `cdn_url`、`remote_path`
+及上游提供的 `expires_at`。支持 JPG、PNG、GIF、WebP，单图最大 5 MB。
+本地批量入口逐张上传，逐项返回结果。路径由服务端生成，忽略目录、文件改名及提交信息，
+忽略覆盖标记。商品脚本在单次上传重试时复用幂等键，重新执行整个流程会产生新图片。查询和删除请使用返回的完整路径。切换提供方不会迁移旧图。

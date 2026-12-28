@@ -60,6 +60,9 @@ export class GitHubApiError extends Error {
 
 @Injectable()
 export class GitHubImageBedService {
+  limits() { return { maxBytes: IMAGE_BED_MAX_BYTES, extensions: [...SUPPORTED_EXTENSIONS] }; }
+  describe() { return { provider: "github", ...this.config.describe() }; }
+
   private readonly logger = new Logger(GitHubImageBedService.name);
 
   /** 可替换，仅为单测注入假实现；生产走全局 fetch。 */

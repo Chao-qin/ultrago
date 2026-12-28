@@ -321,7 +321,7 @@ test("校验：使用环境变量配置，成功时回仓库信息", async () =>
 // ────────────────────────────────────────────────────────────
 
 test("门面：空 filename / 空 body / 超限都在写盘前被拒", async () => {
-  const svc = new ImageBedService(stubConfig(), new GitHubImageBedService(stubConfig()));
+  const svc = new ImageBedService(new GitHubImageBedService(stubConfig()));
   await assert.rejects(() => svc.uploadBytes({ bytes: Buffer.from("x"), filename: "   " }), /filename 不能为空/);
   await assert.rejects(() => svc.uploadBytes({ bytes: Buffer.alloc(0), filename: "a.png" }), /请求体为空/);
   await assert.rejects(() => svc.uploadBytes({ bytes: Buffer.from("a.exe"), filename: "a.exe" }), /不支持的文件类型/);
