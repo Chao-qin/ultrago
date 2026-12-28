@@ -2350,7 +2350,7 @@ class TestImageBedUpload(unittest.TestCase):
             upload_canonical_images(canonical, assets, "http://console.test")
 
         self.assertEqual(len(calls), 3)
-        self.assertEqual(sleeps, [0.4, 0.8])
+        self.assertEqual(sleeps, [2.0, 4.0])
         self.assertEqual(canonical["images"]["main"][0]["url"], "https://cdn.example/upload.jpg")
 
     def test_上传遇到网关_520_会重试(self):
@@ -2411,8 +2411,32 @@ class TestImageBedUpload(unittest.TestCase):
             upload_canonical_images(canonical, assets, "http://console.test")
 
         self.assertEqual(len(calls), 2)
-        self.assertEqual(sleeps, [0.4])
+        self.assertEqual(sleeps, [2.0])
         self.assertEqual(canonical["images"]["main"][0]["url"], "https://cdn.example/upload.jpg")
+
+    def test_上传网络错误重试耗尽前按指数退避(self):
+        from urllib.error import HTTPError
+        canonical = {
+            "images": {
+                "main": [{"url": "https://source.example/main.jpg", "sourceUrl": "https://source.example/main.jpg"}],
+                "detail": [],
+            },
+        }
+        assets = {"/images/main/0": b"main"}
+        calls = []
+        sleeps = []
+
+        def fake_urlopen(request, timeout=None):
+            calls.append(request)
+            raise HTTPError(request.full_url, 502, "bad gateway", hdrs=None, fp=None)
+
+        with patch("scripts.build_doudian_product.urlopen", side_effect=fake_urlopen), \
+             patch("scripts.build_doudian_product.time.sleep", side_effect=sleeps.append):
+            with self.assertRaisesRegex(RuntimeError, "图床上传失败"):
+                upload_canonical_images(canonical, assets, "http://console.test")
+
+        self.assertEqual(len(calls), 5)
+        self.assertEqual(sleeps, [2.0, 4.0, 8.0, 16.0])
 
     def test_上传遇到不可重试的_400_不重试(self):
         from urllib.error import HTTPError
