@@ -36,7 +36,7 @@ const KEY_RE = /^(\s*)([A-Za-z_][A-Za-z0-9_]*)(\s*=)(.*)$/;
  * on everything.
  */
 export function isSecretKey(key: string): boolean {
-  return /TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL/i.test(key);
+  return key === "MTU_API_KEY" || /TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL/i.test(key);
 }
 
 /** Ordered prefix → group label. First match wins, so the more specific

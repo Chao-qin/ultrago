@@ -1,14 +1,8 @@
 import { BadRequestException, Inject, Injectable, Logger } from "@nestjs/common";
 import { randomBytes } from "node:crypto";
 import path from "node:path";
-import { ImageBedConfigService } from "./image-bed.config.js";
-import {
-  GitHubImageBedService,
-  IMAGE_BED_MAX_BYTES,
-  SUPPORTED_EXTENSIONS,
-  assertSafeRemotePath,
-  validateUpload,
-} from "./github-image-bed.service.js";
+import { IMAGE_BED, type ImageBed } from "./image-bed.types.js";
+import { assertSafeRemotePath } from "./github-image-bed.service.js";
 import type {
   BatchUploadResult,
   DownloadedFile,
@@ -40,10 +34,7 @@ export interface UploadBytesInput {
 export class ImageBedService {
   private readonly logger = new Logger(ImageBedService.name);
 
-  constructor(
-    @Inject(ImageBedConfigService) private readonly config: ImageBedConfigService,
-    @Inject(GitHubImageBedService) private readonly bed: GitHubImageBedService,
-  ) {}
+  constructor(@Inject(IMAGE_BED) private readonly bed: ImageBed) {}
 
   // ══════════════════════════════════════════════════════════
   //  上传
@@ -53,11 +44,11 @@ export class ImageBedService {
     const filename = (input.filename ?? "").trim();
     if (!filename) throw new BadRequestException("filename 不能为空（用 ?filename= 传原始文件名）");
     if (!input.bytes?.length) throw new BadRequestException("请求体为空，没有可上传的字节");
-    if (input.bytes.length > IMAGE_BED_MAX_BYTES) {
-      throw new BadRequestException(`文件过大（${input.bytes.length}B > ${IMAGE_BED_MAX_BYTES}B 上限）`);
+    const { maxBytes, extensions } = this.limits();
+    if (input.bytes.length > maxBytes) throw new BadRequestException(`文件过大（上限 ${maxBytes}B）`);
+    if (!extensions.includes(path.extname(filename).toLowerCase())) {
+      throw new BadRequestException("不支持的文件类型");
     }
-    const check = validateUpload(filename, input.bytes.length);
-    if (!check.valid) throw new BadRequestException(check.error!);
 
     const options: UploadOptions = {
       subDir: input.subDir,
@@ -120,11 +111,11 @@ export class ImageBedService {
 
   /** 当前生效配置（token 打码），给前端显示"你在往哪个仓库传"。 */
   describe() {
-    return this.config.describe();
+    return this.bed.describe();
   }
 
   limits() {
-    return { maxBytes: IMAGE_BED_MAX_BYTES, extensions: [...SUPPORTED_EXTENSIONS] };
+    return this.bed.limits();
   }
 }
 
