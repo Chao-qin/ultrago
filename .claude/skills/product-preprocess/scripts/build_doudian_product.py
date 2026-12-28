@@ -2133,18 +2133,12 @@ def build_doudian_product(
     timings = _phase_timings or PhaseTimings()
     timings.start_stage('data_preparation')
     profile = profile or {}
-    config_supplied = config is not None
     normalized_config = (
         copy.deepcopy(config)
         if config is not None and "compiledReplaceRules" in ((config.get("text") or {}))
         else normalize_config(config, profile) if config is not None else None
     )
     if normalized_config is not None:
-        if not config_supplied:
-            normalized_config["images"]["cropMain"] = bool(crop_main_images)
-            normalized_config["images"]["cropSpec"] = bool(
-                crop_main_images if crop_spec_images is None else crop_spec_images
-            )
         profile = normalized_config.get("shopProfile") or profile
         profile = {**profile, "pricing": {
             **(profile.get("pricing") or {}),
@@ -2499,6 +2493,7 @@ def build_doudian_product(
             limits,
             image_assets=image_assets,
             crop_main_images=crop_main_images,
+            crop_spec_images=crop_spec_images,
             preprocess_config=normalized_config,
         )
 
