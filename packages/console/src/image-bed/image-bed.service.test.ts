@@ -188,6 +188,18 @@ test("上传：开 overwrite 时把原 sha 带给 GitHub", async () => {
   assert.ok(body.content.length > 0);
 });
 
+test("上传：GET sha 网络异常映射成 NETWORK_ERROR，而不是抛出 500", async () => {
+  const bed = new GitHubImageBedService(stubConfig());
+  bed.fetchImpl = (async () => {
+    throw new TypeError("fetch failed", { cause: { code: "UND_ERR_CONNECT_TIMEOUT" } });
+  }) as unknown as typeof fetch;
+  const r = await bed.upload({ bytes: Buffer.from("pix"), filename: "a.png" }, { remoteName: "a.png" });
+  assert.equal(r.success, false);
+  assert.equal(r.error_code, "NETWORK_ERROR");
+  assert.match(r.error!, /fetch failed/);
+  assert.match(r.error!, /UND_ERR_CONNECT_TIMEOUT/);
+});
+
 test("上传：401 映射成 TOKEN_INVALID 而不是抛异常", async () => {
   const { bed } = bedWith({
     "GET /repos/acme/bed/contents/images/a.png": json({ message: "Bad credentials" }, 401),

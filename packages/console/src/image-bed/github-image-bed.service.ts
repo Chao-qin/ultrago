@@ -93,7 +93,7 @@ export class GitHubImageBedService {
       existingSha = await this.getFileSha(remotePath, cfg);
     } catch (e) {
       if (e instanceof GitHubApiError) return this.logFailure(input.filename, remotePath, e.result);
-      throw e;
+      return this.logFailure(input.filename, remotePath, toResult(e));
     }
     if (existingSha && !options.overwrite) {
       return this.logFailure(
@@ -409,9 +409,18 @@ function fail(error_code: string, error: string): UploadResult {
   return { success: false, error_code, error };
 }
 
+function errorDetail(e: unknown): string {
+  if (!(e instanceof Error)) return String(e);
+  const cause = (e as { cause?: unknown }).cause;
+  const code = cause && typeof cause === "object" && "code" in cause
+    ? String((cause as { code?: unknown }).code ?? "")
+    : "";
+  return code && !e.message.includes(code) ? `${e.message} (${code})` : e.message;
+}
+
 function toResult(e: unknown): UploadResult {
   if (e instanceof GitHubApiError) return e.result;
-  return fail("NETWORK_ERROR", `网络错误: ${e instanceof Error ? e.message : String(e)}`);
+  return fail("NETWORK_ERROR", `网络错误: ${errorDetail(e)}`);
 }
 
 /** 把 GitHub 的错误响应翻译成带 error_code 的结论。原实现逐 status 手写，这里
