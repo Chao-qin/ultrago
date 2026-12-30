@@ -1457,5 +1457,141 @@ const detailDoc = 'var offer_details=' + JSON.stringify({
   check("详情图回退 · detailUrl 请求失败时降级为空放行", failed.vals.at(-1) === true && failedFetches === 1 && Object.keys(failed.detail).length === 0, JSON.stringify({ vals: failed.vals, failedFetches }));
 }
 
+// ═══ doudian-publish-canonical · 属性值缺失不阻断 + 填写检查完成信号 ══════════════
+// 2026-12-30 两次重跑暴露的两个问题：
+//   1) 类目属性值不在抖店下拉候选里（如材质=塑胶）时，动作会如实 skip 继续，但 verify
+//      只看 present/filled —— 字段在却没填 → 反复重试后整步失败，连「填写检查→存草稿」都到不了。
+//      现在动作把候选缺失的字段记进 sessionStorage('bcp:doudian:attrSkipped')，verify 认这份记录。
+//   2) 填写检查的响应检测只看 performance.getEntriesByType('resource')，而 /ffa/g/create
+//      的默认 Resource Timing 缓冲 250 条在填表前就满了（实测 exactly 250），新请求根本进不去。
+//      现在扩缓冲 + 叠加 __bcpNet 长度与标签签名做完成信号。
+console.log("\ndoudian-publish-canonical · 属性值缺失与填写检查完成信号");
+const attrFillStep = book("doudian-publish-canonical").steps.find(
+  (step) => (step.goal ?? "").startsWith("按 doudianPropertyId"),
+);
+const checkStep = book("doudian-publish-canonical").steps.find(
+  (step) => (step.goal ?? "").startsWith("提交前运行抖店的填写检查"),
+);
+if (!attrFillStep || !checkStep) {
+  console.error("\n在 doudian-publish-canonical 里找不到属性填充/填写检查步骤，断言没有目标 = 没有测。");
+  process.exit(2);
+}
+const attrActionCode = asSource(attrFillStep.action?.params?.code);
+const attrVerifyCode = asSource(attrFillStep.verify?.evalCheck?.code);
+check(
+  "属性填充 · 动作会记录候选缺失的字段",
+  attrActionCode.includes("sessionStorage.setItem('bcp:doudian:attrSkipped'") &&
+    (attrActionCode.match(/markUnfillable\(prop\.name\)/g) || []).length >= 2,
+  "动作没有把下拉无候选的字段记进 attrSkipped（或只覆盖了一种控件）",
+);
+const runAttrVerify = (stored) => {
+  const prevSession = globalThis.sessionStorage;
+  const prevDocument = globalThis.document;
+  globalThis.sessionStorage = { getItem: (k) => (k === "bcp:doudian:attrSkipped" ? stored : null) };
+  const inp = { value: "" };
+  const box = {
+    querySelector: (sel) => (sel === "input,textarea" ? inp : null),
+  };
+  const leaf = { children: [], textContent: "材质", parentElement: box };
+  globalThis.document = { querySelectorAll: () => [leaf] };
+  try {
+    const product = {
+      category: { categoryProps: [{ id: "3127", name: "材质", ui: "select" }] },
+      attributes: [{ doudianPropertyId: 3127, doudianValues: [{ valueId: 9193, name: "塑胶" }] }],
+    };
+    const code = attrVerifyCode.replaceAll("{{product}}", JSON.stringify(product));
+    const run = new Function("bcpDom", `return (${code});`);
+    return run({ visible: () => true });
+  } finally {
+    globalThis.sessionStorage = prevSession;
+    globalThis.document = prevDocument;
+  }
+};
+check("属性填充 · 字段存在但候选缺失且未放行时 verify 仍如实失败", runAttrVerify(null) === false);
+check("属性填充 · 动作标记候选缺失后 verify 放行该字段", runAttrVerify('["材质"]') === true);
+
+const checkCode = asSource(checkStep.action?.params?.code).replaceAll("{{mode}}", "draft");
+const runFillCheck = async ({ onPress, tags }) => {
+  const prev = {
+    document: globalThis.document,
+    window: globalThis.window,
+    sessionStorage: globalThis.sessionStorage,
+    performance: Object.getOwnPropertyDescriptor(globalThis, "performance"),
+  };
+  const store = new Map([
+    ["bcp:doudian:intent", JSON.stringify({ requestedMode: "draft", intendedMode: "draft", missingRequired: [] })],
+  ]);
+  globalThis.sessionStorage = {
+    getItem: (k) => store.get(k) ?? null,
+    setItem: (k, v) => store.set(k, v),
+    removeItem: (k) => store.delete(k),
+  };
+  const btn = { innerText: "填写检查" };
+  globalThis.document = {
+    querySelectorAll: (sel) => {
+      if (sel === "button") return [btn];
+      if (sel === ".sp-tag-content")
+        return tags.map((text) => ({ textContent: text, innerText: text }));
+      return [];
+    },
+  };
+  globalThis.window = { __bcpNet: [] };
+  const entries = Array.from({ length: 250 }, () => ({
+    initiatorType: "fetch",
+    startTime: 1,
+    responseEnd: 2,
+  }));
+  const sizes = [];
+  Object.defineProperty(globalThis, "performance", {
+    configurable: true,
+    writable: true,
+    value: {
+      now: () => 1000,
+      getEntriesByType: () => entries,
+      setResourceTimingBufferSize: (n) => sizes.push(n),
+    },
+  });
+  try {
+    const bcpDom = { visible: () => true, press: () => onPress && onPress() };
+    const bcpWait = {
+      sleep: async () => {},
+      until: async (fn) => (fn() ? true : null),
+      netIdle: async () => true,
+      domQuiet: async () => true,
+    };
+    const run = new Function("bcpDom", "bcpWait", `return (${checkCode});`);
+    const result = await run(bcpDom, bcpWait);
+    return { result, sizes, store };
+  } finally {
+    globalThis.document = prev.document;
+    globalThis.window = prev.window;
+    globalThis.sessionStorage = prev.sessionStorage;
+    if (prev.performance) Object.defineProperty(globalThis, "performance", prev.performance);
+  }
+};
+{
+  const tags = [];
+  const { result, sizes } = await runFillCheck({ tags, onPress: () => tags.push("建议") });
+  check("填写检查 · Resource Timing 满 250 条时仍能靠标签变化确认完成", result?.ok === true && result?.checked === true, JSON.stringify(result));
+  check("填写检查 · 点击前主动扩大 Resource Timing 缓冲", sizes.some((n) => n >= 2000), JSON.stringify(sizes));
+}
+{
+  const tags = [];
+  const { result } = await runFillCheck({
+    tags,
+    onPress: () => {
+      // window.__bcpNet 在 runFillCheck 里是独立对象，借助 onPress 的参数拿不到，
+      // 用一条最小重复实现验证 netGrew 路径：直接改全局 window。
+      globalThis.window.__bcpNet.push({ u: "/api/check" });
+    },
+  });
+  check("填写检查 · 标签未变化时 __bcpNet 新增调用也算完成信号", result?.ok === true && result?.checked === true, JSON.stringify(result));
+}
+{
+  const tags = [];
+  const { result } = await runFillCheck({ tags, onPress: () => {} });
+  check("填写检查 · 无响应时返回 stage=response 并附带资源/网络/标签诊断", result?.ok === false && result?.stage === "response" && result?.diag?.resourcesBefore === 250, JSON.stringify(result));
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
