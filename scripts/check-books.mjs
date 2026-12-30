@@ -1365,5 +1365,97 @@ const LIST_HEAD = "商品管理\n商品信息\n价格\n库存\n状态\n操作\n"
   check("回执归集 · 缺提交凭据时响亮失败", !!err && !out, JSON.stringify(out));
 }
 
+// ═══ 1688-offer-snatch · 详情图回退（V-DETAIL 为空时读 detailUrl）═══════════
+// 2026-12-30 run c8b765dd：商品页面改版后 [data-module="od_product_description"]
+// 里不再有 V-DETAIL-* 宿主，旧步骤把「找不到宿主」当「没有详情模块」放行，
+// raw.detailImages=[] 导致预处理产出违反 canonical-product v11，整个流程失败。
+// 实测该页 window.context...detailUrl 仍返回 5 张详情图；这里的断言钉住：
+//   1) V-DETAIL 路径为空时才回退 detailUrl；
+//   2) 老页面（有 V-DETAIL-* + shadowRoot #detail img）完全走原路径、不发请求；
+//   3) 无 detailUrl 或请求失败时保持旧的空放行行为（不把旧页面弄坏）。
+console.log("\n1688-offer-snatch · 详情图回退");
+const step5 = book("1688-offer-snatch").steps.find((s) => (s.goal ?? "").startsWith("条件门4"));
+if (!step5) {
+  console.error("\n在 1688-offer-snatch 里找不到「条件门4」详情图步骤，断言没有目标 = 没有测。");
+  process.exit(2);
+}
+const step5Action = asSource(step5.action?.params?.code);
+const step5Verify = asSource(step5.verify?.evalUntil?.code);
+const runStep5 = async ({ dm, context, fetchImpl, limit = 8 }) => {
+  const prevWindow = globalThis.window, prevDocument = globalThis.document, prevFetch = globalThis.fetch;
+  globalThis.window = { context };
+  globalThis.window.__bcp1688 = { detail: {} };
+  globalThis.document = { querySelector: (sel) => (sel.includes("od_product_description") ? dm : null) };
+  globalThis.fetch = fetchImpl;
+  try {
+    const run = new Function("return (" + step5Action + ");");
+    const verify = new Function("return (" + step5Verify + ");");
+    const vals = [];
+    let verifyVal = null;
+    for (let i = 0; i < limit; i++) {
+      const v = await run();
+      vals.push(v);
+      if (v) { verifyVal = await verify(); break; }
+    }
+    const st = globalThis.window.__bcp1688;
+    return { vals, verifyVal, detail: st.detail, profile: st.profile || "" };
+  } finally {
+    globalThis.window = prevWindow;
+    globalThis.document = prevDocument;
+    globalThis.fetch = prevFetch;
+  }
+};
+const detailDoc = 'var offer_details=' + JSON.stringify({
+  content: '<div><img src="https://cbu01.example/1.jpg"><img data-src="//cbu01.example/2.jpg"></div>',
+}) + ';';
+{
+  let fetches = 0;
+  const res = await runStep5({
+    dm: { querySelectorAll: () => [], scrollIntoView() {} },
+    context: { result: { data: { description: { fields: { detailUrl: "https://itemcdn.example/detail" } } } } },
+    fetchImpl: async (url) => { fetches++; return { ok: url === "https://itemcdn.example/detail", text: async () => detailDoc }; },
+  });
+  check("详情图回退 · 无 V-DETAIL 宿主时走 detailUrl", res.vals.at(-1) === true && fetches === 1, JSON.stringify({ vals: res.vals, fetches }));
+  check("详情图回退 · 读出 detailUrl 内容里的详情图", JSON.stringify(Object.keys(res.detail)) === JSON.stringify(["https://cbu01.example/1.jpg", "https://cbu01.example/2.jpg"]), JSON.stringify(res.detail));
+  check("详情图回退 · verify 复验不重复发请求", res.verifyVal === true && fetches === 1, JSON.stringify({ verifyVal: res.verifyVal, fetches }));
+}
+{
+  // 老页面：V-DETAIL 宿主 + shadowRoot 里的 #detail img 原样命中，fetch 一次都不该发生。
+  let fetches = 0;
+  const oldImgs = [
+    { currentSrc: "https://cbu01.example/old1.jpg", getAttribute: () => null },
+    { currentSrc: "https://cbu01.example/old2.jpg", getAttribute: () => null },
+  ];
+  const host = {
+    tagName: "V-DETAIL-A",
+    scrollIntoView() {},
+    shadowRoot: { querySelectorAll: (sel) => (sel === "#detail img" ? oldImgs : []) },
+  };
+  const res = await runStep5({
+    dm: { querySelectorAll: () => [host], scrollIntoView() {} },
+    context: { result: { data: { description: { fields: { detailUrl: "https://itemcdn.example/should-not-fetch" } } } } },
+    fetchImpl: async () => { fetches++; return { ok: true, text: async () => detailDoc }; },
+  });
+  check("详情图回退 · 老 V-DETAIL 页面不触发回退请求", res.vals.at(-1) === true && fetches === 0, JSON.stringify({ vals: res.vals, fetches }));
+  check("详情图回退 · 老页面仍走原路径且 profile 不变", res.profile === "v-detail-a" && JSON.stringify(Object.keys(res.detail)) === JSON.stringify(["https://cbu01.example/old1.jpg", "https://cbu01.example/old2.jpg"]), JSON.stringify({ profile: res.profile, detail: res.detail }));
+}
+{
+  // 没有 detailUrl / 请求失败时保持旧的「空放行」，不能把原本能跑完采集的旧页面改坏。
+  let fetches = 0;
+  const noUrl = await runStep5({
+    dm: { querySelectorAll: () => [], scrollIntoView() {} },
+    context: { result: { data: {} } },
+    fetchImpl: async () => { fetches++; return { ok: true, text: async () => detailDoc }; },
+  });
+  check("详情图回退 · 无 detailUrl 时保持旧行为且不发请求", noUrl.vals.at(-1) === true && fetches === 0 && Object.keys(noUrl.detail).length === 0, JSON.stringify({ vals: noUrl.vals, fetches }));
+  let failedFetches = 0;
+  const failed = await runStep5({
+    dm: { querySelectorAll: () => [], scrollIntoView() {} },
+    context: { result: { data: { description: { fields: { detailUrl: "https://itemcdn.example/500" } } } } },
+    fetchImpl: async () => { failedFetches++; return { ok: false, status: 500, text: async () => "" }; },
+  });
+  check("详情图回退 · detailUrl 请求失败时降级为空放行", failed.vals.at(-1) === true && failedFetches === 1 && Object.keys(failed.detail).length === 0, JSON.stringify({ vals: failed.vals, failedFetches }));
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
