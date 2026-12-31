@@ -341,6 +341,44 @@
           "createReady"
         ]
       },
+      "goal": "刷新发布页确保拿到旧版入口或旧版表单。2026-12-30 run f95338f2 在打开带 category_leaf_id 的 URL 后仍偶发落到新版壳子：slots=1 且页头没有「返回旧版」，第 2 步直接判死。这步在切换前先刷新重取，刷新后能认出旧版 5 槽或「返回旧版」入口才放行；仍拿不到就最多重试 3 次，把偶发壳子挡在切版和上传步骤之前。",
+      "action": {
+        "method": "browser.reload",
+        "params": {}
+      },
+      "after": {
+        "all": [
+          "createReady"
+        ]
+      },
+      "verify": {
+        "evalUntil": {
+          "code": [
+            "(async () => {",
+            "  const ok = () => {",
+            "    const ins = [...document.querySelectorAll('input[type=file]')];",
+            "    const lab = el => ((el.closest('label') || {}).innerText || '').replace(/\\s+/g, '');",
+            "    const legacy = ins.length >= 5 && /商品正面图/.test(lab(ins[0])) && ins.slice(1, 5).every(el => /上传辅助图/.test(lab(el)));",
+            "    return legacy || bcpDom.innermost(document.body, '返回旧版', { exact: true }).length === 1;",
+            "  };",
+            "  if (ok()) return true;",
+            "  /* reload 提交后页面还在水合，立刻判会把「还没渲染完」当成新版壳子；等它稳定或出现入口再判。 */",
+            "  await bcpWait.until(ok, 8000, 200);",
+            "  return ok();",
+            "})()"
+          ]
+        }
+      },
+      "onFail": "retry",
+      "maxRetries": 3
+    },
+    {
+      "page": "doudian",
+      "gate": {
+        "all": [
+          "createReady"
+        ]
+      },
       "goal": "把发布页切回旧版表单。2026-09-15 抖店把 /ffa/g/create 改成了「上传资料→AI 生成商品」的新版：整页只剩一个接受 20 个文件的上传区，而本书从第 3 步起的全部前提是【5 个槽位的 file input 固定在文档序 nth 0-4】。现象很有欺骗性：主图那一发照样返回 ok:true（注进了那个唯一的 input），第二发就毫无反应 —— 没有 DOM delta、没有 /product/img/batchupload 请求，重试三次一模一样，报错停在 networkOk 上（run badc474e）。页头有「返回旧版」入口，点一下原地切回旧表单（同一 URL、无导航、纯客户端重渲染），5 个槽位就回来了。【为什么不能靠 createReady 挡住】那道门的 any 分支里 settled 在新版页上同样成立——它问的是「文档好了没」，不是「这是不是我认识的那张表」，所以门会放行到错误的页面上。判据只能是【5 个槽位在不在】这个功能事实。【幂等】已经是旧版（或抖店以后默认回旧版）时本步什么都不做，直接过。",
       "action": {
         "method": "browser.eval",

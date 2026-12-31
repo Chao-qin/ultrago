@@ -387,30 +387,30 @@ const HAND_POLL_BASELINE = new Map([
   ["doudian-category-schema:50:action", 1],
   ["doudian-category-schema:51:action", 1],
   ["doudian-category-schema:52:action", 1],
-  ["doudian-publish-canonical:10:action", 1],
-  ["doudian-publish-canonical:11:action", 3],
-  ["doudian-publish-canonical:18:action", 1],
+  ["doudian-publish-canonical:11:action", 1],
+  ["doudian-publish-canonical:12:action", 3],
   ["doudian-publish-canonical:19:action", 1],
   ["doudian-publish-canonical:20:action", 1],
-  ["doudian-publish-canonical:21:action", 4],
-  ["doudian-publish-canonical:22:action", 2],
-  ["doudian-publish-canonical:23:action", 1],
-  ["doudian-publish-canonical:25:action", 3],
-  ["doudian-publish-canonical:26:action", 2],
-  ["doudian-publish-canonical:30:action", 1],
+  ["doudian-publish-canonical:21:action", 1],
+  ["doudian-publish-canonical:22:action", 4],
+  ["doudian-publish-canonical:23:action", 2],
+  ["doudian-publish-canonical:24:action", 1],
+  ["doudian-publish-canonical:26:action", 3],
+  ["doudian-publish-canonical:27:action", 2],
+  ["doudian-publish-canonical:31:action", 1],
   // doudian-publish-preview copies canonical steps 1..37 (fill + check, intent step narrowed;
   // no submit). Keep the same polling baselines for those copied steps.
-  ["doudian-publish-preview:10:action", 1],
-  ["doudian-publish-preview:11:action", 3],
-  ["doudian-publish-preview:18:action", 1],
+  ["doudian-publish-preview:11:action", 1],
+  ["doudian-publish-preview:12:action", 3],
   ["doudian-publish-preview:19:action", 1],
   ["doudian-publish-preview:20:action", 1],
-  ["doudian-publish-preview:21:action", 4],
-  ["doudian-publish-preview:22:action", 2],
-  ["doudian-publish-preview:23:action", 1],
-  ["doudian-publish-preview:25:action", 3],
-  ["doudian-publish-preview:26:action", 2],
-  ["doudian-publish-preview:30:action", 1],
+  ["doudian-publish-preview:21:action", 1],
+  ["doudian-publish-preview:22:action", 4],
+  ["doudian-publish-preview:23:action", 2],
+  ["doudian-publish-preview:24:action", 1],
+  ["doudian-publish-preview:26:action", 3],
+  ["doudian-publish-preview:27:action", 2],
+  ["doudian-publish-preview:31:action", 1],
 ]);
 
 // ── 手抄 DOM 原语（§3.5）──────────────────────────────────────────────
@@ -1591,6 +1591,49 @@ const runFillCheck = async ({ onPress, tags }) => {
   const tags = [];
   const { result } = await runFillCheck({ tags, onPress: () => {} });
   check("填写检查 · 无响应时返回 stage=response 并附带资源/网络/标签诊断", result?.ok === false && result?.stage === "response" && result?.diag?.resourcesBefore === 250, JSON.stringify(result));
+}
+
+// ═══ doudian-publish-canonical / preview / resolve-category · 偶发新版壳子的刷新恢复 ══════
+// 2026-12-30 run f95338f2：带 category_leaf_id 的 URL 仍偶发落到新版壳子（slots=1 且页头
+// 没有「返回旧版」），切版步骤直接判死。刷新恢复步骤的 verify 必须只放行「认出旧版 5 槽」
+// 或「有返回旧版入口」，不能把既无槽也无入口的新版页当成功。
+console.log("\ndoudian-publish-canonical · 偶发新版壳子的刷新恢复");
+const reloadStepGoals = "刷新发布页确保拿到旧版入口或旧版表单";
+for (const name of ["doudian-publish-canonical", "doudian-publish-preview", "doudian-resolve-category"]) {
+  const step = book(name).steps.find((s) => (s.goal ?? "").startsWith(reloadStepGoals));
+  if (!step) {
+    console.error(`\n${name} 里找不到刷新恢复步骤，断言没有目标 = 没有测。`);
+    process.exit(2);
+  }
+  check(`${name} · 刷新恢复用 browser.reload 且有重试`, step.action?.method === "browser.reload" && step.onFail === "retry" && (step.maxRetries ?? 0) >= 2, JSON.stringify({ method: step.action?.method, onFail: step.onFail, maxRetries: step.maxRetries }));
+  const verifyCode = asSource(step.verify?.evalUntil?.code);
+  const runReloadVerify = async ({ files, hasSwitch }) => {
+    const prevDocument = globalThis.document;
+    globalThis.document = {
+      body: {},
+      querySelectorAll: (sel) => (sel === "input[type=file]" ? files : []),
+    };
+    try {
+      const bcpDom = { innermost: (_root, text, opts) => (text === "返回旧版" && opts?.exact && hasSwitch ? [{}] : []) };
+      const bcpWait = { until: async (fn) => (fn() ? true : null) };
+      const run = new Function("bcpDom", "bcpWait", `return (${verifyCode});`);
+      return await run(bcpDom, bcpWait);
+    } finally {
+      globalThis.document = prevDocument;
+    }
+  };
+  const fileInputs = (labels) =>
+    labels.map((label) => ({ closest: (sel) => (sel === "label" ? { innerText: label } : null) }));
+  const legacy = fileInputs(["商品正面图*上传主图", "上传辅助图", "上传辅助图", "上传辅助图", "上传辅助图", ""]);
+  const shell = fileInputs(["", "上传主图"]);
+  const cases = [
+    ["旧版 5 槽放行", await runReloadVerify({ files: legacy, hasSwitch: false }), true],
+    ["新版壳子但有返回旧版入口放行", await runReloadVerify({ files: shell, hasSwitch: true }), true],
+    ["新版壳子且无入口失败", await runReloadVerify({ files: shell, hasSwitch: false }), false],
+  ];
+  for (const [label, got, want] of cases) {
+    check(`${name} · 刷新恢复 verify · ${label}`, got === want, JSON.stringify({ got, want }));
+  }
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
