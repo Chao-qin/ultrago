@@ -109,6 +109,44 @@
           "createReady"
         ]
       },
+      "goal": "刷新发布页确保拿到旧版入口或旧版表单。与 doudian-publish-canonical 同步：2026-12-30 run f95338f2 偶发落到新版壳子（slots=1 且无「返回旧版」），切版前先刷新重取，最多 3 次。",
+      "action": {
+        "method": "browser.reload",
+        "params": {}
+      },
+      "after": {
+        "all": [
+          "createReady"
+        ]
+      },
+      "verify": {
+        "evalUntil": {
+          "code": [
+            "(async () => {",
+            "  const ok = () => {",
+            "    const ins = [...document.querySelectorAll('input[type=file]')];",
+            "    const lab = el => ((el.closest('label') || {}).innerText || '').replace(/\\s+/g, '');",
+            "    const legacy = ins.length >= 5 && /商品正面图/.test(lab(ins[0])) && ins.slice(1, 5).every(el => /上传辅助图/.test(lab(el)));",
+            "    return legacy || bcpDom.innermost(document.body, '返回旧版', { exact: true }).length === 1;",
+            "  };",
+            "  if (ok()) return true;",
+            "  /* reload 提交后页面还在水合，立刻判会把「还没渲染完」当成新版壳子；等它稳定或出现入口再判。 */",
+            "  await bcpWait.until(ok, 8000, 200);",
+            "  return ok();",
+            "})()"
+          ]
+        }
+      },
+      "onFail": "retry",
+      "maxRetries": 3
+    },
+    {
+      "page": "doudian",
+      "gate": {
+        "all": [
+          "createReady"
+        ]
+      },
       "onFail": "retry",
       "goal": "确保处于旧版表单：已经是 5 个上传槽就跳过；若被切到新版则点「返回旧版」。",
       "action": {
